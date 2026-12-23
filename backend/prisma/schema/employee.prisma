@@ -86,6 +86,15 @@ model Employee {
   // legal (plantId, departmentId) PlantDepartment. The post is stored, not the person: replacing the HOD changes
   // nobody's record. Whether the post has an HOD now is in HodAppointment (none: approvals go to HR)
   hodPostId          Int? @map("hod_post_id")
+  // The HOD HR chose for this employee (the user, 2026-12-23): someone working for another department's head - an IT
+  // person serving Production has Production's head as HOD. A person, not a post: HR knows who the HOD is, not the
+  // company -> plant -> department structure. It counts only while that person heads at least one post; otherwise, and
+  // when empty, the HOD is the one of hodPostId (hods.service: hodOf). Cleared when the employee is moved; kept by name
+  // when that person later heads the employee's own department. Set by Employee · Directory & job Edit
+  // (employees.hods.assign) and, on the joining day, from the HOD named for the hire (the hiring review's, else the
+  // vacancy's); empty when that person heads the employee's own department. Not on the job timeline - the change
+  // history records it
+  chosenHodId        Int? @map("chosen_hod_id")
   // A second manager the employee works for day to day (the user, 2026-11-19 - "functional manager"). Shown only:
   // approvals and the team view stay with the reporting manager. Optional
   functionalManagerId Int? @map("functional_manager_id")
@@ -156,6 +165,9 @@ model Employee {
   // the employees whose functional manager this one is
   functionalReports Employee[]   @relation("FunctionalManager")
   hodPost          PlantDepartment? @relation("EmployeeHodPost", fields: [hodPostId], references: [id], onDelete: Restrict)
+  chosenHod        Employee?     @relation("ChosenHod", fields: [chosenHodId], references: [id], onDelete: Restrict)
+  // the employees who were given this one as their HOD
+  chosenByEmployees Employee[]   @relation("ChosenHod")
   // the HOD posts this employee holds or held
   hodAppointments  HodAppointment[]
 
@@ -251,6 +263,7 @@ model Employee {
   @@index([functionalManagerId])
   @@index([reportingManagerId])
   @@index([hodPostId])
+  @@index([chosenHodId])
   @@map("employees")
   canteenBookings CanteenBooking[]
   guestHouseCharges GuestHouseCharge[]

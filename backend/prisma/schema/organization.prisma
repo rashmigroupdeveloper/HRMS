@@ -357,7 +357,9 @@ model PlantDepartment {
 // 2026-11-19: an HOD can be changed at once, or from a later day): replacing an HOD ends one appointment at the moment
 // the next starts, so "who was the HOD at 15:00 on 15-05" can always be answered. Days and times are India time for every
 // plant (the user, 2026-11-19). Whether an appointment is upcoming,
-// current or past follows from the clock - nothing has to run when a planned change comes. One HOD per post at a time;
+// current or past follows from the clock - nothing has to run when a planned change comes. An employee's HOD is not
+// always their own post's: HR may give them an HOD by name (employees.chosen_hod_id, 2026-12-23 - hodsService.hodOf is
+// the one rule; never read a post's appointment alone to find someone's HOD). One HOD per post at a time;
 // one person may head any number of posts, in any companies. The database itself refuses two appointments of a post
 // that overlap in time (hod_appointments_no_overlap, written into the migration by hand - Prisma cannot describe it),
 // so two HR users changing a post at the same moment can never leave it with two HODs.

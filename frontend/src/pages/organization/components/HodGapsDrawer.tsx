@@ -1,12 +1,16 @@
+import { Link } from 'react-router'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
+import { InfoTip } from '@/components/InfoTip'
 import { Button } from '@/components/ui/button'
 import type { client } from '@/lib/orpc'
-import { formatDate, formatLastDay, formatMoment } from '@/lib/utils'
+import { cn, formatDate, formatLastDay, formatMoment } from '@/lib/utils'
 import { type HodPerson, type When, whenAt } from './HodDialogs'
 
 // The gap list (BACKLOG 3e) - what still needs HR, inside the user's data access: places with employees but no HOD now
 // (their approvals go to HR; who is appointed next, if anyone), places whose HOD stops at a planned moment with nobody
-// after them, and leavers who still head places - or will - after they leave (2026-11-19). Moments in India time. (Every employee has a department - 2026-11-19.)
+// after them, leavers who still head places - or will - after they leave (2026-11-19), and employees who were given an
+// HOD that heads no department any more (2026-12-23 - they are back with their own department's HOD until someone with
+// Employees Edit chooses again on their profile). Moments in India time. (Every employee has a department - 2026-11-19.)
 
 type Gaps = Awaited<ReturnType<typeof client.employees.hods.gaps>>
 
@@ -120,6 +124,37 @@ export function HodGapsDrawer({
                     End appointments
                   </Button>
                 )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-1.5">
+        <h3 className={cn(H3, 'flex items-center gap-1')}>
+          <span>
+            Chosen HOD heads no department now <span className="tabular-nums">· {gaps.lapsed.length}</span>
+          </span>
+          <InfoTip label="What a chosen HOD who heads nothing means" className="tracking-normal normal-case">
+            These employees were given an HOD by name. That person heads no department any more, so meanwhile each employee is with their own
+            department&apos;s HOD. Open the profile and use Change HOD to pick another one, or keep the department&apos;s HOD.
+          </InfoTip>
+        </h3>
+        {gaps.lapsed.length === 0 ? (
+          <p className="text-sm text-muted-foreground">None.</p>
+        ) : (
+          <ul className="divide-y rounded-2xl bg-surface-2/50">
+            {gaps.lapsed.map((person) => (
+              <li key={person.employeeCode} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-sm">
+                <span>
+                  {person.name} <span className="text-xs text-muted-foreground tabular-nums">{person.employeeCode}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {person.place ? `${person.place} · ` : ''}was given {person.chosenHod?.name ?? 'an HOD'} · now {person.hodNow?.name ?? 'no HOD'}
+                  </span>
+                </span>
+                <Button variant="ghost" size="sm" render={<Link to={`/manage/employees/${person.employeeCode}`} />}>
+                  Open profile
+                </Button>
               </li>
             ))}
           </ul>

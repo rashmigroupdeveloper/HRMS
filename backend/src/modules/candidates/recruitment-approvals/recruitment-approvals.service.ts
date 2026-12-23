@@ -518,6 +518,11 @@ async function mailChange(ids:number[],candidateName:string,candidateId:number,l
   }
 }
 export async function hasRecruitmentApproval(candidateId:number,db:DbClient=prisma) {return !!await recruitmentRepository.findCurrent(candidateId,db)}
+// The HOD named on the candidate's newest review (HR may pick one for this candidate alone - 2026-12-17), or null without a
+// review: the joining day gives the new employee this HOD (the user, 2026-12-23)
+export async function reviewHodOf(candidateId:number,db:DbClient=prisma) {
+  return (await recruitmentRepository.findCurrent(candidateId,db))?.hodId??null
+}
 // The HR Head of the candidate's newest review, told of the candidate's answer (2026-12-23): the one it names, or on a
 // review sent before 2026-12-18 (no name) whoever decided the HR Head step; null without a review
 export async function reviewHrHeadOf(candidateId:number,db:DbClient=prisma) {

@@ -107,7 +107,7 @@ export function DepartmentHeadsTab() {
       </div>
 
       {places.data && g ? (
-        <CoverageStrip places={places.data} gaps={g} onOpen={() => setOpen({ kind: 'gaps' })} />
+        <CoverageStrip places={places.data} chosen={rows.reduce((n, hod) => n + hod.chosenBy, 0)} gaps={g} onOpen={() => setOpen({ kind: 'gaps' })} />
       ) : (
         (places.isPending || gaps.isPending) && <CoverageStripSkeleton />
       )}
@@ -269,21 +269,25 @@ function summaryOf(hod: Hod, totals: PlaceTotals | undefined) {
 // 2026-11-19), and the gaps - each opens the gap list
 function CoverageStrip({
   places,
+  chosen,
   gaps,
   onOpen,
 }: {
   places: { hod: unknown; employees: number }[]
-  gaps: { vacant: unknown[]; ending: unknown[]; leavers: unknown[] }
+  // employees who were given an HOD of another department (they have one, and are not counted on their own place)
+  chosen: number
+  gaps: { vacant: unknown[]; ending: unknown[]; leavers: unknown[]; lapsed: unknown[] }
   onOpen: () => void
 }) {
-  const covered = places.reduce((n, p) => n + (p.hod ? p.employees : 0), 0)
-  const total = places.reduce((n, p) => n + p.employees, 0)
+  const covered = places.reduce((n, p) => n + (p.hod ? p.employees : 0), 0) + chosen
+  const total = places.reduce((n, p) => n + p.employees, 0) + chosen
   const share = total ? covered / total : 1
   // [how many, the label, the short label on a phone]
   const counters: [number, string, string][] = [
     [gaps.vacant.length, gaps.vacant.length === 1 ? 'place needs an HOD' : 'places need an HOD', gaps.vacant.length === 1 ? 'place' : 'places'],
     [gaps.ending.length, gaps.ending.length === 1 ? 'place loses its HOD' : 'places lose their HOD', 'ending'],
     [gaps.leavers.length, gaps.leavers.length === 1 ? 'leaver heads places' : 'leavers head places', 'leavers'],
+    [gaps.lapsed.length, gaps.lapsed.length === 1 ? 'chosen HOD heads nothing' : 'chosen HODs head nothing', 'chosen'],
   ]
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-surface-2/60 px-3 py-2">

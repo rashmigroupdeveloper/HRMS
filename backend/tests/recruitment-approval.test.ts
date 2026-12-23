@@ -13,6 +13,7 @@ import { ORPCError } from '@orpc/server'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { candidateDocumentsService, candidatePortalService, candidatesService, offerLettersService } from '#modules/candidates'
 import { designationsService, plantsService } from '#modules/organization'
+import { hodsService } from '#modules/employees'
 import { approvalsService } from '#modules/approvals'
 import { saveChain } from '../src/modules/approvals/chains/chains.service.js'
 import { completeJoining, getChecklist } from '../src/modules/candidates/joining/joining.service.js'
@@ -298,9 +299,15 @@ describe('hiring approval: draft to CEO sign-off', () => {
     await offerLettersService.newLink(c.id,hr)
     await signOverseasForm(c.id,second.id,code)
     await progress('JOINING', 1)
+    // the HOD named in hiring is the new employee's HOD (the user, 2026-12-23) - here also the head of their own
+    // department, so the post is followed and no chosen HOD is stored
+    expect((await getChecklist(c.id)).hod).toMatchObject({employeeCode:hod.employeeCode,fromHiring:false})
     const joined = await completeJoining(await joiningInput(c.id),hr)
     expect(joined.candidate).toMatchObject({status:'JOINED',offerNumber:formal.candidate.offerNumber})
     const row = await prisma.candidate.findUniqueOrThrow({where:{id:c.id},select:{employeeId:true}})
+    const joiner = await prisma.employee.findUniqueOrThrow({where:{id:row.employeeId!},select:{hodPostId:true,chosenHodId:true}})
+    expect(joiner.chosenHodId).toBeNull()
+    expect(await hodsService.hodOf(joiner)).toBe(hod.id)
     expect(await prisma.employeeSalary.count({where:{employeeId:row.employeeId!}})).toBe(1)
     await progress('JOINED', 0, row.employeeId)
   })

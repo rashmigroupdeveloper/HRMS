@@ -478,6 +478,10 @@ function Form({
             ) : (
               input('Reporting manager code', manager, setManager)
             )}
+            {/* who the new employee's HOD will be: the HOD named in hiring, else their department's head (2026-12-23) */}
+            <Text style={ui.body}>
+              HOD · {data?.check?.hod ? `${data.check.hod.name} · ${data.check.hod.employeeCode}${data.check.hod.fromHiring ? ' (named in hiring)' : ''}` : 'None - nobody heads the department'}
+            </Text>
           </View>
           <View style={ui.card}>
             <Text style={ui.title}>Calendar & letter</Text>

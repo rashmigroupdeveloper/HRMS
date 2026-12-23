@@ -1,7 +1,7 @@
 import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { ExportButton } from '@/components/ExportButton'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, IndianRupee, Layers, Plus, Search, SlidersHorizontal, Upload, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, IndianRupee, Layers, Plus, Search, SlidersHorizontal, Upload, UserCog, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { EmployeePicker, type PickedEmployee } from '@/components/EmployeePicker'
@@ -19,6 +19,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { cn, costCentreLabel, errorMessage, formatDate, toDateInput } from '@/lib/utils'
 import { BulkMisDrawer, type BulkPerson } from './BulkMisDrawer'
+import { HodChoiceDialog } from '@/components/HodChoiceDialog'
 import { EmployeeDetailsDrawer } from './EmployeeDetailsDrawer'
 import { ImportEmployeesDrawer } from './ImportEmployeesDrawer'
 import { OpeningSalariesDrawer } from './OpeningSalariesDrawer'
@@ -93,6 +94,9 @@ export function EmployeeRecordsView() {
   const navigate = useNavigate()
   const { can, covers } = useAccess()
   const canBulkMis = can('EMPLOYEES', 'WRITE') && can('JOB_CHANGE_APPROVAL', 'WRITE')
+  // ticking employees: for their HOD (Employees Edit - the user, 2026-12-23) and, with "Approve job & salary changes" as
+  // well, for their cost centre & OUMIS
+  const canTick = can('EMPLOYEES', 'WRITE')
   const [params, setParams] = useSearchParams()
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [columnsOpen, setColumnsOpen] = useState(false)
@@ -103,6 +107,7 @@ export function EmployeeRecordsView() {
   const maySalaries = can('SALARY', 'WRITE') && can('EMPLOYEES', 'READ')
   const [ticked, setTicked] = useState<Map<string, BulkPerson>>(() => new Map())
   const [bulkOpen, setBulkOpen] = useState(false)
+  const [hodOpen, setHodOpen] = useState(false)
 
   // the list's state, from the address
   const status = (params.get('status') ?? 'ACTIVE') as EmployeeStatus | 'WORKING' | 'ALL'
@@ -234,9 +239,9 @@ export function EmployeeRecordsView() {
 
   const pageItems = list.data?.items ?? []
   const mayEditRow = (e: EmployeeRow) =>
-    canBulkMis &&
+    canTick &&
     covers('EMPLOYEES', 'WRITE', { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null }) &&
-    covers('JOB_CHANGE_APPROVAL', 'WRITE', { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null })
+    (!canBulkMis || covers('JOB_CHANGE_APPROVAL', 'WRITE', { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null }))
   const eligible = pageItems.filter(mayEditRow)
   const pageTicked = eligible.filter((e) => ticked.has(e.employeeCode)).length
   const allPage = eligible.length > 0 && pageTicked === eligible.length
@@ -260,7 +265,7 @@ export function EmployeeRecordsView() {
   // the table's header row - also on the skeleton while the list loads
   const head = (
     <TableRow>
-      {canBulkMis && (
+      {canTick && (
         <TableHead className="w-10">
           <Checkbox
             aria-label={allPage ? 'Untick employees on this page' : 'Tick eligible employees on this page'}
@@ -430,26 +435,31 @@ export function EmployeeRecordsView() {
           </div>
         )}
 
-        {canBulkMis && ticked.size > 0 && (
+        {canTick && ticked.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-gold-soft/60 px-3.5 py-2 text-sm">
             <span className="font-medium tabular-nums">
               {ticked.size} employee{ticked.size === 1 ? '' : 's'} ticked
             </span>
-            <span className="text-xs text-muted-foreground">Updates Cost Centre &amp; OUMIS while keeping legal billing company intact</span>
+            {canBulkMis && <span className="text-xs text-muted-foreground">Updates Cost Centre &amp; OUMIS while keeping legal billing company intact</span>}
             <span className="flex-1" />
             <Button variant="ghost" size="sm" onClick={() => setTicked(new Map())}>
               Untick all
             </Button>
-            <Button variant="gold" size="sm" onClick={() => setBulkOpen(true)}>
-              <Layers /> Update Cost Centre &amp; OUMIS
+            <Button variant={canBulkMis ? 'secondary' : 'gold'} size="sm" disabled={ticked.size > 200} title={ticked.size > 200 ? 'At most 200 employees at a time' : undefined} onClick={() => setHodOpen(true)}>
+              <UserCog /> Change HOD
             </Button>
+            {canBulkMis && (
+              <Button variant="gold" size="sm" onClick={() => setBulkOpen(true)}>
+                <Layers /> Update Cost Centre &amp; OUMIS
+              </Button>
+            )}
           </div>
         )}
 
         {list.isPending ? (
           <RecordsTableSkeleton
             head={head}
-            selectable={canBulkMis}
+            selectable={canTick}
             columns={COLUMNS.filter((c) => shownColumns.includes(c.id)).map((c) => ({ className: columnClass(c.id), ...CELL_SHAPE[c.id] }))}
             label="Loading employees"
           />
@@ -481,7 +491,7 @@ export function EmployeeRecordsView() {
                     className="group cursor-pointer"
                     onClick={() => void navigate(`/manage/employees/${e.employeeCode}`)}
                   >
-                    {canBulkMis && (
+                    {canTick && (
                       <TableCell className="w-10" onClick={(ev) => ev.stopPropagation()}>
                         <Checkbox
                           aria-label={`Tick ${e.name}`}
@@ -564,6 +574,9 @@ export function EmployeeRecordsView() {
       {adding && <EmployeeDetailsDrawer onClose={() => setAdding(false)} onAdded={(code) => void navigate(`/manage/employees/${code}?created=1`)} />}
       {importing && <ImportEmployeesDrawer onClose={() => setImporting(false)} />}
       {loadingSalaries && <OpeningSalariesDrawer onClose={() => setLoadingSalaries(false)} />}
+      {hodOpen && ticked.size > 0 && (
+        <HodChoiceDialog people={[...ticked.values()]} onClose={() => setHodOpen(false)} onDone={() => setTicked(new Map())} />
+      )}
       {bulkOpen && ticked.size > 0 && <BulkMisDrawer people={[...ticked.values()]} onClose={() => setBulkOpen(false)} onDone={() => setTicked(new Map())} />}
     </div>
   )

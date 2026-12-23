@@ -27,6 +27,8 @@ export function HodDetail({ hod, totals, compact, onOpen }: { hod: Hod; totals: 
   const facts = [
     first ? `HOD since ${formatMoment(first.startsAt)}` : 'Not HOD yet',
     plural(sum(now), 'employee'),
+    // employees of other departments who were given this person as their HOD (the user, 2026-12-23)
+    ...(hod.chosenBy ? [`+${hod.chosenBy} from other departments`] : []),
     plural(now.length, 'place'),
     ...(later.length ? [`${later.length} upcoming`] : []),
     `Working at ${hod.currentPlant.company.code} · ${hod.currentPlant.plantCode}`,

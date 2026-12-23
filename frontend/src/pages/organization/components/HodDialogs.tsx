@@ -4,6 +4,7 @@ import { EmployeePicker } from '@/components/EmployeePicker'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
 import { HodHistorySkeleton } from '@/components/skeletons/organization/HodHistorySkeleton'
 import { HodPlacesSkeleton } from '@/components/skeletons/organization/HodPlacesSkeleton'
@@ -50,6 +51,45 @@ function useHodsChanged() {
     void queryClient.invalidateQueries({ queryKey: orpc.employees.getByCode.key() })
     void queryClient.invalidateQueries({ queryKey: orpc.accounts.me.key() })
   }
+}
+
+// After an HOD's appointment was ended (handed over, ended, a place taken away): the employees who were given that person
+// as their HOD (the user, 2026-12-23) stay with them while they head any other department, and go back to their own
+// department's HOD once they head none - so whoever ended it is told to look at them
+type Chosen = { employeeCode: string; name: string; employees: number }[]
+function ChosenNotice({ chosen, onClose }: { chosen: Chosen; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="rounded-3xl sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-1">
+            Saved - check who has this HOD
+            <InfoTip label="What happens to the employees who were given this HOD">
+              They keep this HOD while the person heads any other department. Once the person heads none, each goes back to their own
+              department&apos;s HOD and shows in the gap list.
+            </InfoTip>
+          </DialogTitle>
+          <DialogDescription>Change them on each profile (Change HOD) or from the employees list, if they should have another HOD now.</DialogDescription>
+        </DialogHeader>
+        <ul className="divide-y rounded-2xl bg-surface-2/50">
+          {chosen.map((person) => (
+            <li key={person.employeeCode} className="px-3 py-1.5 text-sm">
+              {person.name} <span className="text-xs text-muted-foreground tabular-nums">{person.employeeCode}</span>
+              <span className="text-xs text-warning-ink">
+                {' '}
+                · chosen by {person.employees} employee{person.employees === 1 ? '' : 's'}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <DialogFooter>
+          <Button variant="gold" onClick={onClose}>
+            Done
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 }
 
 // --- when a change takes effect ---
@@ -185,15 +225,18 @@ export function HodPlacesDrawer({ hod, preselect, focusPlantId, from, onClose }:
   const currentPlantIds = currentPlant
     ? (places.data ?? []).filter((p) => p.canChange && p.plant.id === currentPlant.id).map((p) => p.id)
     : []
+  const [notice, setNotice] = useState<Chosen | null>(null)
   const appoint = useMutation(
     orpc.employees.hods.appoint.mutationOptions({
-      onSuccess: () => {
+      onSuccess: (result) => {
         changed()
-        setClosed(true)
+        if (result.chosen.length) setNotice(result.chosen)
+        else setClosed(true)
       },
     }),
   )
   const dirty = (!hod && !!code) || !sameSet(selected, initial) || !sameWhen(when, start)
+  if (notice) return <ChosenNotice chosen={notice} onClose={onClose} />
   return (
     <FormDrawer
       onClose={onClose}
@@ -295,14 +338,17 @@ export function HandOverDialog({ hod, onClose }: { hod: Hod; onClose: () => void
   const [code, setCode] = useState('')
   const [when, setWhen] = useState<When>(NOW)
   const [ticked, setTicked] = useState(() => new Set(mine.map((p) => p.id)))
+  const [notice, setNotice] = useState<Chosen | null>(null)
   const appoint = useMutation(
     orpc.employees.hods.appoint.mutationOptions({
-      onSuccess: () => {
+      onSuccess: (result) => {
         changed()
-        onClose()
+        if (result.chosen.length) setNotice(result.chosen)
+        else onClose()
       },
     }),
   )
+  if (notice) return <ChosenNotice chosen={notice} onClose={onClose} />
   return (
     <FormDialog
       dirty={(!!code || ticked.size !== mine.length || !sameWhen(when, NOW)) && !appoint.isSuccess}
@@ -348,14 +394,17 @@ export function EndHodDialog({ person, onClose }: { person: HodPerson; onClose: 
   // "No end" only when a ticked place has a planned end
   const keep = mine.some((p) => ticked.has(p.id) && !!p.endsAt)
   const mode = !keep && when.mode === 'none' ? NOW : when
+  const [notice, setNotice] = useState<Chosen | null>(null)
   const end = useMutation(
     orpc.employees.hods.end.mutationOptions({
-      onSuccess: () => {
+      onSuccess: (result) => {
         changed()
-        onClose()
+        if (result.chosen.length) setNotice(result.chosen)
+        else onClose()
       },
     }),
   )
+  if (notice) return <ChosenNotice chosen={notice} onClose={onClose} />
   return (
     <FormDialog dirty={(!sameWhen(mode, start) || ticked.size !== mine.length) && !end.isSuccess} className="rounded-3xl sm:max-w-lg" onOpenChange={(open) => !open && onClose()}>
       <DialogHeader>

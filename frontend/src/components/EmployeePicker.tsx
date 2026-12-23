@@ -19,6 +19,7 @@ export function EmployeePicker({
   initial,
   excludeCode,
   excludeCodes,
+  hodsOnly = false,
   placeholder = 'Type a name or employee code…',
   className = 'h-9 w-full rounded-xl bg-card',
 }: {
@@ -31,6 +32,8 @@ export function EmployeePicker({
   excludeCode?: string
   // not offered either (e.g. the people already chosen, where several are picked one after another)
   excludeCodes?: string[]
+  // only people who head a department now - the picker of an employee's HOD (the user, 2026-12-23); needs Employees: View
+  hodsOnly?: boolean
   placeholder?: string
   className?: string
 }) {
@@ -46,9 +49,10 @@ export function EmployeePicker({
   const label = (e: PickedEmployee) => (e.name === e.employeeCode ? e.employeeCode : `${e.name} · ${e.employeeCode}`)
   // the text shown for the choice is not a search
   const query = selected && search === label(selected) ? '' : search
-  const people = useQuery(orpc.employees.search.queryOptions({ input: { query: query || undefined } }))
+  const people = useQuery(orpc.employees.search.queryOptions({ input: { query: query || undefined, ...(hodsOnly && { hodsOnly }) } }))
   // without Employees: View (an employee in self-service): the company directory every employee may see
-  const noSearch = people.error instanceof ORPCError && people.error.code === 'FORBIDDEN'
+  // (never for the HODs alone: the directory would offer everyone)
+  const noSearch = !hodsOnly && people.error instanceof ORPCError && people.error.code === 'FORBIDDEN'
   const directory = useQuery({ ...orpc.employees.directory.queryOptions({ input: { search: query || undefined, pageSize: 20 } }), enabled: noSearch })
   const results = noSearch ? directory : people
   const rows: PickedEmployee[] = noSearch ? (directory.data?.items ?? []) : (people.data ?? [])
@@ -83,7 +87,7 @@ export function EmployeePicker({
         }}
       />
       <ComboboxContent>
-        <ComboboxEmpty>{results.isFetching ? 'Searching…' : results.isError ? 'People could not be loaded - try again.' : 'No employee matches.'}</ComboboxEmpty>
+        <ComboboxEmpty>{results.isFetching ? 'Searching…' : results.isError ? 'People could not be loaded - try again.' : hodsOnly ? 'No HOD matches - HODs are appointed on Organization > Department heads.' : 'No employee matches.'}</ComboboxEmpty>
         <ComboboxList>
           {(employee: PickedEmployee) => (
             <ComboboxItem key={employee.employeeCode} value={employee}>

@@ -7,6 +7,7 @@ import { type client, orpc } from '@/lib/orpc'
 import { cn, costCentreLabel, formatDate, formatLastDay, formatMoment, noticeText, relativeDay } from '@/lib/utils'
 import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE, SALES_CLASSIFICATION } from '@/lib/choices'
 import { HodPlacesDrawer } from '@/pages/organization/components/HodDialogs'
+import { HodChoiceDialog } from './HodChoiceDialog'
 import { InfoCard, Lines, type LineRow } from './ProfileCards'
 import { HolidayListValueSkeleton } from './skeletons/employees/EmployeeProfileSkeleton'
 
@@ -19,16 +20,20 @@ type Employee = Awaited<ReturnType<typeof client.employees.getByCode>>
 export function JobOverview({ employee: e, self }: { employee: Employee; self: boolean }) {
   const { covers } = useAccess()
   const [configuringHod, setConfiguringHod] = useState(false)
+  const [choosingHod, setChoosingHod] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const manager = e.reportingManager
   const functional = e.functionalManager
-  // the HOD of their working OUMIS or legal plant + department (BACKLOG 3e) - none when nobody heads it (HR approves)
+  // their HOD: the one HR chose for them while that person heads a department (the user, 2026-12-23), else the head of
+  // their working OUMIS or legal plant + department (BACKLOG 3e) - none when nobody heads it (HR approves)
   const hod = e.hod
   const headsOwnPlace = !!hod?.holder && hod.holder.employeeCode === e.employeeCode
   const hodWhere = e.oumis
     ? { companyId: e.oumis.company.id, plantId: e.oumis.plant.id, departmentId: e.oumis.department.id }
     : { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null }
   const canConfigureHod = !self && !!hod && covers('HOD_APPOINTMENTS', 'WRITE', hodWhere)
+  // choosing an employee's HOD: Employee · Directory & job Edit covering where they are (legally), never one's own
+  const canChooseHod = !self && !!hod && e.status !== 'EXITED' && covers('EMPLOYEES', 'WRITE', { companyId: e.company.id, plantId: e.plant.id, departmentId: e.department?.id ?? null })
   // the holiday list they follow (the user, 2026-11-25 - its name only; HR changes it on Attendance setup > Schedules)
   const holidayList = useQuery({
     ...orpc.attendance.holidayLists.ofEmployee.queryOptions({ input: { employeeCode: e.employeeCode } }),
@@ -95,11 +100,30 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
           </>
         )}
         {hod?.holder?.until && <span className="font-normal text-muted-foreground"> · until {formatLastDay(hod.holder.until, true)}</span>}
-        {hod?.next && (
+        {hod?.chosen && (
+          <span className="block text-xs font-normal text-muted-foreground">
+            Chosen for {self ? 'you' : 'them'} · department&apos;s HOD: {hod.departmentHod?.name ?? 'none'}
+          </span>
+        )}
+        {hod?.lapsedChoice && (
+          <span className="block text-xs font-normal text-warning-ink">
+            {hod.lapsedChoice.name} was chosen as HOD but heads no department now
+          </span>
+        )}
+        {hod?.next && !hod.chosen && (
           <span className="block text-xs font-normal text-muted-foreground">
             Next: {hod.next.employeeCode === e.employeeCode ? (self ? 'you' : 'themselves') : hod.next.name} from{' '}
             {formatMoment(hod.next.from, true)}
           </span>
+        )}
+        {canChooseHod && (
+          <button
+            type="button"
+            onClick={() => setChoosingHod(true)}
+            className="ml-2 inline-flex rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+          >
+            Change HOD
+          </button>
         )}
         {canConfigureHod && hod && (
           <button
@@ -151,6 +175,15 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
       >
         <Timeline steps={milestones(e)} />
       </InfoCard>
+      {choosingHod && hod && (
+        <HodChoiceDialog
+          people={[{ employeeCode: e.employeeCode, name: [e.firstName, e.lastName].filter(Boolean).join(' ') }]}
+          stored={hod.chosen ? 'CHOSEN' : hod.lapsedChoice ? 'LAPSED' : 'NONE'}
+          chosen={hod.chosen && hod.holder ? { employeeCode: hod.holder.employeeCode, name: hod.holder.name } : null}
+          departmentHod={hod.departmentHod?.name ?? null}
+          onClose={() => setChoosingHod(false)}
+        />
+      )}
       {configuringHod && hod && (
         <HodPlacesDrawer preselect={[hod.postId]} focusPlantId={hodWhere.plantId} onClose={() => setConfiguringHod(false)} />
       )}

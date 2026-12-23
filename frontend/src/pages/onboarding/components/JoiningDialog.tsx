@@ -16,6 +16,7 @@ import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { orpc } from '@/lib/orpc'
 import { cn, errorMessage, fromDateInput, toDateInput } from '@/lib/utils'
 import { JoiningChecklistSkeleton } from '@/components/skeletons/onboarding/JoiningChecklistSkeleton'
+import { Skeleton } from '@/components/ui/skeleton'
 import { kindHint } from '@/pages/joining-tasks/components/labels'
 import { type Candidate, CHECK_GROUPS, fullName } from './labels'
 import { PrintFormsButton } from './PrintForms'
@@ -380,6 +381,25 @@ function JoiningForm({ candidate, onClose }: { candidate: Candidate; onClose: ()
         <div className="space-y-1.5">
           <Label htmlFor="join-manager">Reporting manager</Label>
           {candidate.approvedPosition ? <Input id="join-manager" readOnly value={`${approvedManager?.name ?? 'Approved manager'} · ${managerCode}`} className="bg-surface-2/80" /> : <EmployeePicker id="join-manager" value={managerCode} initial={approvedManager ? { employeeCode: approvedManager.code, name: approvedManager.name } : null} onChange={(picked) => setManagerCode(picked?.employeeCode ?? '')} />}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="join-hod" className="flex items-center gap-1">
+            HOD
+            <InfoTip label="Who the new employee's HOD is">
+              The HOD named for this hire - on the hiring review, else on the approved vacancy - becomes the employee&apos;s HOD when that person
+              heads a department now. Otherwise it is the head of the employee&apos;s own department. Change it later on the profile (Change HOD).
+            </InfoTip>
+          </Label>
+          {checklist.isPending ? (
+            <Skeleton className="h-9 w-full rounded-xl" />
+          ) : (
+            <Input
+              id="join-hod"
+              readOnly
+              className="bg-surface-2/80"
+              value={checklist.data?.hod ? `${checklist.data.hod.name} · ${checklist.data.hod.employeeCode}${checklist.data.hod.fromHiring ? ' · named in hiring' : ''}` : 'None - nobody heads the department'}
+            />
+          )}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="join-holidays">Holiday list</Label>

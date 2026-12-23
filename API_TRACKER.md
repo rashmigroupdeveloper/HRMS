@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 663**
+**Total APIs: 664**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -183,8 +183,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 54 | `employees.hods.appoint` | HOD appointments: Edit | Appoint someone to places now, from a later or an earlier moment (replacing their HODs then); end some of theirs at once |
 | 55 | `employees.hods.end` | HOD appointments: Edit | End someone's appointments on some places (now or after a last day); cancel an upcoming one; take back a planned end |
 | 56 | `employees.hods.history` | HOD appointments: View | Who headed a place when - or the places someone headed |
-| 57 | `employees.hods.gaps` | HOD appointments: View | The gap list: places without an HOD, HODs stopping with nobody after, leavers heading places |
-| 58 | `employees.hods.myDepartment` | Logged in | An HOD's own department: the employees of the places they head |
+| 57 | `employees.hods.gaps` | HOD appointments: View | The gap list: places without an HOD, HODs stopping with nobody after, leavers heading places, employees whose chosen HOD heads nothing |
+| 58 | `employees.hods.myDepartment` | Logged in | An HOD's own people: the employees whose HOD they are (their places' own, and those given them from other departments) |
 | 59 | `organization.companies.list` | Logged in | List companies |
 | 60 | `organization.companies.create` | Organization: Edit | Add a company |
 | 61 | `organization.companies.update` | Organization: Edit | Change or retire a company |
@@ -755,6 +755,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 661 | `mailSettings.setSwitches` | E-mail settings: Edit (all companies) | Switch one kind of e-mail, or several, on or off |
 | 662 | `mailSettings.blockAddress` | E-mail settings: Edit (all companies) | Add an address that never gets e-mail |
 | 663 | `mailSettings.unblockAddress` | E-mail settings: Edit (all companies) | Take an address off that list |
+| 664 | `employees.hods.assign` | Employees: Edit | Give employees an HOD picked as a person among those who head a department now - or their own department's HOD again |
 | 605 | `candidates.intakeDrafts.get` | Onboarding: Edit | The caller's saved candidate, vacancy or Complete joining form, or none |
 | 606 | `candidates.intakeDrafts.save` | Onboarding: Edit | Save that form on this login, replacing the previous copy |
 | 607 | `candidates.intakeDrafts.discard` | Onboarding: Edit | Delete the caller's saved form when it is still the copy they opened |
@@ -846,7 +847,7 @@ client, and completed actions retain their ordinary audit behavior.
   (`company {id, code, name}`, `plant {id, plantCode, name}`, `workLocation {id, name, countryCode, address, postalCode, region {name} | null}`
   (the address and region of the location - 2026-11-19), `department`, `designation`, `grade`, `position` (2026-11-19) as
   `{id, name}`, `costCenter {id, code, name, company {id, code, name}, plant {id, plantCode, name} | null}` or null (2026-12-02), `oumis {id, company {id, code, name}, plant {id, plantCode, name}, department {id, code, name}}` or null (2026-12-02), `reportingManager` as `{employeeCode, name}` or null - 2026-11-16,
-  `functionalManager` as `{employeeCode, name}` or null (shown only - 2026-11-19), `hod` - their HOD post (`oumisPostId ?? legalPlantDepartmentId`, 2026-12-02): `{ postId, company (code), plant {plantCode, name}, department (name), holder {employeeCode, name, since, until | null} | null (nobody heads it now - HR approves; the employee themselves when they head it; `until` a planned end), next {employeeCode, name, from} | null (appointed from a later moment) }`; every employee has one - department required since 2026-11-19), personal (`salutation` (from the offer), names, `fatherName`, `motherName`, `gender`, `dateOfBirth`, `placeOfBirth`, `maritalStatus`, `spouseName`, `marriageDate`,
+  `functionalManager` as `{employeeCode, name}` or null (shown only - 2026-11-19), `hod` - their HOD post (`oumisPostId ?? legalPlantDepartmentId`, 2026-12-02) and their HOD now: `{ postId, company (code), plant {plantCode, name}, department (name), holder {employeeCode, name, since | null, until | null} | null (their HOD now: the one HR chose for them while that person heads a place - `since` / `until` null then - else whoever heads the post; null: nobody - HR approves; the employee themselves when they head it; `until` a planned end), chosen (boolean - `holder` is a chosen HOD, the user 2026-12-23), departmentHod {employeeCode, name, since, until | null} | null (who heads the post itself), lapsedChoice {employeeCode, name} | null (a chosen HOD who heads no place any more - the employee is back with `departmentHod`), next {employeeCode, name, from} | null (appointed to the post from a later moment) }`; every employee has one - department required since 2026-11-19), personal (`salutation` (from the offer), names, `fatherName`, `motherName`, `gender`, `dateOfBirth`, `placeOfBirth`, `maritalStatus`, `spouseName`, `marriageDate`,
   `countryOfOrigin`, `nationality`, `religion`, `category`, `bloodGroup`, `heightCm`, `weightKg`, `identificationMark`,
   `hobbies`, `isPhysicallyDisabled`, `disabilityType`, `disabilityPercent`) and contact (`workEmail`, `personalEmail`, `mobile`, `alternateMobile`);
   `medicalInfo` (the medical information as in `joiningForm.save` + `consentAt`, `consentById`) only for the employee
@@ -907,7 +908,7 @@ client, and completed actions retain their ordinary audit behavior.
 - **HTTP:** `POST /api/rpc/employees/search` · **Code:** `backend/src/modules/employees/`
 - **Access:** Employees: View.
 - **Scope:** not limited by data access - the whole group, so a manager or colleague can be picked anywhere (code, name, designation, company only).
-- **Input (optional):** `{ query?: string }` - up to 100 chars; every word must match the code (or a code the employee had before a company transfer - 2026-11-20) or a part of the name.
+- **Input (optional):** `{ query?: string, hodsOnly?: boolean }` - `query` up to 100 chars; every word must match the code (or a code the employee had before a company transfer - 2026-11-20) or a part of the name. `hodsOnly` (the user, 2026-12-23): only people who head at least one place (plant-department) now - the picker of an employee's chosen HOD (`employees.hods.assign`).
 - **Returns:** up to 20 `[{ employeeCode, name, designation (name or null), company (code) }]`, by employee code.
 - **What it does:** the people pickers (reporting manager, colleague, change-history filters - 2026-11-18): employees who
   have not left, across the whole group, so someone can be picked from another plant; only code, name, designation and
@@ -1016,7 +1017,7 @@ client, and completed actions retain their ordinary audit behavior.
   employee's company - a newly chosen one active - and the department must run at the plant as it will be (a newly chosen plant or department: not retired there); the reporting manager must not have left, not be the employee
   and not report (directly or further up) to the employee - no loops. The company, code and status do not change here
   (a transfer and joining / leaving are their own processes). A move to another legal or OUMIS plant / department updates
-  the employee's HOD post (`oumisPostId ?? legalPlantDepartmentId`, 2026-12-02). A newly chosen cost centre may be any active group cost centre (cross-company allowed, OUMIS must match its company/plant); the
+  the employee's HOD post (`oumisPostId ?? legalPlantDepartmentId`, 2026-12-02) - and with such a move (the plant, department or OUMIS post really changes) a chosen HOD (`employees.hods.assign`, 2026-12-23) is dropped, so their HOD is the new department's; an edit that is not a move keeps it. A newly chosen cost centre may be any active group cost centre (cross-company allowed, OUMIS must match its company/plant); the
   functional manager must not have left nor be the employee (no loop check - it gives no rights). **Job details
   through approval (D7, 2026-11-20):** changing the plant, department, work location, designation, grade, position, cost
   centre, OUMIS, managers, employment type or workforce here needs **Approve job & salary changes: Edit** covering the employee
@@ -1035,7 +1036,7 @@ client, and completed actions retain their ordinary audit behavior.
 - **Scope:** every employee in `employeeCodes` inside the caller's legal Employees View/Edit and Approve job & salary changes Edit data access (outside View = `404`, View-only or missing `JOB_CHANGE_APPROVAL` = `403`).
 - **Input:** `{ employeeCodes (1-500), costCenterId? (id | null), oumisPlantId? (id | null), oumisDepartmentId? (id | null) }` (paired OUMIS plant + department, at least Cost Centre or OUMIS supplied).
 - **Returns:** `{ updated, skippedUnchanged, employeeCodes }`.
-- **What it does:** atomically updates Cost Centre and/or OUMIS working placement on selected legal employees inside one transaction while keeping legal company, employee code, PF/statutory, and payroll billing untouched; recalculates `hodPostId` via `hodPostOf` (`oumisPostId ?? legalPlantDepartmentId`) and corrects the current job-timeline entry.
+- **What it does:** atomically updates Cost Centre and/or OUMIS working placement on selected legal employees inside one transaction while keeping legal company, employee code, PF/statutory, and payroll billing untouched; recalculates `hodPostId` via `hodPostOf` (`oumisPostId ?? legalPlantDepartmentId`) - where the OUMIS post really changes a chosen HOD (`employees.hods.assign`, 2026-12-23) is dropped - and corrects the current job-timeline entry.
 - **Errors:** `400` retired cost centre, mismatched/inactive OUMIS against resultant cost centre or legal company · `403` missing Edit / D7 approval access · `404` unknown or out-of-scope employee.
 
 ### `employees.updateStatutoryNumbers`
@@ -1367,7 +1368,7 @@ client, and completed actions retain their ordinary audit behavior.
   series) and the updates, then the reporting and functional managers (a manager may be a later row; a loop is refused - checked again against the saved data once every row is in, so a loop through a manager's saved manager, or a manager row who has left, refuses the whole file, 2026-11-23).
   A new employee's job timeline starts with its joining entry; an update is a correction of the entry in force (as
   `employees.update`). No logins are
-  created (as in the old HRMS). Each employee's HOD post follows `oumisPostId ?? legalPlantDepartmentId` (2026-12-02). Every saved file and every file with errors is kept in the history
+  created (as in the old HRMS). Each employee's HOD post follows `oumisPostId ?? legalPlantDepartmentId` (2026-12-02); when a row really changes the plant, department or OUMIS post a chosen HOD (`employees.hods.assign`, 2026-12-23) is dropped (a row with the same placement keeps it). Every saved file and every file with errors is kept in the history
   (`employees.imports.history`).
 - **Since 2026-11-23 (the review):** masters match by name or code after trim, case and spaces only (punctuation counts) - an unknown one is reported, several matches ask for the code; a retired master / plant / cost centre chosen anew is refused ("is retired - choose one in use"), one the employee has is kept; padded codes keep their zeros (a 000-formatted 7 reads "007"); a former employee code is read as the employee's code now, and two rows naming one employee by a former and the current code are both refused; rich-text and hyperlink cells read as their text.
 - **Errors:** `400` not an Excel file, a required column missing, no rows or more than 2000 · `403` (see Access).
@@ -1561,10 +1562,13 @@ client, and completed actions retain their ordinary audit behavior.
 - **Access:** HOD appointments: View.
 - **Scope:** only the places inside the caller's HOD appointments View data access (an HOD is listed when one of their places is); `employees` counts non-exited employees whose directory/MIS placement (`directoryScopeWhere`) matches that access, including cross-company OUMIS workers headed by the post.
 - **Input:** none
-- **Returns:** `[{ employeeCode, name, hasLeft, leavingOn | null, currentPlant {id, plantCode, name, company {id, code}}, places: [{ id, isActive, label, company {id, code, name}, plant {id, plantCode, name}, department {id, code, name}, appointmentId, status, startsAt, endsAt | null, employees, canChange }] }]` -
+- **Returns:** `[{ employeeCode, name, hasLeft, leavingOn | null, currentPlant {id, plantCode, name, company {id, code}}, chosenBy, places: [{ id, isActive, label, company {id, code, name}, plant {id, plantCode, name}, department {id, code, name}, appointmentId, status, startsAt, endsAt | null, employees, canChange }] }]` -
   by name; `places` the ones they head now (`status` `CURRENT`, `endsAt` a planned end or null) or will head (`UPCOMING`,
   from `startsAt`), "RML · 1101 RML HQ · Maintenance"; `employees` how many employees who have not left have the place as
-  their HOD post; `canChange` the caller's Edit covers it; `leavingOn` their leaving day when known (not for one who left -
+  their HOD post and follow its HOD - those given another HOD who heads a place now are not counted here (the user,
+  2026-12-23); `chosenBy` how many employees of OTHER places (inside the caller's data access) were given this person as
+  their HOD while this person heads a place now - an employee whose chosen HOD heads their own place counts in that
+  place's `employees`; `canChange` the caller's Edit covers it; `leavingOn` their leaving day when known (not for one who left -
   `hasLeft`). Moments are India time.
 - **What it does:** the Organization page's Department heads tab (BACKLOG 3e, changed with the user 2026-11-19): the HODs -
   about 15-20 people - and where each serves. An HOD post is a plant-department (one company + one of its plants + one
@@ -1578,7 +1582,8 @@ client, and completed actions retain their ordinary audit behavior.
 - **Input:** none
 - **Returns:** `[{ id, isActive, label, company {id, code, name}, plant {id, plantCode, name}, department {id, code, name}, hod {employeeCode, name, since, until | null} | null, next {employeeCode, name, from} | null, employees, canChange }]` -
   by company, plant and department; active places, and retired ones someone still heads, will head or has. `hod` who
-  heads it now (`until` a planned end), `next` the first upcoming appointment.
+  heads it now (`until` a planned end), `next` the first upcoming appointment; `employees` those who follow the place's
+  HOD (as in `list` - employees given another HOD are left out).
 - **What it does:** the place picker (Add HOD, Change places) and "By place" - every place with who heads it now and next.
 - **Errors:** `403` (see Access).
 
@@ -1595,7 +1600,7 @@ client, and completed actions retain their ordinary audit behavior.
   | `postIds` | number[] | yes | the places (plant-department ids) they head from `from`; may be empty when `endPostIds` is given |
   | `endPostIds` | number[] | no | places they stop heading at that same moment (one not started yet is cancelled); none of `postIds` |
 
-- **Returns:** `{ appointed, unchanged, ended, cancelled, replaced: [{ post, employeeCode, name }] }` - `unchanged` places they head then already; `replaced` the HODs whose appointment ends at that moment.
+- **Returns:** `{ appointed, unchanged, ended, cancelled, replaced: [{ post, employeeCode, name }], chosen: [{ employeeCode, name, employees }] }` - `unchanged` places they head then already; `replaced` the HODs whose appointment ends at that moment; `chosen` (the user, 2026-12-23) of the HODs whose appointment this call ends (the replaced ones, and the employee for `endPostIds`), those some employees were given as their chosen HOD, with how many across the group - a count only, so whoever ended it looks at them.
 - **What it does:** in one transaction, for each place: whoever heads it at that moment (someone else) stops at that very
   moment and the employee heads it from then - their own upcoming appointment of the place starts earlier instead. An
   appointment runs from a moment until a moment (the end not included), India time for every plant (the user,
@@ -1605,7 +1610,11 @@ client, and completed actions retain their ordinary audit behavior.
   the new HOD from that moment (they store the place, not the person). Two changes of the same place at the same moment
   (`appoint` / `end`) run one after the other, and the second is checked against what the first did; the database also
   refuses two appointments of a place that overlap in time. Anyone may head the place their own manager works in (the
-  2026-11-20 rule against it was dropped by the user, 2026-11-22). When several places are given and one cannot change,
+  2026-11-20 rule against it was dropped by the user, 2026-11-22). **Chosen HODs (the user, 2026-12-23):** employees who
+  were given an HOD by `assign` keep that person while they head ANY place - ending one of several appointments moves
+  nobody - and go back to their own department's HOD once the person heads none. When someone who heads nothing and is
+  appointed to nothing is appointed again, the choices that named them before are cleared in the same transaction (for
+  every employee, whatever the appointer's data access): a returning HOD starts with nobody. When several places are given and one cannot change,
   nothing changes and the message ends "Untick <place> to go on with the other places".
 - **Errors:** `400` invalid input, a start too early, someone else appointed later ("cancel that first"), an unknown employee, one who left or leaves before the start, a place in both lists, a place in `endPostIds` they do not head · `403` · `404 NOT_FOUND` a place · `409 CONFLICT` an overlap the database refused. Â· `400` "<post> is retired - it gets no new HOD" (a retired plant-department, plant or department - 2026-11-23)
 
@@ -1617,7 +1626,7 @@ client, and completed actions retain their ordinary audit behavior.
   whose appointment of theirs (going on, or upcoming) ends; `lastDay` their last day as HOD (India time):
   they stop at its end (the midnight after it), or at `minute` of it; omitted = now; `null` = no end (takes back a
   planned end, e.g. a resignation withdrawn).
-- **Returns:** `{ ended, cancelled, unchanged }`
+- **Returns:** `{ ended, cancelled, unchanged, chosen: [{ employeeCode, name, employees }] }` - `chosen` as in `appoint`: the person, when some employees were given them as their chosen HOD, with how many.
 - **What it does:** ends the appointments - the places have no HOD from that moment (the gap list) until someone is
   appointed. The end may be past (it was already so), now, or later (planned: they stay HOD until then; the gap list warns
   when nobody comes after). An upcoming appointment ended before it starts is cancelled (removed - it never took effect;
@@ -1640,32 +1649,67 @@ client, and completed actions retain their ordinary audit behavior.
 - **Access:** HOD appointments: View.
 - **Scope:** only places and employees inside the caller's HOD appointments View data access.
 - **Input:** none
-- **Returns:** `{ vacant: [place + employees + canChange + next {employeeCode, name, from} | null], ending: [place + hod {employeeCode, name} + endsAt + employees + canChange], leavers: [{ employeeCode, name, hasLeft, dateOfLeaving | null, posts: [place + status + startsAt + endsAt + canChange] }] }`.
+- **Returns:** `{ vacant: [place + employees + canChange + next {employeeCode, name, from} | null], ending: [place + hod {employeeCode, name} + endsAt + employees + canChange], leavers: [{ employeeCode, name, hasLeft, dateOfLeaving | null, posts: [place + status + startsAt + endsAt + canChange] }], lapsed: [{ employeeCode, name, place (label) | null, chosenHod {employeeCode, name} | null, hodNow {employeeCode, name} | null }] }`.
 - **What it does:** the gap list (BACKLOG 3e, 2026-11-19): `vacant` places with employees but no HOD now (their approvals
   go to HR) - with who is appointed next, if anyone; `ending` places with employees whose HOD stops at a planned moment
   with nobody appointed from then (soonest first); `leavers` HODs (now or upcoming) who have left, or whose leaving day
-  comes before their appointment ends (resignation cases now exist, but HOD closure is not integrated yet - HR still ends the appointment).
+  comes before their appointment ends (the exit workflow ends a leaver's appointments at the end of their last working
+  day since 2026-12-02; HR can end one earlier); `lapsed` (the user, 2026-12-23) employees who were given an HOD that
+  heads no place any more - `hodNow` is their own department's HOD meanwhile (null: none) - until someone with Employees
+  Edit chooses again or sets "Department's HOD". `employees` in `vacant` / `ending` count only those who follow the
+  place's HOD: an employee given another HOD who heads a place now is not part of their own place's gap.
 - **Errors:** `403` (see Access).
 
 ### `employees.hods.myDepartment`
 - **HTTP:** `POST /api/rpc/employees/hods/myDepartment` · **Code:** `backend/src/modules/employees/hods/`
 - **Access:** any logged-in employee (an HOD needs no role for it).
-- **Scope:** not limited by data access - the HOD relationship: the employees whose HOD post is a place the caller heads now, never the caller (CLAUDE.md section 8, rule 7).
+- **Scope:** not limited by data access - the HOD relationship: the employees whose HOD the caller is now, never the caller (CLAUDE.md section 8, rule 7) - those on a place the caller heads who were given no other HOD (or one who heads nothing now), and those of any other place who were given the caller (the user, 2026-12-23; one rule, `hods.repository` `hodPeopleWhere`). **This is what "HOD department" means in every Scope line of this tracker.**
 - **Input:** none
-- **Returns:** `{ posts: [place + since + until | null + employees], employees: [{ employeeCode, name, status, postId, employmentType, dateOfJoining, workEmail, legalCompany, company (working code), plant {plantCode, name}, workLocation, department (working name), costCenter {code, name, company} | null, designation, reportingManager {employeeCode, name} | null }] }` -
+- **Returns:** `{ others, posts: [place + since + until | null + employees], employees: [{ employeeCode, name, status, postId, chosen, employmentType, dateOfJoining, workEmail, legalCompany, company (working code), plant {plantCode, name}, workLocation, department (working name), costCenter {code, name, company} | null, designation, reportingManager {employeeCode, name} | null }] }` -
   employees who have not left, by code; empty lists when the caller heads no place now (an upcoming appointment gives
-  nothing until it starts - 2026-11-19).
+  nothing until it starts - 2026-11-19). `chosen`: the employee is of another department and was given the caller as
+  their HOD (`postId` is then their own place, not one of `posts`); `others` how many such; each post's `employees`
+  counts only those who follow its HOD.
 - **What it does:** "My department" (H2): the HOD's read-only view of their employees' directory & job details (their
   attendance: `attendance.days.board` / `muster` with scope `DEPARTMENT`). Approvals come with the leave module.
 - **Errors:** `401`.
 
+### `employees.hods.assign`
+- **HTTP:** `POST /api/rpc/employees/hods/assign` · **Code:** `backend/src/modules/employees/hods/`
+- **Access:** Employee directory & job: Edit (the user, 2026-12-23). "Approve job & salary changes" is not needed - the chosen HOD is not a job-timeline detail.
+- **Scope:** every employee in `employeeCodes` inside the caller's Employees data access at their legal placement - outside View `404` (the same answer as an unknown code), View only `403` (`assertCanChange`, each row); never the caller's own record (`403`). The HOD may be anyone in the group who heads a place now (a picker - `employees.search` with `hodsOnly`).
+- **Input:**
+
+  | Field | Type | Required | Rules |
+  |---|---|---|---|
+  | `employeeCodes` | string[] | yes | 1-200 employees who have not left; duplicates count once |
+  | `hodCode` | string \| null | yes | the HOD - a person who heads at least one place (plant-department) now, never one of the employees themselves; `null` = no chosen HOD (their own department's HOD again) |
+
+- **Returns:** `{ updated, unchanged }`.
+- **What it does:** gives the employees a **chosen HOD** (`employees.chosen_hod_id`): a person, picked by name - HR knows
+  who the HOD is, not the company -> plant -> department structure, and someone who heads many places is one person. For
+  an employee who works for another department's head (an IT engineer serving the Production head). **Who an employee's
+  HOD is** (one rule, `hods.service` `hodOf`): the chosen person while they head at least one place; else whoever heads the
+  employee's own HOD post; else nobody. That HOD gets the HOD step of the employee's approvals and sees them in "My
+  department", the attendance / leave / team-request views and the "Departments I head" board - the own department's HOD
+  does not (each HOD sees only their own). Choosing the head of the employee's own department stores "none", so a new head
+  takes them over. The choice stops counting - without any job - the moment the person heads nothing (ended everywhere, or
+  left): the employee is back with their own department's HOD and listed by `employees.hods.gaps` (`lapsed`); it is
+  cleared when the employee is moved (`employees.update`, `bulkUpdateMis`, the import, an applied job change) and when the
+  same person becomes an HOD again after heading nothing. It is **kept by name** when the chosen person later becomes
+  the head of the employee's own department (the user, 2026-12-23): the employee stays with them if the department gets
+  another head. The joining day stores the HOD named for the hire by these same rules (`candidates.joining.complete`). All rows or none, in one transaction. An approval step already
+  open with the previous HOD moves with the daily job (`approvals.daily`), as for any change of HOD. Not on the job
+  timeline - the change history records it.
+- **Errors:** `400` invalid input, an unknown `hodCode`, "<name> is not an HOD now - appoint them on Organization > Department heads first", an employee who has left, "<name> cannot be their own HOD" · `403` (see Access / Scope), "You cannot change your own HOD" · `404 NOT_FOUND` an employee.
+
 ### `employees.organisationBoard`
 - **Sales classification update:** Sales reporting (2026-11-30): optional `salesGroup: SALES | NON_SALES | NONE` filters headcount, classifications and month movement counts inside the same scope. Counts include `salesClassification: { SALES, NON_SALES, NONE }`; every person belongs to exactly one. NONE means not classified.
 - **Demographic bands update (2026-11-30):** Working-headcount counts now include `tenure` (`LT_1Y`, `Y1_3`, `Y3_5`, `Y5_10`, `Y10_PLUS` from `dateOfJoining`) for all workforce viewers and `ageBand` (`UNDER_25`, `A25_34`, `A35_44`, `A45_54`, `A55_PLUS`, `NONE` from `dateOfBirth`) gated behind `EMPLOYEE_PERSONAL_DETAILS` + `EMPLOYEES` View identically to `gender`.
-- **MIS vs LEGAL basis update (2026-12-02):** optional `basis?: 'MIS' | 'LEGAL'` (default `'MIS'`). In `'MIS'` mode, Employees Directory viewers group and count by working MIS placement (`oumisPost`, else `costCenter` company/plant when unset, else legal placement; cross-company cost centre without OUMIS renders a synthetic `NO-OUMIS` department slice under its cost centre company). In `'LEGAL'` mode, or for Payroll-scoped viewers, counts follow legal billing placement (`companyId`, `plantId`, `departmentId`). `scope: 'DEPARTMENT'` uses current HOD appointments (`hodPostId`, which follows OUMIS when set).
+- **MIS vs LEGAL basis update (2026-12-02):** optional `basis?: 'MIS' | 'LEGAL'` (default `'MIS'`). In `'MIS'` mode, Employees Directory viewers group and count by working MIS placement (`oumisPost`, else `costCenter` company/plant when unset, else legal placement; cross-company cost centre without OUMIS renders a synthetic `NO-OUMIS` department slice under its cost centre company). In `'LEGAL'` mode, or for Payroll-scoped viewers, counts follow legal billing placement (`companyId`, `plantId`, `departmentId`). `scope: 'DEPARTMENT'` uses the current HOD relationship (as `employees.hods.myDepartment`: the employees of the posts the caller heads who were given no other HOD, and those of other departments who were given the caller - 2026-12-23); with `companyId`, a company where the caller heads nothing answers `404` unless someone there was given them.
 - **HTTP:** `POST /api/rpc/employees/organisationBoard` · **Code:** `backend/src/modules/employees/organisation/`
 - **Access:** any logged-in employee. What comes back follows the active role: Employee · Directory & job View, Payroll View (whole companies only), a Super Admin, or the places the caller heads now. A role with none of these gets an empty board.
-- **Scope:** company cards when `directoryScopeWhere` / `scopeOf` Employee directory & job View, or `wholeCompanyScopeOf` Payroll View, covers at least one whole company (a Super Admin: every company). Opening a company (`companyId`) returns that company's departments inside the same access; a company outside it is not found. With no whole company, department cards for the places those rows cover. An HOD with no such rows gets the places they head now, excluding themselves (the HOD relationship, section 8 rule 7). `level: NONE` reveals no company. Gender and age band count only where the active role's Employee · Personal details View + Employee View cover every person's **legal placement** (`seesPersonal` by `row.companyId, row.plantId, row.departmentId`); otherwise any slice containing a cross-company MIS or uncovered person returns `gender: null` and `ageBand: null` - never a partial count - and with no Personal details View anywhere neither breakdown appears at all (`dateOfBirth` is not queried); the HOD relationship alone gives neither. `scope: DEPARTMENT` restricts both counts and export to current HOD posts and excludes the caller even when a broad
+- **Scope:** company cards when `directoryScopeWhere` / `scopeOf` Employee directory & job View, or `wholeCompanyScopeOf` Payroll View, covers at least one whole company (a Super Admin: every company). Opening a company (`companyId`) returns that company's departments inside the same access; a company outside it is not found. With no whole company, department cards for the places those rows cover. An HOD with no such rows gets the places they head now, excluding themselves (the HOD relationship, section 8 rule 7). `level: NONE` reveals no company. Gender and age band count only where the active role's Employee · Personal details View + Employee View cover every person's **legal placement** (`seesPersonal` by `row.companyId, row.plantId, row.departmentId`); otherwise any slice containing a cross-company MIS or uncovered person returns `gender: null` and `ageBand: null` - never a partial count - and with no Personal details View anywhere neither breakdown appears at all (`dateOfBirth` is not queried); the HOD relationship alone gives neither. `scope: DEPARTMENT` restricts both counts and export to the employees whose HOD the caller is now (`employees.hods.myDepartment`) and excludes the caller even when a broad
   role is active; a requested company without a held post is NOT_FOUND. `view: DEPARTMENTS` lists all permitted
   departmental slices without widening any grant. Counts only — no names, employee codes, birth dates or salary.
 - **Input:** strict object `{ history?: boolean, companyId?: positive integer, scope?: 'ROLE' | 'DEPARTMENT', basis?: 'MIS' | 'LEGAL', view?: 'AUTO' | 'DEPARTMENTS', salesGroup?: 'SALES' | 'NON_SALES' | 'NONE' }`.
@@ -1692,7 +1736,7 @@ client, and completed actions retain their ordinary audit behavior.
 - **Sales classification update:** Sales reporting (2026-11-30): same salesGroup as the board, three Sales classification columns, readable filter coverage and group-specific filename. Totals are recomputed over the filtered people.
 - **HTTP:** `POST /api/rpc/employees/exportOrganisationBoard` · **Code:** `backend/src/modules/employees/organisation/`
 - **Access:** as `employees.organisationBoard` (any logged-in employee; what it holds follows the active role and the places headed).
-- **Scope:** exactly the board `employees.organisationBoard` returns this caller for the same input - built from it, so the same data access, the same `404` for a company outside it. `scope: DEPARTMENT` restricts both counts and export to current HOD posts and excludes the caller even when a broad
+- **Scope:** exactly the board `employees.organisationBoard` returns this caller for the same input - built from it, so the same data access, the same `404` for a company outside it. `scope: DEPARTMENT` restricts both counts and export to the employees whose HOD the caller is now (`employees.hods.myDepartment`) and excludes the caller even when a broad
   role is active; a requested company without a held post is NOT_FOUND. `view: DEPARTMENTS` lists all permitted
   departmental slices without widening any grant. Counts only — no names, employee codes or salary.
 - **Input:** the same strict `companyId`, `scope`, `basis`, `view` and `salesGroup` object as `employees.organisationBoard`.
@@ -3365,7 +3409,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Access:** Onboarding: View.
 - **Scope:** Onboarding View covering the candidate's company / plant / department (else `404` "No candidate found").
 - **Input:** `{ candidateId: number }`
-- **Returns:** `{ ready: boolean, items: [{ key, label, ok, detail, who, required }], timezone, localToday (YYYY-MM-DD), siteName (nullable), radiusMeters (active fence or null), nextEmployeeCode }` - `required`:
+- **Returns:** `{ ready: boolean, items: [{ key, label, ok, detail, who, required }], timezone, localToday (YYYY-MM-DD), siteName (nullable), radiusMeters (active fence or null), nextEmployeeCode, hod {employeeCode, name, fromHiring} | null }` - `hod` (2026-12-23): who the new employee's HOD will be as `complete` works it out today - the HOD named for the hire (the hiring review's, else the approved vacancy's) when that person heads another department now (`fromHiring: true`, stored as the chosen HOD), else the head of the employee's own department; null: nobody heads it, or no department yet. `required`:
   joining waits for it (as the old HRMS, 2026-11-16: everything except the verified documents and - since 2026-12-14 -
   the doctor's medical report, which are shown as reminders); `ready` = every required item done. `nextEmployeeCode`: the
   code the employee will get (the next of the company's series), null when the series is not set; `detail` says what is missing (for HR's
@@ -3409,6 +3453,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 
 ### `candidates.joining.complete`
 - **Sales classification update:** Sales reporting (2026-11-30): required `salesClassification: SALES | NON_SALES`, chosen by HR at Complete joining and copied to the employee; no inference from department or designation.
+- **HOD update (the user, 2026-12-23):** the HOD named for the hire - on the candidate's newest hiring review, else on the approved vacancy - becomes the new employee's chosen HOD (`employees.chosen_hod_id`, as `employees.hods.assign` would store it): not stored when that person heads the employee's own department (the post is followed) or heads no place on the joining day; without a named HOD the employee has their department's HOD, as before. No input for it - `candidates.joining.checklist` (`hod`) says who it will be.
 - **HTTP:** `POST /api/rpc/candidates/joining/complete` · **Code:** `backend/src/modules/candidates/joining/`
 - **Access:** Onboarding: Edit.
 - **Scope:** Onboarding Edit covering the candidate (outside the View data access `404`, View only `403`).
@@ -5594,7 +5639,8 @@ salary figures). One open change per employee at a time (waiting for approval, o
   does (both merged for a promotion with a hike). Nothing changes until it is approved and its day comes. Applying a company
   transfer gives the next code of the new company's series (the old code still signs them in, finds them and matches their
   old punches - `employee_former_codes`) and moves their document and letter files to the new code's folder; made
-  `PERMANENT`, the contract end date is cleared.
+  `PERMANENT`, the contract end date is cleared. An applied change that really moves the plant, department or OUMIS post
+  sets the HOD post of the new placement and a chosen HOD (`employees.hods.assign`, 2026-12-23) is dropped; one that does not (a redesignation, a new manager) keeps it.
 - **Since 2026-11-23 (the review):** the retired-master check runs again on the apply day (a master retired meanwhile fails the apply, as a plant / cost centre already did).
 - **Errors:** `400` invalid input, a day rule, nothing changes, a plant / department / cost-centre / manager / salary rule ·
   `403` (see Scope), or a change of one's own job / salary · `404` unknown employee or outside the data access · `409 CONFLICT` the employee already has an open change,
@@ -5992,7 +6038,7 @@ leave year is the calendar year.
 - **Report presentation (2026-11-30):** filter notes now use readable statuses, dates, scope and selected placement names/codes instead of serialized request JSON. Existing access, row scope, columns and limits are retained.
 - **HTTP:** `POST /api/rpc/employees/exportDirectory` · **Code:** `backend/src/modules/employees/`
 - **Access:** Logged in; exporting everyone (no `group`) needs Employees: View.
-- **Scope:** An export holds only what the viewer's access covers (the user, 2026-11-24 - the directory page itself stays open to all): TEAM uses the reporting relationship; DEPARTMENT the actual HOD relationship (`hodPostId`, which follows OUMIS when set); everyone (no `group`) the employees the viewer's **Employees View data access** covers (`directoryScopeWhere`: legal placement OR destination `oumisPost` / cross-company `costCenter` when `oumisPostId` is unset). Only basic work fields, never HR-only personal/identity/bank/salary fields.
+- **Scope:** An export holds only what the viewer's access covers (the user, 2026-11-24 - the directory page itself stays open to all): TEAM uses the reporting relationship; DEPARTMENT the actual HOD relationship (the employees whose HOD the caller is now - `employees.hods.myDepartment`); everyone (no `group`) the employees the viewer's **Employees View data access** covers (`directoryScopeWhere`: legal placement OR destination `oumisPost` / cross-company `costCenter` when `oumisPostId` is unset). Only basic work fields, never HR-only personal/identity/bank/salary fields.
 - **Input:** Same optional input as `employees.directory`: group TEAM/DEPARTMENT (omitted everyone), search up to 100 characters, companyIds up to 100, plantIds up to 200, departmentIds up to 100; no pagination fields.
 - **Returns:** Excel File with report data and Review notes. All matching currently working colleagues inside that scope, maximum 20,000; code, name, designation, company, plant, department, location, work email, manager and joined date. Above limit returns BAD_REQUEST asking for narrower filters, never a partial workbook.
 - **What it does:** generates a review/print workbook through the existing authorized service readers and shared report writer; exporting has no write or approval side effects.
@@ -6002,7 +6048,7 @@ leave year is the calendar year.
 - **HTTP:** `POST /api/rpc/employees/hods/export` · **Code:** `backend/src/modules/employees/hods/`
 - **Access:** Logged in; heads additionally HOD appointments: View.
 - **Scope:** Department view uses actual current HOD relationship via `myDepartment`, independent of active role. Heads view uses `listPlaces` with HOD appointments View data access.
-- **Input:** `{ view, postId?, search?, onlyGaps? }`: view department/heads; optional positive post ID for department; search trimmed up to 200 characters; onlyGaps for heads.
+- **Input:** `{ view, postId?, search?, onlyGaps?, onlyChosen? }`: view department/heads; optional positive post ID for department; search trimmed up to 200 characters; onlyGaps for heads; onlyChosen (department, 2026-12-23) only the employees of other departments who were given the caller as their HOD. The department sheet has a "From another department" column.
 - **Returns:** Excel File with report data and Review notes. Department employee work fields, filtered by post and search; or head-coverage rows (company/plant/department, head count, current/next HOD and dates), optionally unheaded populated departments only.
 - **What it does:** generates a review/print workbook through the existing authorized service readers and shared report writer; exporting has no write or approval side effects.
 - **Errors:** `400 BAD_REQUEST` invalid input/range or documented export size limit; `401` no session; `403` insufficient access; `404` for an inaccessible employee where the underlying reader uses not-found semantics. Same additional reader errors as the corresponding list.

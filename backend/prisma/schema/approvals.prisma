@@ -95,7 +95,8 @@ enum ApproverType {
   REPORTING_MANAGER
   // the employee's functional manager, when the step opens
   FUNCTIONAL_MANAGER
-  // the HOD of the employee's place (plant-department), when the step opens
+  // the employee's HOD when the step opens: the HOD HR chose for them while that person heads a post (2026-12-23), else
+  // whoever heads their place (plant-department) - one rule, hodsService.hodOf
   HOD
   // anyone holding a chosen role whose data access covers the employee (e.g. "HR", then "HR Head")
   ROLE

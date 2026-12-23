@@ -103,7 +103,8 @@ export function HodsSkeleton({ view, canEdit = false, label = 'Loading' }: { vie
   )
 }
 
-// The coverage strip while the places and gaps load: the empty bar, the share line and the three gap counters
+// The coverage strip while the places and gaps load: the empty bar, the share line and the four gap counters (change
+// both together: CoverageStrip in DepartmentHeadsTab)
 export function CoverageStripSkeleton({ label = 'Loading' }: { label?: string }) {
   return (
     <div role="status" aria-label={label} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-surface-2/60 px-3 py-2">
@@ -114,7 +115,7 @@ export function CoverageStripSkeleton({ label = 'Loading' }: { label?: string })
         </span>
       </div>
       <div className="flex flex-wrap gap-1.5 max-sm:hidden">
-        {['w-32', 'w-36', 'w-36'].map((width, i) => (
+        {['w-32', 'w-36', 'w-36', 'w-40'].map((width, i) => (
           <span key={i} className="flex h-6 items-center px-2.5">
             <Skeleton className={cn('h-3 rounded-full', width)} />
           </span>

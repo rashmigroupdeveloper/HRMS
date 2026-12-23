@@ -1,5 +1,5 @@
 import { accessProcedure, authedProcedure } from '#core/rpc/procedures'
-import { appointHodInput, endHodInput, hodHistoryInput, exportHodsInput } from './hods.schema.js'
+import { appointHodInput, assignHodInput, endHodInput, hodHistoryInput, exportHodsInput } from './hods.schema.js'
 import * as hodsService from './hods.service.js'
 
 // HOD appointments (BACKLOG 3e - an HOD post is a plant-department). Routes + controller only - the rules are in
@@ -26,6 +26,11 @@ export const hodsRouter = {
     .handler(({ input, context }) => hodsService.hodHistory(input, context.user)),
   // What needs HR: posts with employees but no HOD, HODs stopping with nobody after them, leavers still heading posts.
   gaps: accessProcedure('HOD_APPOINTMENTS', 'READ').handler(({ context }) => hodsService.listGaps(context.user)),
+  // Gives employees an HOD picked by name among the people who head a post now - or their own department's HOD again
+  // (Employee · Directory & job Edit covering each employee; never one's own - the user, 2026-12-23).
+  assign: accessProcedure('EMPLOYEES', 'WRITE')
+    .input(assignHodInput)
+    .handler(({ input, context }) => hodsService.assignHod(input, context.user)),
   // "My department": the employees whose HOD the logged-in employee is (read-only, no role needed).
   myDepartment: authedProcedure.handler(({ context }) => hodsService.myDepartment(context.user)),
 }

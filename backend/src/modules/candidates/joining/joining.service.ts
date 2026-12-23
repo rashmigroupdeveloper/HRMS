@@ -1,10 +1,10 @@
 import { serializeAuditedDecision } from '#core/audit/capture'
-import { hasRecruitmentApproval, hasOnlineLoi, hasOnlineOffer } from '../recruitment-approvals/recruitment-approvals.service.js'
+import { hasRecruitmentApproval, hasOnlineLoi, hasOnlineOffer, reviewHodOf } from '../recruitment-approvals/recruitment-approvals.service.js'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { accountsService } from '#modules/accounts'
 import { attendanceService } from '#modules/attendance'
-import { employeeDocumentsService, employeesService } from '#modules/employees'
+import { employeeDocumentsService, employeesService, hodsService } from '#modules/employees'
 import { employeeLettersService } from '#modules/employee-letters'
 import { joiningTasksService } from '#modules/joining-tasks'
 import { letterTemplatesService } from '#modules/letter-templates'
@@ -37,6 +37,10 @@ import { consume } from '../intake-drafts/intake-drafts.service.js'
 //   employee gets a login with a temporary password, the holiday list HR chose is followed from the date of joining
 //   (2026-11-24), and the candidate becomes JOINED and is linked to the employee.
 //   After it is saved the login is e-mailed to the employee's personal e-mail (else HR is shown the password once).
+// - The HOD (the user, 2026-12-23): the HOD named for this hire - on the candidate's hiring review, else on the approved
+//   vacancy - becomes the employee's chosen HOD (employees.chosen_hod_id), by the rules of "Change HOD": not stored when
+//   that person heads the employee's own department (the post is followed) or heads nothing on the joining day. Without
+//   one, the head of their department, as before. The checklist says who it will be (`hod`).
 
 
 // `who` does it: the CANDIDATE (the joining form, their own document copies - HR may help) or HR on the joining day
@@ -60,6 +64,11 @@ const item = (
 export async function getChecklistFor(viewer: CurrentUser, candidateId: number) {
   await candidatesService.getCandidateFor(viewer, candidateId)
   return getChecklist(candidateId)
+}
+
+// The HOD named for this hire: on the candidate's newest hiring review, else on the approved vacancy; null without either
+async function hiringHodOf(candidate: { id: number; approvedPosition: { hodId: number } | null }, db?: Parameters<typeof reviewHodOf>[1]) {
+  return (await reviewHodOf(candidate.id, db)) ?? candidate.approvedPosition?.hodId ?? null
 }
 
 export async function getChecklist(candidateId: number) {
@@ -178,11 +187,23 @@ export async function getChecklist(candidateId: number) {
     ),
   )
 
+  // who the new employee's HOD will be, as the joining day works it out: the HOD named in hiring when that person heads
+  // another department now, else the head of their own department (null: nobody - or no department yet)
+  const hodPostId = candidate.department
+    ? await employeesService.hodPostOf({ plantId: candidate.plant.id, departmentId: candidate.department.id, oumisPostId: candidate.approvedPosition?.oumisPostId })
+    : null
+  const hiringHodId = await hiringHodOf(candidate)
+  const chosenHodId = hiringHodId === null ? null : await hodsService.choiceFor(hodPostId, hiringHodId)
+  const hodId = await hodsService.hodOf({ hodPostId, chosenHodId })
+  const hodPerson = (await employeesService.lookupPeople([hodId]))(hodId)
+
   // ready: everything joining waits for is done (the rest is still shown, as a reminder)
   const location = candidate.workLocation && await workLocationsService.getWorkLocation(candidate.workLocation.id)
   const timezone = location?.timezone ?? 'Asia/Kolkata'
   return { timezone, localToday: dayKey(localDay(new Date(), timezone)), siteName: location?.name ?? null,
-    radiusMeters: location?.isActive ? location.radiusMeters : null, ready: items.every((i) => i.ok || !i.required), items, nextEmployeeCode }
+    radiusMeters: location?.isActive ? location.radiusMeters : null, ready: items.every((i) => i.ok || !i.required), items, nextEmployeeCode,
+    // `fromHiring`: the HOD named in hiring, kept as the employee's chosen HOD (not their own department's head)
+    hod: hodPerson && { employeeCode: hodPerson.employeeCode, name: hodPerson.name, fromHiring: chosenHodId !== null } }
 }
 
 // Completes joining: creates the employee and turns the candidate into JOINED (see the top of this file).
@@ -293,6 +314,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
         throw new ORPCError('CONFLICT', { message: 'Reporting manager must match the approved vacancy' })
       const created = await employeesService.createFromJoining(
         {
+          hiringHodId: await hiringHodOf(fresh, tx),
           employee: {
             // (no code: the next of the company's series)
             reportingManagerId,

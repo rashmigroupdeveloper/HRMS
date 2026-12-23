@@ -84,7 +84,8 @@ Open Approved vacancies to search by site, reference, title or manager and inspe
 Record vacancy captures an existing approval. Choose legal placement, working post, a reporting manager
 (any active employee with a login), an HOD approver (any current appointment; the working post's HOD is filled in
 and can be changed) and pay range. At review submission HR can
-choose a different currently appointed HOD with an active login from any company for that candidate alone. Only unused terms can change. Resolve reserved seats
+choose a different currently appointed HOD with an active login from any company for that candidate alone. At joining
+that HOD (the review's, else the vacancy's) becomes the new employee's HOD (2026-12-23). Only unused terms can change. Resolve reserved seats
 before closing. Add candidate here carries the vacancy into the draft.
 
 With Onboarding Edit, Add candidate starts from an open approved vacancy. Choose the designation, employment
@@ -503,8 +504,18 @@ not a role-name check. Whole-company Payroll View or Employee directory & job Vi
 and Workforce (`/manage/organisation-dashboard`); opening a company shows departments. Partial directory scope stays
 at department level; partial Payroll scope cannot be stitched into a company. "All covered departments" includes both
 whole- and partial-company coverage, so narrower authorized departments are not hidden by another whole company.
-"Departments I head" uses current HOD appointments only and excludes the HOD, even with a broader active role.
+"Departments I head" uses the current HOD relationship only - the employees whose HOD they are now, including those of
+other departments given them as chosen HOD (2026-12-23) - and excludes the HOD, even with a broader active role.
 HODs also have `/ess/organisation-dashboard` and My department; their board/export stays appointment-only there.
+
+**Who an employee's HOD is (2026-12-23).** Each plant-department still has one HOD at a time (Organization › Department
+heads). An employee's HOD is the head of their own department - unless HR gave them a **chosen HOD**: a person, picked
+by name among the people who head a department now (profile › Job › Change HOD, or tick employees in the Employees
+list), for someone who works for another department's head (an IT engineer serving the Production head). The chosen HOD
+approves their requests and sees them in My department; the own department's HOD does not. It needs Employee · Directory
+& job Edit. The choice stops counting when that person heads nothing any more (the employee is back with their
+department's HOD and shows in the gap list) and is cleared when the employee is moved. The HOD named for a hire becomes
+the new employee's chosen HOD at joining. The rules are in `CLAUDE.md`, "A chosen HOD per employee".
 
 Classifications are employment, workforce, joining type, Sales / Non-sales, tenure, grade and designation; gender and age band require both Directory View
 and Personal details View for every counted person in the row. The dashboard has an overview or full table and matching

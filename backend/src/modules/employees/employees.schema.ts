@@ -658,7 +658,8 @@ export const bulkUpdateMisInput = z
 // The directory as an Excel file: the same filters as the list, every matching employee
 // People pickers (a reporting manager, a colleague...): employees who have not left, by code or name - across the whole
 // group (data access does not narrow it: only code, name, designation and company are returned - 2026-11-18)
-export const searchEmployeesInput = z.object({ query: z.string().trim().max(100).optional() }).optional()
+// `hodsOnly` (the user, 2026-12-23): only people who head at least one post now - the picker of an employee's HOD
+export const searchEmployeesInput = z.object({ query: z.string().trim().max(100).optional(), hodsOnly: z.boolean().optional() }).optional()
 
 // The company directory (the user, 2026-11-21 - like greytHR's People): every logged-in employee, everyone working now in
 // every company, basic fields only. Search by code or name; filter by company / plant / department.

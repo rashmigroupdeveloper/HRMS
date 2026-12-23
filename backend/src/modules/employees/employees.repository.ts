@@ -1,4 +1,5 @@
 import { type DataScope, directoryScopeWhere, scopeWhere } from '#core/auth/scope'
+import { hodPeopleWhere } from './hods/hods.repository.js'
 import {
   createdBy,
   IDS_AT_ONCE,
@@ -259,6 +260,19 @@ const hodPostSelect = (now: Date) =>
       },
     },
   }) satisfies Prisma.Employee$hodPostArgs
+
+// The HOD HR chose for the employee (the user, 2026-12-23), with whether they head a post at `now` - the choice counts
+// only while they do
+const chosenHodSelect = (now: Date) =>
+  ({
+    select: {
+      employeeCode: true,
+      firstName: true,
+      middleName: true,
+      lastName: true,
+      hodAppointments: { where: { startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }] }, take: 1, select: { id: true } },
+    },
+  }) satisfies Prisma.Employee$chosenHodArgs
 
 // One row of the employee directory
 const directorySelect = {
@@ -793,7 +807,8 @@ export async function findByCode(employeeCode: string, db: DbClient = prisma) {
 // The profile of the employee with this exact (upper-case) code, or null - with their HOD post as it is now
 // By the employee's code - or a code they had before a company transfer (2026-11-20)
 export async function findProfileByCode(employeeCode: string, db: DbClient = prisma) {
-  const select = { ...profileSelect, hodPost: hodPostSelect(new Date()) }
+  const now = new Date()
+  const select = { ...profileSelect, hodPost: hodPostSelect(now), chosenHod: chosenHodSelect(now) }
   const byCode = await db.employee.findUnique({ where: { employeeCode }, select })
   if (byCode) return byCode
   const former = await db.employeeFormerCode.findUnique({ where: { employeeCode }, select: { employee: { select } } })
@@ -971,12 +986,14 @@ function directoryOrder({ field, direction }: DirectorySort): Prisma.EmployeeOrd
 }
 
 // Up to 20 employees who have not left, whose code or name matches every word - the people pickers (code, name,
-// designation and company only)
+// designation and company only). `hodsOnly`: only those who head at least one post now - the picker of an employee's HOD
 // data access: whole group on purpose - the people pickers (code, name, designation, company only - agreed 2026-11-18)
-export function searchPeople(words: string[], db: DbClient = prisma) {
+export function searchPeople(words: string[], hodsOnly = false, db: DbClient = prisma) {
+  const now = new Date()
   return db.employee.findMany({
     where: {
       status: { not: 'EXITED' },
+      ...(hodsOnly && { hodAppointments: { some: { startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }] } } }),
       AND: words.map((word) => ({
         OR: [
           { employeeCode: { contains: word, mode: 'insensitive' as const } },
@@ -1139,11 +1156,11 @@ export async function findTaxCalculatorFacts(id: number, db: DbClient = prisma) 
   return employee && { ...employee, employmentType: job?.employmentType ?? employee.employmentType, workLocation: job ? job.workLocation : null, salary }
 }
 
-// Who an approval request is about: where they are, their managers and HOD post (modules/approvals), or null
+// Who an approval request is about: where they are, their managers, HOD post and chosen HOD (modules/approvals), or null
 export function findApprovalSubject(id: number, db: DbClient = prisma) {
   return db.employee.findUnique({
     where: { id },
-    select: { ...employeeSummarySelect, reportingManagerId: true, functionalManagerId: true },
+    select: { ...employeeSummarySelect, reportingManagerId: true, functionalManagerId: true, chosenHodId: true },
   })
 }
 
@@ -1565,15 +1582,18 @@ export function findDirectoryEntry(where: { employeeCode: string } | { id: numbe
 
 // Headcount of people working now, by place and classification (gender, age band, grade, designation and tenure too -
 // the service shows gender and age band only where the viewer sees personal details).
-// data access: `scope` is required (scopeWhere). `postIds`, when set, also includes employees on those HOD posts —
+// data access: `scope` is required (scopeWhere). `postIds` with `hod`, when set, also includes the employees whose HOD
+// the caller is (hodPeopleWhere: those on these posts who were given no other HOD, and those given the caller) —
 // the service passes only the caller's own current posts (the HOD relationship, section 8 rule 7). `exceptId` drops
-// the HOD from that posts-only count, matching My department.
+// the HOD from that count, matching My department.
 export type OrganisationCountFilter = {
   scope: DataScope
   payrollScope?: DataScope | undefined
   basis?: 'MIS' | 'LEGAL' | undefined
   companyId?: number | undefined
   postIds?: number[] | undefined
+  // the caller as an HOD now (their id, and everyone who heads a post now) - with `postIds`, whose HOD they are
+  hod?: { hodId: number; hodIds: number[] } | undefined
   exceptId?: number | undefined
   salesGroup?: SalesClassification | 'NONE' | undefined
 }
@@ -1581,7 +1601,7 @@ export type OrganisationCountFilter = {
 function organisationCoverage(filter: OrganisationCountFilter): Prisma.EmployeeWhereInput {
   // Prisma can drop an empty object inside OR: an unrestricted active-role scope must stay unrestricted.
   if (filter.scope.slices === 'ALL' || filter.payrollScope?.slices === 'ALL') return {}
-  const posts = filter.postIds?.length ? { hodPostId: { in: filter.postIds } } : null
+  const posts = filter.postIds && filter.hod ? hodPeopleWhere({ ...filter.hod, postIds: filter.postIds }) : null
   if (filter.basis === 'LEGAL') {
     const roleWhere = filter.payrollScope ? { OR: [scopeWhere(filter.scope), scopeWhere(filter.payrollScope)] } : scopeWhere(filter.scope)
     return !posts ? roleWhere : { OR: [roleWhere, posts] }

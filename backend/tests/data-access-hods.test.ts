@@ -132,7 +132,7 @@ describe('HOD appointments on plant-departments', () => {
     const joined = { day: new Date(Date.UTC(2026, 0, 1)) }
     const lastDay = { day: new Date(Date.UTC(2026, 10, 19)) }
     await hodsService.appointHod({ employeeCode: people.hod1.employeeCode, from: joined, postIds: [india] }, hrForA)
-    expect(await hodsService.endHod({ employeeCode: people.hod1.employeeCode, lastDay, postIds: [india] }, hrForA)).toEqual({ ended: 1, cancelled: 0, unchanged: 0 })
+    expect(await hodsService.endHod({ employeeCode: people.hod1.employeeCode, lastDay, postIds: [india] }, hrForA)).toEqual({ ended: 1, cancelled: 0, unchanged: 0, chosen: [] })
     const [inIndia] = await hodsService.hodHistory({ postId: india }, admin)
     // the first day from its midnight, the last day to the midnight after it - India time
     expect(iso(inIndia!.startsAt)).toBe('2025-12-31T18:30:00.000Z')

@@ -335,7 +335,8 @@ export async function uploadImport({ file, save }: z.infer<typeof uploadImportIn
             !!placement &&
             !!saved &&
             (placement.plantId !== saved.plantId || placement.departmentId !== saved.departmentId || placement.oumisPostId !== saved.oumisPostId)
-          const data = moved ? { ...updateData, hodPostId: await employeesService.hodPostOf(placement, tx) } : updateData
+          // (a chosen HOD is dropped with it - only on a real move, so a re-upload of the same placement keeps the choice)
+          const data = moved ? { ...updateData, ...(await employeesService.hodAfterMove(placement, tx)) } : updateData
           if (Object.keys(data).length) {
             await employeesRepository.update(row.update.id, data, actorId, tx)
             // a correction: the job timeline's entry in force is fixed too

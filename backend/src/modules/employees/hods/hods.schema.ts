@@ -31,6 +31,13 @@ export const endHodInput = z.object({
   lastDay: clockSchema.nullable().optional(),
 })
 
+// Gives these employees an HOD (the user, 2026-12-23): `hodCode` is a person who heads at least one post now - HR picks who
+// the HOD is, never a company / plant / department; null = no chosen HOD (their own department's HOD again)
+export const assignHodInput = z.object({
+  employeeCodes: z.array(employeeCodeSchema).min(1, 'Choose at least one employee').max(200),
+  hodCode: employeeCodeSchema.nullable(),
+})
+
 // One post's history - or the posts one employee headed
 export const hodHistoryInput = z.union([z.object({ postId: idSchema }), z.object({ employeeCode: employeeCodeSchema })])
 
@@ -39,4 +46,6 @@ export const exportHodsInput = z.object({
   postId: idSchema.optional(),
   search: z.string().trim().max(200).optional(),
   onlyGaps: z.boolean().optional(),
+  // "My department": only the employees of other departments who were given the caller as their HOD (2026-12-23)
+  onlyChosen: z.boolean().optional(),
 })

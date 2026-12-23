@@ -18,17 +18,20 @@ const HEADINGS = ['Employee', 'Designation', 'Department · plant', 'Joined', 'R
 
 // "My department" (BACKLOG 3e, agreed 2026-11-18): the employees whose HOD the logged-in employee is - their directory &
 // job details, read-only, no role needed (their attendance: the Attendance page, "My department" tab). Approvals come
-// with the leave module. Names are not links: an HOD may have no access to profiles.
+// with the leave module. Names are not links: an HOD may have no access to profiles. It includes the employees of other
+// departments who were given the viewer as their HOD ("From other departments" - the user, 2026-12-23).
 export function MyDepartmentPage() {
   const department = useQuery(orpc.employees.hods.myDepartment.queryOptions())
   const board = useQuery(orpc.employees.organisationBoard.queryOptions({ input: { scope: 'DEPARTMENT' } }))
   const [search, setSearch] = useState('')
   // one post's employees (when the viewer heads several), null = all
   const [postId, setPostId] = useState<number | null>(null)
+  // only the employees of other departments who were given the viewer as their HOD (the user, 2026-12-23)
+  const [others, setOthers] = useState(false)
   const data = department.data
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const rows = (data?.employees ?? []).filter(
-    (e) => (postId === null || e.postId === postId) && words.every((w) => e.employeeCode.toLowerCase().includes(w) || e.name.toLowerCase().includes(w)),
+    (e) => (others ? e.chosen : postId === null || e.postId === postId) && words.every((w) => e.employeeCode.toLowerCase().includes(w) || e.name.toLowerCase().includes(w)),
   )
 
   // the search - also on the skeleton while the list loads
@@ -64,7 +67,7 @@ export function MyDepartmentPage() {
         <section id="department-directory" className="scroll-mt-24 space-y-3 surface-card p-4 shadow-card sm:p-5">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="mr-auto text-xl tracking-tight">Directory · {rows.length}</h2>
-        <ExportButton disabled={!rows.length || department.isPending} load={() => client.employees.hods.export({ view: 'department', postId: postId ?? undefined, search: search.trim() || undefined })} />
+        <ExportButton disabled={!rows.length || department.isPending} load={() => client.employees.hods.export({ view: 'department', postId: postId ?? undefined, search: search.trim() || undefined, ...(others && { onlyChosen: true }) })} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {/* the posts the viewer holds - a filter when there are several */}
@@ -73,8 +76,11 @@ export function MyDepartmentPage() {
                 key={post.id}
                 type="button"
                 aria-pressed={postId === post.id}
-                disabled={data.posts.length === 1}
-                onClick={() => setPostId(postId === post.id ? null : post.id)}
+                disabled={data.posts.length === 1 && !data.others}
+                onClick={() => {
+                  setOthers(false)
+                  setPostId(postId === post.id ? null : post.id)
+                }}
                 className={cn(
                   'min-h-9 rounded-full px-3 py-1.5 text-left text-xs transition-colors',
                   postId === post.id ? 'bg-hero text-hero-foreground' : 'bg-surface-2 enabled:hover:bg-surface-2/70',
@@ -88,6 +94,20 @@ export function MyDepartmentPage() {
                 </span>
               </button>
             ))}
+            {data.others > 0 && (
+              <button
+                type="button"
+                aria-pressed={others}
+                onClick={() => {
+                  setPostId(null)
+                  setOthers(!others)
+                }}
+                className={cn('min-h-9 rounded-full px-3 py-1.5 text-left text-xs transition-colors', others ? 'bg-hero text-hero-foreground' : 'bg-surface-2 hover:bg-surface-2/70')}
+              >
+                <span className="font-medium">From other departments</span>
+                <span className={others ? 'opacity-80' : 'text-muted-foreground'}> · {data.others}</span>
+              </button>
+            )}
             {searchBox}
           </div>
           {rows.length === 0 ? (
@@ -109,6 +129,7 @@ export function MyDepartmentPage() {
                     <TableCell className="min-w-44 whitespace-normal">
                       <span className="font-medium">{e.name}</span> <span className="text-xs text-muted-foreground tabular-nums">{e.employeeCode}</span>
                       {e.status === 'ON_NOTICE' && <span className="ml-1.5 text-xs text-warning-ink">on notice</span>}
+                      {e.chosen && <span className="ml-1.5 text-xs text-info-ink">other department</span>}
                     </TableCell>
                     <TableCell>{e.designation ?? '—'}</TableCell>
                     <TableCell className="whitespace-normal">
@@ -135,6 +156,7 @@ export function MyDepartmentPage() {
             onSelect={(slice) => {
               const post = data.posts.find((item) => item.department.id === slice.departmentId && item.plant.id === slice.plantId)
               if (post) {
+                setOthers(false)
                 setPostId(post.id)
                 setSearch('')
                 document.getElementById('department-directory')?.scrollIntoView({block:'start'})

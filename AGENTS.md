@@ -12,6 +12,10 @@ finishing (6), the API tracker (7) and the data-access checklist (8).
 - If this file and `CLAUDE.md` ever disagree, `CLAUDE.md` wins.
 - When `CLAUDE.md` says "the user", it means the person you are working with.
 - When you add a file to the project root (as this one was), list it in the "Project root" tree of `CLAUDE.md`.
+- **A model that changed and is easy to get wrong from older code, notes or a tool's memory:** who an employee's HOD is.
+  Since 2026-12-23 it is no longer "whoever heads the employee's `hodPostId`" alone - read CLAUDE.md, "A chosen HOD per
+  employee", before touching HODs, approvals' HOD step, "My department", joining or the workforce board. (A pointer only:
+  the rule itself lives there.)
 
 ## 2. What Claude Code does automatically, and you must do by hand
 

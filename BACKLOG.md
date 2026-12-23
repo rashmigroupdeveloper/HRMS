@@ -196,10 +196,26 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
   midnight IST, a last day ends at the midnight after it; an optional time for an exact handover. "Who was the HOD
   at 15:00 on 15-05" can always be answered. One person heads any number of places, in any companies.
 - **Every employee stores their HOD post** (`employees.hod_post_id`, kept by the user's decision 2026-11-19 - to find the
-  HOD directly, and for later exceptions): for now always the plant-department they are placed in, set whenever they are
+  HOD directly): their working (OUMIS) post, else the plant-department they are placed in, set whenever they are
   placed (Add employee, Edit details, the joining day, the import) - every employee has a department since 2026-11-19
   (the user), so every employee has one. Because the place is stored, not the person, replacing an HOD moves all their
   employees at once.
+- **A chosen HOD per employee (the user, 2026-12-23 - built):** an employee who works for another department's head (an
+  IT engineer serving the Production head) is given that PERSON as their HOD (`employees.chosen_hod_id`,
+  `employees.hods.assign`, Employees Edit; the profile's "Change HOD" and the ticked employees of the list). It counts
+  while that person heads at least one place; else the HOD is the one of the employee's own place. Each HOD sees only
+  their own people; a move clears the choice; the HOD named for a hire becomes the joiner's chosen HOD; a choice is kept
+  by name when that person later heads the employee's own department (both the user, 2026-12-23). The rules are in
+  CLAUDE.md ("A chosen HOD per employee"). It replaces the
+  item "an HOD from another place for one employee (`hod_post_id` set by hand)" that waited here. **Left, each waiting
+  for a decision or a need:** an open HOD step moves to the new HOD only with the 07:30 daily job (the user declined
+  changing that, 2026-12-23); when the Production head is replaced by someone new, the employees who chose the old head
+  are not moved to the new one - HR chooses again (told how many on the hand-over; a "move them to the successor" tick
+  on Hand over would do it); the mobile app has no "Change HOD"; the list's tick boxes need "Approve job & salary
+  changes" as well for someone who holds both areas (as the Cost centre & OUMIS action) - use the profile there; the HOD
+  in the directory list and its Excel export (below) would show the chosen one. **Before the release that brings it:**
+  count the current HOD appointments on the server (read-only, through the tunnel) - with none, the picker is empty and
+  HR appoints the HODs on Organization > Department heads first.
 - **An HOD gets** a read-only "My department" (the employees of the places they head, never themselves: directory & job +
   attendance) - no role needed, from the moment the appointment starts (an upcoming one gives nothing yet - my default,
   2026-11-19, the user did not choose; widen it if HR wants the new HOD to see the team before); approvals (after the
@@ -212,12 +228,13 @@ forgotten filters and grant hand-outs) on 2026-11-17. A role says WHAT (areas, V
   Attendance tab; tests in `backend/tests/data-access-hods.test.ts`.
 - **With the leave module (approvals):** a place without an HOD sends its approvals to HR; who approves for an HOD who
   heads the place they work in themselves; requests waiting with an HOD who moves (proposed: they follow the place).
-- **Leavers (2026-11-19):** resignation cases and approval now exist (2026-11-30), but HOD closure is not integrated; HR still ends the appointment with the last day, in advance too;
-  the gap list flags places whose HOD stops with nobody appointed after, and HODs (now or upcoming) who have left or whose
-  leaving day comes before their appointment ends; nobody can be appointed from after their leaving day. **With the exit
-  module:** recording the last working day plans the end of the leaver's appointments (and cancels upcoming ones).
-- **Later (when HR needs it):** an HOD from another place for one employee (`hod_post_id` set by hand - the field is
-  ready, the screen is not), an acting HOD, sub-departments; the HOD in the directory list and its Excel export.
+- **Leavers (2026-11-19, exit closure since 2026-12-02):** the exit workflow ends a leaver's appointments at the end of
+  their last working day and cancels upcoming ones (`hodsService.closeForExit`, the `separations.closeDueAccess` job);
+  HR can end one earlier, in advance too. The gap list flags places whose HOD stops with nobody appointed after, HODs
+  (now or upcoming) who have left or whose leaving day comes before their appointment ends, and employees whose chosen
+  HOD heads nothing any more; nobody can be appointed from after their leaving day.
+- **Later (when HR needs it):** an acting HOD, sub-departments, several HODs on one place (considered 2026-12-23 and
+  not needed - the chosen HOD covers the company's case); the HOD in the directory list and its Excel export.
 - **Done (2026-11-20):** a plant's HOD history per department on the Department heads tab (By place), former
   HODs too; the Department heads tab clicked through in the end-to-end test (`docs/test-runs/2026-11-20-end-to-end.md`).
 - **Not clicked through in the browser yet:** "My department".

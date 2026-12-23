@@ -204,8 +204,8 @@ async function namedPersonOf(approverType: ApproverType, employeeId: number, req
       ? subject?.reportingManagerId
       : approverType === 'FUNCTIONAL_MANAGER'
         ? subject?.functionalManagerId
-        : subject?.hodPostId
-          ? await hodsService.currentHodOf(subject.hodPostId)
+        : subject
+          ? await hodsService.hodOf(subject)
           : null
   if (!id) return { vacant: approverType === 'HOD' ? 'The place has no HOD' : `No ${label}` }
   if (id === employeeId) return { vacant: `The employee is their own ${label}` }

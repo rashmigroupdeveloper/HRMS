@@ -238,6 +238,8 @@ model ApprovedPosition {
   gradeId Int? @map("grade_id")
   managerId Int @map("manager_id")
   // HOD approver: any current appointment with a login, not only this post's (the user, 2026-12-17). The post's HOD is the form default.
+  // On the joining day the HOD named for the hire - the candidate's hiring review's, else this one - becomes the new
+  // employee's chosen HOD (employees.chosen_hod_id - the user, 2026-12-23)
   hodId Int @map("hod_id")
   annualCtcMin Int @map("annual_ctc_min")
   annualCtcMax Int @map("annual_ctc_max")

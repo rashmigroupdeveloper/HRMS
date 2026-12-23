@@ -207,6 +207,8 @@ async function scopeTouches(scope: DataScope, companyId: number) {
 type Row = Awaited<ReturnType<typeof employeesRepository.countOrganisation>>[number]
 type TenureRow = Awaited<ReturnType<typeof employeesRepository.countOrganisationTenure>>[number]
 type AgeRow = Awaited<ReturnType<typeof employeesRepository.countOrganisationAge>>[number]
+// the caller as an HOD now: their id, and everyone who heads a post now (hods.repository: hodPeopleWhere)
+type HodNow = { hodId: number; hodIds: number[] }
 type PlaceRow = { companyId: number; plantId: number | null; departmentId: number | null; oumisPostId: number | null; costCenterId: number | null }
 
 function add(bucket: Counts, row: Row, seesPersonal: (row: PlaceRow) => boolean) {
@@ -265,6 +267,8 @@ async function present(args: {
   salesGroup?: SalesClassification | 'NONE' | undefined
   companyId?: number
   postIds?: number[]
+  // the caller as an HOD now - with `postIds`, the employees whose HOD they are (employees.repository: organisationCoverage)
+  hod?: HodNow | undefined
   exceptId?: number
   level: 'COMPANY' | 'DEPARTMENT'
   company: { id: number; code: string; name: string } | null
@@ -285,7 +289,7 @@ async function present(args: {
   const withPersonal = args.seesPersonal !== undefined
   const seesPersonal = (row: PlaceRow) => !!args.seesPersonal && row.plantId !== null && args.seesPersonal({ companyId: row.companyId, plantId: row.plantId, departmentId: row.departmentId })
   const fresh = () => blank(withPersonal)
-  const filter = { scope: args.scope, payrollScope: args.payrollScope, basis: args.basis, companyId: args.companyId, postIds: args.postIds, exceptId: args.exceptId, salesGroup: args.salesGroup }
+  const filter = { scope: args.scope, payrollScope: args.payrollScope, basis: args.basis, companyId: args.companyId, postIds: args.postIds, hod: args.hod, exceptId: args.exceptId, salesGroup: args.salesGroup }
   const [rows, tenureRows, ageRows, movements, companies, links, costCenters, grades, designations] = await Promise.all([
     employeesRepository.countOrganisation(filter),
     employeesRepository.countOrganisationTenure(filter),
@@ -435,8 +439,10 @@ async function present(args: {
     ...(args.company && { departmentTotals: departmentTotalsOf(slices) }) }
 }
 
-// The caller's board. `postIds` are the posts they head now (worked out by the employees service).
-export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof workforceOverviewInput>, postIds: number[]): Promise<OrganisationBoard> {
+// The caller's board. `postIds` are the posts they head now and `hod` says they are an HOD now (both worked out by the
+// employees service): with them the board counts the employees whose HOD the caller is - those of these posts who were
+// given no other HOD, and those of other departments who were given the caller (the user, 2026-12-23).
+export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof workforceOverviewInput>, postIds: number[], hod?: HodNow): Promise<OrganisationBoard> {
   const basis = input.basis ?? 'MIS'
   const people = scopeOf(viewer, 'EMPLOYEES', 'READ')
   const payroll = wholeCompanyScopeOf(viewer, 'PAYROLL', 'READ')
@@ -449,21 +455,27 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
   const shows = { history: input.history, seesPersonal, jobDetails: true, salesGroup: input.salesGroup, basis }
   const covers = (companyId: number) => whole === 'ALL' || whole.includes(companyId)
   if (input.scope === 'DEPARTMENT') {
+    // not an HOD now: nothing - an HOD may open any company (people there may have been given them as HOD)
+    if (postIds.length === 0 || !hod) {
+      if (input.companyId !== undefined) throw notFound(input.companyId)
+      return emptyBoard()
+    }
     const posts = input.companyId === undefined ? postIds : await postsOfCompany(postIds, input.companyId)
-    if (input.companyId !== undefined && posts.length === 0) throw notFound(input.companyId)
-    if (posts.length === 0) return emptyBoard()
     const company = input.companyId === undefined ? null : await companiesService.getCompany(input.companyId)
-    return present({
-      scope: combineScopes([]), postIds: posts, exceptId: viewer.employeeId,
+    const board = await present({
+      scope: combineScopes([]), postIds: posts, hod, exceptId: viewer.employeeId,
       level: 'DEPARTMENT', company: company && { id: company.id, code: company.code, name: company.name },
       onlyCompanyIds: null, keepPostIds: posts, ...shows,
     })
+    // a company where they head nothing and nobody was given them as HOD is not theirs to open
+    if (input.companyId !== undefined && posts.length === 0 && board.slices.length === 0) throw notFound(input.companyId)
+    return board
   }
   if (input.view === 'DEPARTMENTS' && input.companyId === undefined) {
     const hasRoleScope = scope.slices === 'ALL' || scope.slices.length > 0
     if (!hasRoleScope && postIds.length === 0) return emptyBoard()
     return present({
-      scope: people, payrollScope: payroll, postIds, exceptId: hasRoleScope ? undefined : viewer.employeeId,
+      scope: people, payrollScope: payroll, postIds, hod, exceptId: hasRoleScope ? undefined : viewer.employeeId,
       level: 'DEPARTMENT', company: null, onlyCompanyIds: null, keepPostIds: postIds, ...shows,
     })
   }
@@ -471,14 +483,17 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
     const id = input.companyId
     const viaPeople = covers(id) || await scopeTouches(people, id)
     const postsHere = await postsOfCompany(postIds, id)
-    if (!covers(id) && !viaPeople && postsHere.length === 0) throw notFound(id)
+    // an HOD who heads nothing in the company and has no role over it: theirs only when someone there was given them
+    const onlyChosen = !covers(id) && !viaPeople && postsHere.length === 0
+    if (onlyChosen && !hod) throw notFound(id)
     const company = await companiesService.getCompany(id)
     const broad = covers(id)
-    return present({
+    const board = await present({
       scope: broad || viaPeople ? people : combineScopes([]),
       payrollScope: broad ? payroll : undefined,
       companyId: id,
       postIds: broad ? undefined : postsHere,
+      hod,
       exceptId: broad || viaPeople ? undefined : viewer.employeeId,
       level: 'DEPARTMENT',
       company: { id: company.id, code: company.code, name: company.name },
@@ -486,6 +501,8 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
       keepPostIds: broad ? undefined : postsHere,
       ...shows,
     })
+    if (onlyChosen && board.slices.length === 0) throw notFound(id)
+    return board
   }
   if (whole === 'ALL' || whole.length > 0) {
     return present({ scope: people, payrollScope: payroll, level: 'COMPANY', company: null, onlyCompanyIds: whole, ...shows })
@@ -495,6 +512,7 @@ export async function boardForViewer(viewer: CurrentUser, input: z.infer<typeof 
   return present({
     scope: peopleHas ? people : combineScopes([]),
     postIds: people.slices === 'ALL' ? undefined : postIds,
+    hod,
     exceptId: peopleHas ? undefined : viewer.employeeId,
     level: 'DEPARTMENT',
     company: null,

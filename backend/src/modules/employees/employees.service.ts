@@ -234,12 +234,16 @@ export async function getByCodeFor(viewer: CurrentUser, employeeCode: string) {
   const employee = await employeesRepository.findProfileByCode(employeeCode)
   const ref = employee && { employeeCode, companyId: employee.company.id, plantId: employee.plant.id, departmentId: employee.department?.id ?? null }
   if (!employee || !ref || !canSeeInDirectory(viewer, { ...ref, oumisPost: employee.oumisPost, costCenter: employee.costCenter })) throw notFound(employeeCode)
-  const { createdById, updatedById, onboarding, candidate, medicalInfo, reportingManager, functionalManager, hodPost, oumisPost, ...rest } = employee
+  const { createdById, updatedById, onboarding, candidate, medicalInfo, reportingManager, functionalManager, hodPost, chosenHod, oumisPost, ...rest } = employee
   // who heads the post now, and who is appointed next (earliest first - BACKLOG 3e)
   const now = new Date()
   const [first, second] = hodPost?.hodAppointments ?? []
   const hodNow = first && first.startsAt <= now ? first : undefined
   const hodNext = hodNow ? second : first
+  const departmentHod = hodNow ? { employeeCode: hodNow.employee.employeeCode, name: fullName(hodNow.employee), since: hodNow.startsAt, until: hodNow.endsAt } : null
+  // the HOD HR chose for them (the user, 2026-12-23) - it counts only while that person heads a post
+  const chosen = chosenHod && { employeeCode: chosenHod.employeeCode, name: fullName(chosenHod) }
+  const chosenNow = chosenHod && chosenHod.hodAppointments.length > 0 ? chosen : null
   const person = await lookupPeople([
     createdById,
     updatedById,
@@ -267,14 +271,19 @@ export async function getByCodeFor(viewer: CurrentUser, employeeCode: string) {
     oumis: formatOumis(oumisPost),
     reportingManager: reportingManager && { employeeCode: reportingManager.employeeCode, name: fullName(reportingManager) },
     functionalManager: functionalManager && { employeeCode: functionalManager.employeeCode, name: fullName(functionalManager) },
-    // the HOD post (a plant-department - BACKLOG 3e), who heads it now - null holder: nobody (approvals go to HR); the
-    // employee themselves when they head the place they work in - and who is appointed next
+    // the HOD post (a plant-department - BACKLOG 3e) and their HOD now (`holder`): the one HR chose for them while that
+    // person heads a post (`chosen`), else whoever heads the post (`departmentHod`) - null: nobody (approvals go to HR);
+    // the employee themselves when they head the place they work in - and who is appointed to the post next.
+    // `lapsedChoice`: a chosen HOD who heads nothing any more - they are back with the department's HOD
     hod: hodPost && {
       postId: hodPost.id,
       company: hodPost.plant.company.code,
       plant: { plantCode: hodPost.plant.plantCode, name: hodPost.plant.name },
       department: hodPost.department.name,
-      holder: hodNow ? { employeeCode: hodNow.employee.employeeCode, name: fullName(hodNow.employee), since: hodNow.startsAt, until: hodNow.endsAt } : null,
+      holder: chosenNow ? { ...chosenNow, since: null, until: null } : departmentHod,
+      chosen: chosenNow !== null,
+      departmentHod,
+      lapsedChoice: chosenNow ? null : chosen,
       next: hodNext ? { employeeCode: hodNext.employee.employeeCode, name: fullName(hodNext.employee), from: hodNext.startsAt } : null,
     },
     medicalInfo: seesMedical ? medicalInfo : null,
@@ -516,6 +525,9 @@ export type JoiningInput = {
   salary: JoiningSalary
   // the offer's planned pay of the later stages (employment stages, 2026-12-12) - kept to pre-fill each stage's review
   stagePays: (JoiningSalary & { stage: 'PROBATION' | 'CONFIRMED' })[]
+  // the HOD named for this hire (the hiring review's, else the approved vacancy's - the user, 2026-12-23): becomes the
+  // employee's chosen HOD unless that person heads the employee's own department or heads nothing now (hodsService.choiceFor)
+  hiringHodId?: number | null
   // EPS membership by the EPS rule (2026-12-12; payroll's statutory rule, worked out by the candidates module) - left out:
   // the default (an EPS member); never on the joining form, which records only the Form 11 facts
   epsMember?: boolean
@@ -541,9 +553,10 @@ export async function createFromJoining(input: JoiningInput, actorId: ActorId, d
   if (parsed.employeeCode && (await employeesRepository.findSummaryByCode(parsed.employeeCode, db))) {
     throw new ORPCError('CONFLICT', { message: `Employee code ${parsed.employeeCode} is already used` })
   }
-  // the HOD post: the plant-department they are placed in (BACKLOG 3e)
+  // the HOD post: the plant-department they are placed in (BACKLOG 3e) - and the HOD named in hiring as their chosen HOD
   const hodPostId = await hodPostOf(parsed, db)
-  const employee = { ...parsed, hodPostId, employeeCode: parsed.employeeCode ?? (await takeEmployeeCode(parsed.companyId, actorId, db)) }
+  const chosenHodId = input.hiringHodId == null ? null : await hodsService.choiceFor(hodPostId, input.hiringHodId, db)
+  const employee = { ...parsed, hodPostId, chosenHodId, employeeCode: parsed.employeeCode ?? (await takeEmployeeCode(parsed.companyId, actorId, db)) }
   if (employee.workEmail) {
     const owner = await employeesRepository.findIdByWorkEmail(employee.workEmail, db)
     if (owner) throw new ORPCError('CONFLICT', { message: `The work e-mail ${employee.workEmail} is already used by ${owner.employeeCode}` })
@@ -768,12 +781,20 @@ export function checkEmploymentDates(d: EmploymentDates) {
 
 // --- The employee's HOD post (BACKLOG 3e, changed with the user 2026-11-19) ---
 // An HOD post is a plant-department (one company + one of its plants + one department running there); its appointments say
-// who heads it (hods/hods.service.ts). Every employee stores theirs - for now always the one they are placed in, set
-// whenever they are placed (none without a department: approvals go to HR). Stored (the user's decision) to find the HOD
-// directly, and so that someone can later be given an HOD from another place.
+// who heads it (hods/hods.service.ts). Every employee stores theirs - their working (OUMIS) post, else the one they are
+// placed in - set whenever they are placed (none without a department: approvals go to HR). Stored (the user's decision)
+// to find the HOD directly. An employee who works for another department's head is given that person as their chosen
+// HOD instead (`chosenHodId`, the user 2026-12-23 - hods.service: hodOf); the post itself is never set by hand.
 export function hodPostOf(placement: { plantId: number; departmentId?: number | null | undefined; oumisPostId?: number | null | undefined }, db?: DbClient) {
   if (placement.oumisPostId != null) return Promise.resolve(placement.oumisPostId)
   return placement.departmentId == null ? Promise.resolve(null) : plantsService.findPlantDepartmentId(placement.plantId, placement.departmentId, db)
+}
+
+// A move (the plant, department or working post changes): the HOD post follows the new placement, and an HOD HR chose
+// for the employee is dropped (the user, 2026-12-23) - so their HOD is the new department's: the same person when they
+// head it, nobody when it has no HOD. Never called for an edit that is not a move - that would wipe the choice.
+export async function hodAfterMove(placement: Parameters<typeof hodPostOf>[0], db?: DbClient) {
+  return { hodPostId: await hodPostOf(placement, db), chosenHodId: null }
 }
 
 // The places someone belongs to today: their legal placement and, when it differs, where they work - their OUMIS post,
@@ -897,13 +918,14 @@ export async function updateEmployee({ employeeCode, reportingManagerCode, funct
       data.functionalManagerId = functionalManagerCode === null ? null : await resolveFunctionalManager(functionalManagerCode, current.id, tx)
     }
     // a move (legal or OUMIS): the HOD post follows - OUMIS plant-department when set, else legal placement (BACKLOG 3e)
+    // - and a chosen HOD is dropped (hodAfterMove)
     const placementAfter = {
       plantId: changes.plantId ?? current.plant.id,
       departmentId: pick(changes.departmentId, current.department?.id ?? null),
       oumisPostId: oumisAfter,
     }
     if (placementAfter.plantId !== current.plant.id || placementAfter.departmentId !== (current.department?.id ?? null) || oumisChanged) {
-      data.hodPostId = await hodPostOf(placementAfter, tx)
+      Object.assign(data, await hodAfterMove(placementAfter, tx))
     }
     await employeesRepository.update(current.id, data, actorId, tx)
     // a correction: the job timeline's entry in force is fixed too (no new entry - that is "Change job")
@@ -965,7 +987,7 @@ export async function bulkUpdateMis(
         ...(nextCostCenter !== undefined && { costCenterId: nextCostCenter }),
         ...(nextOumis !== undefined && {
           oumisPostId: nextOumis,
-          hodPostId: await hodPostOf({ plantId: current.plant.id, departmentId: current.department?.id ?? null, oumisPostId: nextOumis }, tx),
+          ...(await hodAfterMove({ plantId: current.plant.id, departmentId: current.department?.id ?? null, oumisPostId: nextOumis }, tx)),
         }),
       }
       await employeesRepository.update(current.id, data, actorId, tx)
@@ -980,7 +1002,7 @@ export async function bulkUpdateMis(
 // designation and company - so a manager can be picked from another plant; data access does not narrow it)
 export async function searchPeople(input: z.infer<typeof searchEmployeesInput>) {
   const words = (input?.query ?? '').split(/\s+/).filter(Boolean)
-  const rows = await employeesRepository.searchPeople(words)
+  const rows = await employeesRepository.searchPeople(words, input?.hodsOnly)
   return rows.map((row) => ({ employeeCode: row.employeeCode, name: fullName(row), designation: row.designation?.name ?? null, company: row.company.code }))
 }
 
@@ -1603,7 +1625,8 @@ export async function exportDirectory(viewer:CurrentUser,input:z.infer<typeof ex
 
 // Organisation board for the active role, plus the places the caller heads (2026-11-28).
 export async function organisationBoard(viewer: CurrentUser, input: z.infer<typeof workforceOverviewInput>) {
-  return boardForViewer(viewer, input, await hodsService.listHeldPostIds(viewer.employeeId))
+  const people = await hodsService.hodPeopleOf(viewer.employeeId)
+  return boardForViewer(viewer, input, people?.postIds ?? [], people ?? undefined)
 }
 
 // The same board as an Excel file - exactly what organisationBoard shows this caller

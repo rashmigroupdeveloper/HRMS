@@ -5,7 +5,7 @@ import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as employeesRepository from '../employees.repository.js'
 import * as documentsService from '../documents/documents.service.js'
-import { assertCostCenter, assertMastersInUse, assertNoReportingLoop, assertOumisMatches, ensureFirstJobRecord, fullName, getEmployeeFor, hodPostOf, lookupPeople, takeEmployeeCode } from '../employees.service.js'
+import { assertCostCenter, assertMastersInUse, assertNoReportingLoop, assertOumisMatches, ensureFirstJobRecord, fullName, getEmployeeFor, hodAfterMove, lookupPeople, takeEmployeeCode } from '../employees.service.js'
 import * as jobHistoryRepository from './job-history.repository.js'
 import { JOB_FIELDS, type JobDetails, type JobField, jobDetailsOf } from './job-history.repository.js'
 import type { jobAsOfInput } from './job-history.schema.js'
@@ -145,7 +145,8 @@ export async function checkJobChange(employeeId: number, companyId: number, base
   if (next.reportingManagerId !== null && next.reportingManagerId !== base.reportingManagerId) await assertNoReportingLoop(next.reportingManagerId, employeeId, db)
 }
 
-// Applies an approved change of job details: the employee row takes them (the HOD post follows the placement; made
+// Applies an approved change of job details: the employee row takes them (the HOD post follows the placement and a
+// chosen HOD is dropped, only when the plant, department or working post really changes; made
 // permanent, the contract end date is cleared - a permanent employee has none) and the timeline gets its entry, linked
 // to the request. A company transfer (`companyId`, 2026-11-20): the next code of the new company's series, the old code
 // kept as a former code (it still signs them in and finds them), and their document files moved to the new code's
@@ -186,7 +187,7 @@ export async function applyJobChange(
       ...change.details,
       companyId,
       employeeCode,
-      ...(moved && { hodPostId: await hodPostOf(change.details, tx) }),
+      ...(moved && (await hodAfterMove(change.details, tx))),
       ...(change.details.employmentType === 'PERMANENT' && { contractEndDate: null }),
     },
     actorId,

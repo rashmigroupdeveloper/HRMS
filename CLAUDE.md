@@ -162,6 +162,7 @@ frontend/src/
 | Write a database query | `modules/<feature>/<feature>.repository.ts` |
 | Validate input | zod schema in `modules/<feature>/<feature>.schema.ts` |
 | Use another module's logic or data | call its service: `import { employeesService } from '#modules/employees'` (never its repository) |
+| Find an employee's HOD, or the employees an HOD has | `hodsService.hodOf` (one employee) / `hodsService.listDepartmentIds`, `hodPeopleOf` + `hodPeopleWhere` (an HOD's people) from `#modules/employees` - **never `hodPostId` alone**: an employee may have a chosen HOD (section "A chosen HOD per employee", 2026-12-23) |
 | Get something approved (a job change, leave, an offer...) | the approval service (decided 2026-11-20): `approvalsService.raiseRequest` + `registerFeature` from `#modules/approvals` - never an approval built into the feature; a new kind in `ApprovalKind` (`approvals.prisma`) + `KIND_INFO` (`modules/approvals/chains/chains.service.ts`). A request is about an employee, a candidate (Hiring / LOI, 2026-12-04), or a whole company (`companyId` + the handler's `company` part - a pay run, 2026-11-27) |
 | Validate data with another module's rules | use its exported schemas: `import { employeesSchemas } from '#modules/employees'` - never copy the rules |
 | Infrastructure (JWT, email, PDF writing, Excel files, file storage, logger, job queue, audit log) | `backend/src/core/<area>/` |
@@ -348,7 +349,8 @@ frontend/src/
   department drill-down; partial directory scope remains departmental, and partial Payroll rows never combine into
   a whole company. "All covered departments" also includes authorized partial-company rows that a whole-company
   overview cannot show. "Departments I head" (`scope: DEPARTMENT`), including My department and self-service Workforce,
-  uses current HOD appointments only and excludes the HOD, even with a broader role active. Its export uses the same
+  uses the current HOD relationship only (the employees whose HOD they are now - "A chosen HOD per employee") and
+  excludes the HOD, even with a broader role active. Its export uses the same
   view. Count-to-record links require Directory View over the entire counted slice; Payroll/HOD counts alone do not
   authorize employee profiles or salary. Master Control follows these same workforce rules as selected by the user.
   Unrestricted Directory View works without any Payroll grant in both MIS and LEGAL views; repository coverage must
@@ -1228,11 +1230,54 @@ preserved. The shared master includes retired names. Serialize the name check an
 
 Employees belong legally to `Employee.companyId` / `plantId` / `departmentId` (`employeeCode` and PF/payroll billing always run on the legal company), while `costCenterId` can belong to any active group company and optional `oumisPostId` (`PlantDepartment` = working plant + department of the cost centre) captures the operational working placement:
 
-- **HOD routing & current-plant controls**: `hodPostOf` resolves to `oumisPostId ?? legalPlantDepartmentId`, so the destination plant/department HOD handles approvals and sees the employee under My Department (with working placement + legal company + cost centre shown). `countEmployeesByPost` uses `directoryScopeWhere` so cross-company OUMIS staff count under destination HOD coverage. Organization → Department Heads and Employee Profile → Job provide direct current-plant / whole-plant HOD configuration controls for anyone in the group.
+- **HOD routing & current-plant controls**: `hodPostOf` resolves to `oumisPostId ?? legalPlantDepartmentId`, so - unless HR chose an HOD for the employee ("A chosen HOD per employee", below) - the destination plant/department HOD handles approvals and sees the employee under My Department (with working placement + legal company + cost centre shown). `countEmployeesByPost` uses `directoryScopeWhere` so cross-company OUMIS staff count under destination HOD coverage. Organization → Department Heads and Employee Profile → Job provide direct current-plant / whole-plant HOD configuration controls for anyone in the group.
 - **Directory, Bulk MIS & read-only visibility (`directoryScopeWhere`)**: Destination `EMPLOYEES: READ` viewers covering `oumisPost` (or `costCenter` when `oumisPostId` is unset) see those employees in `employees.list`, `employees.export`, `employees.exportDirectory`, and read-only `employees.getByCode` (`legalView: false`). All writes (`EMPLOYEES: WRITE`, `employees.bulkUpdateMis` requiring both `EMPLOYEES: WRITE` + `JOB_CHANGE_APPROVAL: WRITE`, job changes, imports, lay-offs) and sensitive areas (`SALARY`, `EMPLOYEE_PERSONAL_DETAILS`, `EMPLOYEE_IDS_BANK`, `EMPLOYEE_DOCUMENTS`, `MEDICAL`, `PAYROLL`) remain strictly gated on legal placement (`scopeWhere` / `hasLevelAt`).
 - **Organisation board basis (`MIS` vs `LEGAL`)**: `employees.organisationBoard` defaults to `'MIS'` (grouping Directory viewers by working OUMIS/cost-centre placement, emitting a synthetic `NO-OUMIS` department slice if a cross-company cost centre lacks `oumisPostId`) and supports `'LEGAL'` (billing placement, always used for Payroll-only scope). Cross-company slices suppress `gender` and `ageBand` whenever any counted employee lacks legal `EMPLOYEE_PERSONAL_DETAILS` View access.
 - **Plant Headcount & Total Salary report (`payroll.plantReport.*`, `/manage/payroll/plant-report`)**: aggregates headcount and salary totals per plant (`MIS` working plant vs `LEGAL` billing plant) plus a `Working Plant × Legal Billing Company` matrix and downloadable Excel (`PAYROLL` source gated on whole-company `PAYROLL: READ` + `SALARY: READ`; `ACTIVE` source strictly intersecting legal `EMPLOYEES: READ` + `SALARY: READ`).
 
+
+### A chosen HOD per employee — the user, 2026-12-23
+
+In support departments each person works for a different head: an IT engineer sits in IT but serves the Production head,
+who is their HOD. There is no rule - HR decides person by person. So HR may give an employee a **chosen HOD**
+(`Employee.chosenHodId`, schema approved by the user): **a person, never a post** - HR knows who the HOD is, not the
+company -> plant -> department structure, and someone who heads many places is picked once. A post still has one HOD at
+a time and `hodPostId` is never set by hand ("several HODs on one post" and "store another department's post" were
+considered and dropped the same day).
+
+**For anyone working from older code, notes or memory (the user, 2026-12-23): the old model - "an employee's HOD is
+whoever heads `hodPostId`" - is no longer the whole rule.** Reading `hodPostId` (or the post's appointment) directly to
+find an HOD, an approver or "my department" is a bug: it ignores the chosen HOD. Ask the two functions below. Do not
+add a second HOD on a post, do not set `hodPostId` by hand, and do not ask HR to pick a plant or department for an HOD.
+- **Who an employee's HOD is - one rule** (`hodsService.hodOf`; as a filter `hodPeopleWhere`, `hods.repository.ts`): the
+  chosen person **while they head at least one post**; else whoever heads the employee's own HOD post; else nobody (the
+  HOD step is skipped, as before). Approvals, "My department", the attendance / leave / team-request views and the
+  "Departments I head" board all read it - never `hodPostId` alone.
+- **Each HOD sees only their own:** the chosen HOD sees the employee, the own department's HOD does not. Lists of the
+  posts someone heads count the people who follow that post's HOD; those given another HOD are counted under that person.
+- **Who sets it:** Employee · Directory & job **Edit** covering the employee's legal placement, never one's own
+  (`employees.hods.assign`, one employee on the profile or up to 200 ticked in the list; all rows or none). Not "Approve
+  job & salary changes" and not the job timeline - the change history records it. Only people who head a post now can be
+  picked (`employees.search` with `hodsOnly`), so Organization > Department heads is filled in first. Choosing the head of
+  the employee's own department stores "none", so a new head takes them over.
+- **The choice stops by itself:** when the chosen person heads nothing any more (ended everywhere, or left) the employee
+  is back with their own department's HOD at that moment - no job - and the gap list shows them (`lapsed`) until HR
+  chooses again; the choice is not cleared then. It IS cleared when the employee is moved (`hodAfterMove`, beside
+  `hodPostOf`, on the four move paths: Edit details, bulk Cost centre / OUMIS, the import, an applied job change - only
+  when the plant, department or working post really changes, never on another edit) and when the same person becomes an
+  HOD again after heading nothing (a returning HOD starts with nobody).
+- **A partly replaced HOD keeps their people** (accepted by the user): someone who heads Production and Stores and is
+  replaced on Production is still an HOD, so the employees who chose them stay; ending an HOD's appointment answers how
+  many employees chose that person (`chosen` on `appoint` / `end`) and the screen says so.
+- **Kept by name (the user, 2026-12-23):** when the chosen HOD later becomes the head of the employee's own department,
+  the stored choice stays - the employee keeps that person even if the department gets another head later. Such an
+  employee counts on the HOD's own place, not as "from other departments".
+- **At joining (the user, 2026-12-23):** the HOD named for the hire - on the candidate's hiring review, else on the
+  approved vacancy - becomes the new employee's chosen HOD (`JoiningInput.hiringHodId` -> `hodsService.choiceFor`), by
+  the same rules as "Change HOD": nothing is stored when that person heads the employee's own department (the post is
+  followed) or heads nothing on the joining day. The joining checklist says who it will be (`hod`), and Complete joining
+  shows it read-only. "Add employee" and the Excel import start with no chosen HOD.
+- An HOD step already open moves to the new HOD with the daily job (07:30), as for any change of HOD.
 
 ### Reviewed raw punch import — approved and implemented 2026-12-03
 
@@ -1576,7 +1621,7 @@ is separate. A vacancy a candidate uses is changed only by an active Super Admin
 Closing requires issued-letter candidates to complete or withdraw first. Closing/reopening has optimistic version
 checks; ordinary candidate contact/date edits do not revalidate vacancy intake. An issued letter cannot be reassigned
 to another position. Serialized LOI issuance reserves an opening; joined hires fill it; closed outcomes release it.
-Joining rechecks capacity and copies the approved manager, position (the candidate's own, else the vacancy's - 2026-12-18), cost centre and OUMIS while keeping legal employer.
+Joining rechecks capacity and copies the approved manager, position (the candidate's own, else the vacancy's - 2026-12-18), cost centre and OUMIS while keeping legal employer; the HOD named on the hiring review (else the vacancy's) becomes the employee's chosen HOD (2026-12-23 - "A chosen HOD per employee").
 Salary evidence uses the old employee's salary effective on their leaving date if past, otherwise today, and is frozen
 with the candidate proposal in the shared encrypted ApprovalSubmission. Returning a review preserves that snapshot;
 resubmitting captures a new revision. Missing pay stays unknown; differences are calculated only for matching

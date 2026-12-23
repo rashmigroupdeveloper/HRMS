@@ -102,22 +102,89 @@ export function findEmployeeByCode(employeeCode: string, db: DbClient = prisma) 
   return db.employee.findUnique({ where: { employeeCode }, select: personSelect })
 }
 
-// How many employees who have not left have each post - of those visible in directory/MIS `scope` (including cross-company OUMIS workers)
-export async function countEmployeesByPost(scope: DataScope, db: DbClient = prisma) {
-  const rows = await db.employee.groupBy({
-    by: ['hodPostId'],
+// Everyone who heads at least one post at `now` (their employee ids). A chosen HOD (employees.chosen_hod_id, the user
+// 2026-12-23) counts only while that person is one of these
+// data access: HOD posts are places, not people's records - a handful of ids, used to work out whose HOD someone is
+export async function listCurrentHodIds(now: Date, db: DbClient = prisma) {
+  const rows = await db.hodAppointment.findMany({ where: goingOn(now), distinct: ['employeeId'], select: { employeeId: true } })
+  return rows.map((row) => row.employeeId)
+}
+
+// An HOD as the lists need them: `hodId` heads `postIds` now; `hodIds` is everyone who heads a post now
+export type HodPeople = { hodId: number; postIds: number[]; hodIds: number[] }
+
+// The employees whose HOD `hodId` is (the same rule as hods.service hodOf, as a filter): those who were given them as
+// their HOD, and those on the posts they head whose own choice is empty or is not an HOD now. Only for someone who heads
+// a post now - the caller checks that (a chosen HOD who heads nothing counts for nobody).
+export function hodPeopleWhere(people: HodPeople): Prisma.EmployeeWhereInput {
+  const choseThem: Prisma.EmployeeWhereInput = { chosenHodId: people.hodId }
+  if (!people.postIds.length) return choseThem
+  return { OR: [choseThem, { hodPostId: { in: people.postIds }, OR: [{ chosenHodId: null }, { chosenHodId: { notIn: people.hodIds } }] }] }
+}
+
+// How many employees who have not left have each post and each chosen HOD - of those visible in directory/MIS `scope`
+// (including cross-company OUMIS workers). The service works out whose HOD each group has (hods.service: tally)
+export function countEmployeesByPost(scope: DataScope, db: DbClient = prisma) {
+  return db.employee.groupBy({
+    by: ['hodPostId', 'chosenHodId'],
     where: { AND: [directoryScopeWhere(scope), { hodPostId: { not: null }, status: { not: 'EXITED' } }] },
     _count: { _all: true },
   })
-  return new Map(rows.map((row) => [row.hodPostId ?? 0, row._count._all]))
 }
 
-// The employees who have not left whose HOD post is one of these, but `exceptId` (the HOD) - an HOD's "My department"
-// (directory & job). `scope`: SYSTEM_SCOPE from the service - the HOD relationship (the posts the viewer heads)
-export function listOnPosts(filter: { scope: DataScope; postIds: number[]; exceptId: number }, db: DbClient = prisma) {
-  if (!filter.postIds.length) return Promise.resolve([])
+// The employees (not left, visible in directory/MIS `scope`) who were given an HOD that heads nothing now - they are back
+// with their own department's HOD; the gap list shows them so HR can choose again. `hodIds`: everyone who heads a post now
+export function listLapsedChoices(scope: DataScope, hodIds: number[], db: DbClient = prisma) {
   return db.employee.findMany({
-    where: { AND: [scopeWhere(filter.scope), { hodPostId: { in: filter.postIds }, status: { not: 'EXITED' }, id: { not: filter.exceptId } }] },
+    where: { AND: [directoryScopeWhere(scope), { chosenHodId: { not: null, notIn: hodIds }, status: { not: 'EXITED' } }] },
+    orderBy: { employeeCode: 'asc' },
+    select: {
+      employeeCode: true,
+      firstName: true,
+      middleName: true,
+      lastName: true,
+      hodPostId: true,
+      chosenHod: { select: { employeeCode: true, firstName: true, middleName: true, lastName: true } },
+    },
+  })
+}
+
+// How many employees who have not left were given each of these people as their HOD
+// data access: a count only, across the group - shown to whoever ends an HOD's appointment, so the people who chose that
+// HOD are not forgotten; no record is returned
+export async function countChosenBy(hodIds: number[], db: DbClient = prisma) {
+  if (!hodIds.length) return new Map<number, number>()
+  const rows = await db.employee.groupBy({ by: ['chosenHodId'], where: { chosenHodId: { in: hodIds }, status: { not: 'EXITED' } }, _count: { _all: true } })
+  return new Map(rows.map((row) => [row.chosenHodId ?? 0, row._count._all]))
+}
+
+// Nobody has this person as their chosen HOD any more - when they become an HOD again after heading nothing, so the
+// choices made before do not come back by themselves
+// data access: every employee who chose them, across the group, whatever the appointer's data access - it only removes
+// a choice that had stopped counting (those employees were already back with their own department's HOD)
+export function clearChoicesOf(hodId: number, actorId: ActorId, db: DbClient = prisma) {
+  return db.employee.updateMany({ where: { chosenHodId: hodId }, data: { chosenHodId: null, ...updatedBy(actorId) } })
+}
+
+// The employees with these (upper-case) codes as choosing an HOD for them needs: where they are, their post and choice
+// data access: the service checks each one against the viewer's Employees Edit data access before anything is changed
+export function listForAssign(employeeCodes: string[], db: DbClient = prisma) {
+  return db.employee.findMany({
+    where: { employeeCode: { in: employeeCodes } },
+    select: { id: true, employeeCode: true, firstName: true, middleName: true, lastName: true, status: true, companyId: true, plantId: true, departmentId: true, hodPostId: true, chosenHodId: true },
+  })
+}
+
+// Gives these employees a chosen HOD (null: none - their own department's HOD)
+export function setChosenHod(employeeIds: number[], chosenHodId: number | null, actorId: ActorId, db: DbClient = prisma) {
+  return db.employee.updateMany({ where: { id: { in: employeeIds } }, data: { chosenHodId, ...updatedBy(actorId) } })
+}
+
+// The employees who have not left whose HOD this is, but the HOD themselves - an HOD's "My department" (directory & job).
+// `scope`: SYSTEM_SCOPE from the service - the HOD relationship (hodPeopleWhere), not data-access rows
+export function listOnPosts(filter: { scope: DataScope; people: HodPeople }, db: DbClient = prisma) {
+  return db.employee.findMany({
+    where: { AND: [scopeWhere(filter.scope), hodPeopleWhere(filter.people), { status: { not: 'EXITED' }, id: { not: filter.people.hodId } }] },
     orderBy: { employeeCode: 'asc' },
     select: {
       employeeCode: true,
@@ -141,12 +208,11 @@ export function listOnPosts(filter: { scope: DataScope; postIds: number[]; excep
   })
 }
 
-// The ids of the employees whose HOD post is one of these, whatever their status, but `exceptId` - attendance's "My
+// The ids of the employees whose HOD this is, whatever their status, but the HOD themselves - attendance's "My
 // department" (it keeps only the days they were employed). `scope`: SYSTEM_SCOPE from the service - the HOD relationship
-export async function listIdsOnPosts(filter: { scope: DataScope; postIds: number[]; exceptId: number }, db: DbClient = prisma) {
-  if (!filter.postIds.length) return []
+export async function listIdsOnPosts(filter: { scope: DataScope; people: HodPeople }, db: DbClient = prisma) {
   const rows = await db.employee.findMany({
-    where: { AND: [scopeWhere(filter.scope), { hodPostId: { in: filter.postIds }, id: { not: filter.exceptId } }] },
+    where: { AND: [scopeWhere(filter.scope), hodPeopleWhere(filter.people), { id: { not: filter.people.hodId } }] },
     select: { id: true },
   })
   return rows.map((row) => row.id)
