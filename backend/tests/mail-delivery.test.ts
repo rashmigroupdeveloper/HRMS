@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { env } from '#core/config/env'
 import { prisma, SYSTEM_ACTOR } from '#core/db/prisma'
 import { enqueueMail, mailJobs, sendMail, type Mail } from '#core/mail/mailer'
-import { retryDueMails } from '#core/mail/retry'
+import { registerAfterSent } from '#core/mail/after-sent'
+import { keepForRetry, retryDueMails } from '#core/mail/retry'
 
 const outbox = resolve(env.STORAGE_DIR, 'outbox')
 const mail: Mail = {
@@ -15,9 +16,9 @@ const mail: Mail = {
 }
 
 // Only this test's queue row is returned to the worker. Existing test data is never drained.
-async function queueOne() {
+async function queueOne(m: Mail = mail) {
   // (never null here: this kind is not switched off)
-  const { id } = (await enqueueMail(mail, SYSTEM_ACTOR, prisma))!
+  const { id } = (await enqueueMail(m, SYSTEM_ACTOR, prisma))!
   const row = await prisma.mailRetry.findUniqueOrThrow({ where: { id } })
   vi.spyOn(prisma.mailRetry, 'findMany').mockResolvedValueOnce([row])
   return id
@@ -85,5 +86,57 @@ describe('direct and queued mail delivery', () => {
     expect(await prisma.mailRetry.findUniqueOrThrow({ where: { id } }))
       .toMatchObject({ status: 'PENDING', attempts: 1, lastError: 'Synthetic SMTP refusal' })
     await prisma.mailRetry.delete({ where: { id } })
+  })
+
+  // the user, 2026-12-23: what the sender records about an e-mail follows its real delivery, on whichever try
+  describe('the "when delivered" note', () => {
+    const recorded: unknown[] = []
+    registerAfterSent('TEST_DELIVERED', async (data) => { recorded.push(data) })
+    registerAfterSent('TEST_BROKEN', async () => { throw new Error('Synthetic recording failure') })
+    const noted = (action: string, data: unknown): Mail => ({ ...mail, afterSent: { action, data } })
+
+    it('runs once a later try is delivered, and the note never reaches the mail server', async () => {
+      recorded.length = 0
+      const id = await queueOne(noted('TEST_DELIVERED', { letterId: 7 }))
+      const send = vi.fn(async (_m: Mail) => 'SENT' as const)
+      expect(await retryDueMails(send)).toContain('1 tried: 1 sent')
+      expect(recorded).toEqual([{ letterId: 7 }])
+      expect(await prisma.mailRetry.findUnique({ where: { id } })).toBeNull()
+    })
+
+    it('is kept with an e-mail the mail server refused, and runs when the worker delivers it', async () => {
+      recorded.length = 0
+      const before = await prisma.mailRetry.aggregate({ _max: { id: true } })
+      await keepForRetry(noted('TEST_DELIVERED', { letterId: 11 }), new Error('Synthetic SMTP refusal'))
+      const row = await prisma.mailRetry.findFirstOrThrow({ where: { id: { gt: before._max.id ?? 0 }, subject: mail.subject }, orderBy: { id: 'desc' } })
+      vi.spyOn(prisma.mailRetry, 'findMany').mockResolvedValueOnce([row])
+      expect(await retryDueMails(async () => 'SENT')).toContain('1 tried: 1 sent')
+      expect(recorded).toEqual([{ letterId: 11 }])
+      expect(await prisma.mailRetry.findUnique({ where: { id: row.id } })).toBeNull()
+    })
+
+    it('does not run when the e-mail is only saved to the outbox, or the try fails', async () => {
+      recorded.length = 0
+      await queueOne(noted('TEST_DELIVERED', { letterId: 8 }))
+      expect(await mailJobs[0]!.run()).toContain('1 tried: 0 sent, 1 saved to outbox')
+      const id = await queueOne(noted('TEST_DELIVERED', { letterId: 9 }))
+      await retryDueMails(async () => { throw new Error('Synthetic SMTP refusal') })
+      expect(recorded).toEqual([])
+      await prisma.mailRetry.delete({ where: { id } })
+    })
+
+    it('still removes the delivered e-mail when recording it fails - it is never sent twice', async () => {
+      const id = await queueOne(noted('TEST_BROKEN', {}))
+      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      expect(await retryDueMails(async () => 'SENT')).toContain('1 tried: 1 sent')
+      expect(await prisma.mailRetry.findUnique({ where: { id } })).toBeNull()
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('recording it failed'), expect.any(Error))
+    })
+
+    it('the first try records nothing when the e-mail is only saved to the outbox', async () => {
+      recorded.length = 0
+      expect(await sendMail(noted('TEST_DELIVERED', { letterId: 10 }))).toBe('SAVED_TO_OUTBOX')
+      expect(recorded).toEqual([])
+    })
   })
 })

@@ -171,7 +171,7 @@ frontend/src/
 | Store a sensitive number (Aadhaar, PAN, passport, bank account) | `...Encrypted` + `...Last4` (+ `...Hash` if it must be unique) columns, written with `#core/crypto/encryption`; never select the encrypted column by default |
 | Pure reusable helper (dates, money, pagination schema) | `backend/src/shared/utils/` or `shared/schemas/` |
 | Background / scheduled job | `modules/<feature>/<feature>.jobs.ts`, registered in `src/worker.ts` |
-| Send an e-mail | `sendMail` / `enqueueMail` from `#core/mail/mailer`, naming its `kind`; a new kind of e-mail is a line in `core/mail/types.ts` - it then has a switch on E-mail settings (the section "E-mail switches") |
+| Send an e-mail | `sendMail` / `enqueueMail` from `#core/mail/mailer`, naming its `kind`; a new kind of e-mail is a line in `core/mail/types.ts` - it then has a switch on E-mail settings (the section "E-mail switches"); something to record once it is delivered ("e-mailed at") is its `afterSent` note + `registerAfterSent` (2026-12-23) |
 | One-off admin or import task | `backend/scripts/<task>.ts` |
 | A paper form or document from HR that the system follows (joining form, statutory forms) | `docs/hr-forms/<kebab-case-name>.pdf` |
 | Record a manual end-to-end test run (steps, bugs, suggestions) | `docs/test-runs/<date>-<what>.md` |
@@ -1064,7 +1064,11 @@ your answer which rule the API follows.
    on duty) are copied on its first e-mail whatever their data access: the employee chose to tell them. They get that
    e-mail only - no access in the app. **And (the user, 2026-12-22):** the colleagues HR names as CC when sending a
    candidate's Letter of Intent or offer (`candidates.send`), or a new link for it (`offerLetters.newLink`), get that
-   e-mail with the letter, its pay included: HR chose to tell them. Not kept; no access in the app.
+   e-mail with the letter, its pay included: HR chose to tell them. **Kept since 2026-12-23 (the user - replaces "not
+   kept"):** once the e-mail is delivered - on its first try or a later one by the worker - they are saved on the
+   letter (`OfferLetterCc`; a new link's CC replaces the list, a late e-mail whose link was replaced changes nothing)
+   and copied on the e-mail telling HR of the candidate's online accept / decline (`CANDIDATE_ANSWERED` - never the pay;
+   each person once, HR copied too only in the Cc). No access in the app.
 10. **Frontend**: forms offer only what the user may choose - `useAccess().covers(area, level, where)`.
 11. **Test it**: add the outside-range case to `backend/tests/data-access-*.test.ts` (someone limited to company A gets
     "not found" / an empty list for company B).
@@ -1732,4 +1736,11 @@ has a switch on **E-mail settings** (`/manage/email-settings`, `modules/mail-set
 - **Access:** the area `EMAIL_SETTINGS` ("E-mail settings"), one set for the whole group - View and Edit both need it
   for all companies (`assertGroupWide`); nobody got it when it came (on the server too), the Super Admin role has every
   area. Switches and the list are in the change history like any setting.
+- **What is recorded about an e-mail follows its delivery (the user, 2026-12-23):** an e-mail may carry an `afterSent`
+  note (`core/mail/after-sent.ts`: an action and its data); the action - registered by its module with `registerAfterSent`
+  - runs once the mail server accepts the e-mail, on the first try (`sendMail`) or a later one by the worker (in the
+  transaction that removes the kept e-mail; the note is inside its encrypted message). Saved to the outbox, switched off
+  or blocked does not count. A failure to record is logged and never sends the e-mail again. Used by offer letters: the
+  letter's `emailedAt` and the colleagues copied (`OFFER_LETTER_EMAILED`) - before, a letter delivered on a retry stayed
+  "not e-mailed".
 What is left: BACKLOG item 42.

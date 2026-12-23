@@ -24,7 +24,7 @@ export const MAIL_TYPES = {
 
   CANDIDATE_LETTER: { group: 'Candidates', label: 'Letter of Intent / offer letter', about: 'To the candidate (and the colleagues HR copies) with the letter attached, when HR sends it.' },
   CANDIDATE_ACCEPTANCE: { group: 'Candidates', label: 'Acceptance copy', about: 'To the candidate with the accepted letter attached, when they accept online.' },
-  CANDIDATE_ANSWERED: { group: 'Candidates', label: 'Candidate accepted / declined', about: 'To the HR person who added the candidate, the one who sent the letter and the HR Head of the hiring review, when the candidate accepts or declines online.' },
+  CANDIDATE_ANSWERED: { group: 'Candidates', label: 'Candidate accepted / declined', about: 'To the HR person who added the candidate, the one who sent the letter and the HR Head of the hiring review, with the colleagues HR copied on the letter in Cc, when the candidate accepts or declines online.' },
   CANDIDATE_JOINING_FORM: { group: 'Candidates', label: 'Joining form link', about: 'To the candidate when HR sends the joining form, or sends it back to be updated.' },
   CANDIDATE_DOCUMENT_REUPLOAD: { group: 'Candidates', label: 'Upload a document again', about: 'To the candidate when HR rejects a document they uploaded.' },
   JOINING_FORM_SUBMITTED: { group: 'Candidates', label: 'Joining form submitted', about: 'To the HR person who sent the offer, when the candidate submits the joining form.' },

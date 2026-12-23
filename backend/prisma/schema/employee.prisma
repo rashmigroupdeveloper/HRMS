@@ -230,6 +230,8 @@ model Employee {
   approvalRequests       ApprovalRequest[]
   // the requests of colleagues this employee was copied on (2026-12-17)
   approvalRequestCcs     ApprovalRequestCc[]
+  // the candidates' letters this employee was copied on (2026-12-23)
+  offerLetterCcs         OfferLetterCc[]
   // job changes asked for this employee, and the ones naming them as a manager (job-changes.prisma)
   jobChanges             JobChangeRequest[] @relation("JobChangeEmployee")
   jobChangesAsManager    JobChangeRequest[] @relation("JobChangeReportingManager")

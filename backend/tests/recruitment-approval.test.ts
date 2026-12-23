@@ -6,6 +6,8 @@ import { testCandidateMasters, approveReviewDocuments, attachReviewPayslip, crea
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { env } from '#core/config/env'
 import * as mailer from '#core/mail/mailer'
+import { runAfterSent } from '#core/mail/after-sent'
+import { retryDueMails } from '#core/mail/retry'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { ORPCError } from '@orpc/server'
 import { createdBy, prisma, SYSTEM_ACTOR } from '#core/db/prisma'
@@ -302,19 +304,21 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect(await prisma.employeeSalary.count({where:{employeeId:row.employeeId!}})).toBe(1)
     await progress('JOINED', 0, row.employeeId)
   })
-  // the user, 2026-12-23: HR hears of the candidate's answer - who added the candidate, who sent the letter, the HR Head
-  it('e-mails HR and the HR Head once each when the candidate accepts or declines, never the pay', async () => {
+  // the user, 2026-12-23: HR hears of the candidate's answer - who added the candidate, who sent the letter, the HR Head -
+  // in ONE e-mail, with the colleagues copied on the letter in Cc; someone who is HR and copied too is only in the Cc
+  it('e-mails HR and the copied colleagues once each when the candidate accepts or declines, never the pay', async () => {
     const c = await candidate(true)
     await storeReviewFile(c.id)
     const r = await submit(c.id,true)
     await decideApproval(r.id,1,'APPROVE',undefined,userWith(hod,[]))
     await hrHeadApproves(r.id,c.id)
     await decideApproval(r.id,3,'APPROVE',undefined,ceo)
-    const creator = await createEmployee(place), sender = await createEmployee(place)
+    const creator = await createEmployee(place), sender = await createEmployee(place), colleague = await createEmployee(place)
     const address = (who: string) => `${who}-${randomUUID()}@example.test`
-    const emails = { creator: address('creator'), sender: address('sender'), hrHead: address('hrhead') }
+    const emails = { creator: address('creator'), sender: address('sender'), hrHead: address('hrhead'), colleague: address('colleague') }
     await prisma.employee.update({where:{id:creator.id},data:{workEmail:emails.creator}})
     await prisma.employee.update({where:{id:sender.id},data:{workEmail:emails.sender}})
+    await prisma.employee.update({where:{id:colleague.id},data:{workEmail:emails.colleague}})
     await prisma.employee.update({where:{id:hrHead.employeeId},data:{workEmail:emails.hrHead}})
     await prisma.candidate.update({where:{id:c.id},data:{createdById:creator.id}})
     const code = '731905', name = `QA candidate ${company.code}`, proof = {ip:null,userAgent:null}
@@ -324,32 +328,69 @@ describe('hiring approval: draft to CEO sign-off', () => {
       await prisma.offerLetter.update({where:{id:letter.id},data:{sentById,otpHash:createHash('sha256').update(`${letter.id}:${code}`).digest('hex'),otpValidUntil:new Date(Date.now()+60000)}})
       return new URL(link).pathname.split('/').at(-1)!
     }
-    const mails = vi.spyOn(mailer,'sendMail')
+    const copiedOn = async (kind: 'LETTER_OF_INTENT' | 'OFFER_LETTER') =>
+      (await prisma.offerLetterCc.findMany({where:{offerLetter:{candidateId:c.id,kind}},select:{employeeId:true}})).map(x=>x.employeeId).sort()
+    // the mail server accepts every e-mail (the mailer then records the delivery - after-sent.ts), except the letters
+    // while `away`: they fail, as the real mailer keeps them for the worker
+    let away = false
+    const kept: mailer.Mail[] = []
+    const mails = vi.spyOn(mailer,'sendMail').mockImplementation(async (m) => {
+      if (away && m.kind === 'CANDIDATE_LETTER') { kept.push(m); throw new Error('Synthetic mail server away') }
+      await runAfterSent(m.afterSent)
+      return 'SENT'
+    })
+    // the worker delivers a kept letter on a later try
+    const deliverLater = async (m: mailer.Mail) => {
+      const { id } = (await mailer.enqueueMail(m, SYSTEM_ACTOR, prisma))!
+      const row = await prisma.mailRetry.findUniqueOrThrow({where:{id}})
+      const due = vi.spyOn(prisma.mailRetry,'findMany').mockResolvedValueOnce([row])
+      try { expect(await retryDueMails(async () => 'SENT')).toContain('1 tried: 1 sent') } finally { due.mockRestore() }
+      expect(await prisma.mailRetry.findUnique({where:{id}})).toBeNull()
+    }
+    const emailedAt = async () => (await prisma.offerLetter.findFirstOrThrow({where:{candidateId:c.id,kind:'LETTER_OF_INTENT'}})).emailedAt
     const toHr = () => mails.mock.calls.map(([m])=>m).filter(m=>m.kind==='CANDIDATE_ANSWERED')
+    const list = (to: string) => to.split(',').map(e=>e.trim()).sort()
     try {
-      const sent = await offerLettersService.sendOffer(c.id,loi,hr)
-      const loiToken = await ready(sent.link,'LETTER_OF_INTENT',sender.id)
+      // the first try fails: nothing is recorded yet; the worker's later try records it (the user, 2026-12-23)
+      away = true
+      const first = await offerLettersService.sendOffer(c.id,loi,hr,[colleague.employeeCode])
+      expect(first.emailError).toContain('Synthetic mail server away')
+      expect(await copiedOn('LETTER_OF_INTENT')).toEqual([])
+      expect(await emailedAt()).toBeNull()
+      await deliverLater(kept[0]!)
+      expect(await copiedOn('LETTER_OF_INTENT')).toEqual([colleague.id])
+      expect(await emailedAt()).not.toBeNull()
+      // a new link fails too and waits; a newer one goes out - copying colleagues, it replaces the kept list (the
+      // creator is HR and copied); the waiting one delivered late changes nothing
+      await offerLettersService.newLink(c.id,hr,[sender.employeeCode])
+      away = false
+      const again = await offerLettersService.newLink(c.id,hr,[colleague.employeeCode,creator.employeeCode])
+      expect(await copiedOn('LETTER_OF_INTENT')).toEqual([colleague.id,creator.id].sort())
+      await deliverLater(kept[1]!)
+      expect(await copiedOn('LETTER_OF_INTENT')).toEqual([colleague.id,creator.id].sort())
+      const loiToken = await ready(again.link,'LETTER_OF_INTENT',sender.id)
       await expect(offerLettersService.acceptOnline({token:loiToken,code:'000000',name,signature:signaturePng()},proof)).rejects.toThrow('Wrong code')
       await offerLettersService.acceptOnline({token:loiToken,code,name,signature:signaturePng()},proof)
-      await vi.waitFor(()=>expect(toHr()).toHaveLength(3))
-      expect(toHr().map(m=>m.to).sort()).toEqual(Object.values(emails).sort())
-      for(const mail of toHr()) {
-        expect(mail.subject).toContain('accepted the Letter of Intent')
-        expect(mail.text).toContain(`/manage/onboarding/${c.id}`)
-        expect(mail.text).not.toMatch(/2,?400,?000|24,00,000|CTC|salary/i)
-        expect(mail.attachments).toBeUndefined()
-      }
+      await vi.waitFor(()=>expect(toHr()).toHaveLength(1))
+      const accepted = toHr()[0]!
+      expect(list(accepted.to)).toEqual([emails.sender,emails.hrHead].sort())
+      expect([...accepted.cc!].sort()).toEqual([emails.colleague,emails.creator].sort())
+      expect(accepted.subject).toContain('accepted the Letter of Intent')
+      expect(accepted.text).toContain(`/manage/onboarding/${c.id}`)
+      expect(accepted.text).not.toMatch(/2,?400,?000|24,00,000|CTC|salary/i)
+      expect(accepted.attachments).toBeUndefined()
       mails.mockClear()
-      // the creator sends the formal offer too: one e-mail, not two
+      // the creator sends the formal offer, nobody copied: one e-mail, the creator once, no Cc
       const formal = await offerLettersService.sendOffer(c.id,offer,hr)
+      expect(await copiedOn('OFFER_LETTER')).toEqual([])
       const offerToken = await ready(formal.link,'OFFER_LETTER',creator.id)
       await offerLettersService.declineOnline({token:offerToken,code,reason:'Took another role'},proof)
-      await vi.waitFor(()=>expect(toHr()).toHaveLength(2))
-      expect(toHr().map(m=>m.to).sort()).toEqual([emails.creator,emails.hrHead].sort())
-      for(const mail of toHr()) {
-        expect(mail.subject).toContain('declined the offer letter')
-        expect(mail.text).toContain('Took another role')
-      }
+      await vi.waitFor(()=>expect(toHr()).toHaveLength(1))
+      const declined = toHr()[0]!
+      expect(list(declined.to)).toEqual([emails.creator,emails.hrHead].sort())
+      expect(declined.cc).toBeUndefined()
+      expect(declined.subject).toContain('declined the offer letter')
+      expect(declined.text).toContain('Took another role')
     } finally {
       mails.mockRestore()
       await prisma.employee.update({where:{id:hrHead.employeeId},data:{workEmail:null}})

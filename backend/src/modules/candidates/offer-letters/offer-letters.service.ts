@@ -5,7 +5,7 @@ import type { CurrentUser } from '#core/rpc/procedures'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { env } from '#core/config/env'
 import { prisma, SYSTEM_ACTOR, type ActorId, type EmploymentType, type Salutation } from '#core/db/prisma'
-import { notSentReason, sendMail } from '#core/mail/mailer'
+import { notSentReason, registerAfterSent, sendMail } from '#core/mail/mailer'
 import { InvalidLetterImageError, validateLetterImage } from '#core/pdf/letter-images'
 import { signPdf } from '#core/pdf/signature-box'
 import { copyFile, deleteFile, isOldKey, readStoredFile, saveFile, type FilePlace } from '#core/storage/file-storage'
@@ -15,7 +15,7 @@ import { companiesService } from '#modules/organization'
 import { today } from '#shared/utils/dates'
 import { detectFileType } from '#shared/utils/file-type'
 import { ORPCError } from '@orpc/server'
-import type { z } from 'zod'
+import { z } from 'zod'
 import * as candidatesService from '../candidates.service.js'
 import * as documentsService from '../documents/documents.service.js'
 import * as offerLettersRepository from './offer-letters.repository.js'
@@ -271,7 +271,10 @@ export async function loiProblem(candidate: Candidate, templateId: number) {
 // E-mails the letter and the link. Never fails the step it belongs to: the offer is already sent - on a mail error
 // HR sees the message and can share the link or send a new one. When the server has no mail server set up
 // (SMTP_HOST), the e-mail is only saved to the outbox: HR is told it was not sent, and it is not recorded as e-mailed.
-// `cc`: the colleagues HR copied (the user, 2026-12-22) - they get the same e-mail, the letter and its pay included.
+// `cc`: the colleagues HR copied (the user, 2026-12-22) - they get the same e-mail, the letter and its pay included, and
+// are kept on the letter once it is delivered (2026-12-23, below).
+// The letter's "e-mailed" time and the colleagues copied are recorded when the mail server accepts the e-mail - on this
+// try, or on a later one by the worker when the mail server was away (OFFER_LETTER_EMAILED, the user 2026-12-23).
 async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber: string, token: string, pdf: Uint8Array, actorId: ActorId, cc: Copied[] = []) {
   if (!candidate.personalEmail) return { emailedTo: null, emailError: null }
   const copies = [...new Set(cc.map((c) => c.email))].filter((email) => email !== candidate.personalEmail)
@@ -281,6 +284,10 @@ async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber:
   try {
     result = await sendMail({
       kind: 'CANDIDATE_LETTER',
+      afterSent: {
+        action: LETTER_EMAILED,
+        data: { letterId: letter.id, linkTokenHash: sha256(token), actorId, copiedIds: [...new Set(cc.map((c) => c.id))] } satisfies LetterEmailed,
+      },
       to: candidate.personalEmail,
       ...(copies.length && { cc: copies }),
       subject: `${isLoi(letter) ? 'Letter of Intent' : 'Offer letter'} from ${candidate.company.name}`,
@@ -308,11 +315,10 @@ async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber:
   }
   // not sent - no mail server, this kind of e-mail switched off, or the address on the "never e-mail" list (2026-12-22)
   if (result !== 'SENT') return { emailedTo: null, emailError: notSentReason(result) }
-  await offerLettersRepository.update(letter.id, { emailedAt: new Date(), emailedById: actorId }, actorId)
   return { emailedTo: candidate.personalEmail, emailError: null }
 }
 
-type Copied = { employeeCode: string; name: string; email: string }
+type Copied = { id: number; employeeCode: string; name: string; email: string }
 
 // The colleagues to copy on the letter's e-mail, by code: still employed, with an e-mail address on record (work, else
 // personal). Refused by name otherwise - the letter is never sent with a copy that cannot go out.
@@ -328,14 +334,35 @@ async function copiedColleagues(codes: string[] | undefined): Promise<Copied[]> 
   if (missing.length) {
     throw new ORPCError('BAD_REQUEST', { message: `${missing.join(', ')} cannot be copied - no e-mail address on record, or no longer employed` })
   }
-  return unique.map((code) => contacts.find((c) => c.employeeCode === code)!).map(({ employeeCode, name, email }) => ({ employeeCode, name, email }))
+  return unique.map((code) => contacts.find((c) => c.employeeCode === code)!).map(({ id, employeeCode, name, email }) => ({ id, employeeCode, name, email }))
 }
+
+// Recording the letter's e-mail once it is delivered (the user, 2026-12-23): its "e-mailed" time and who was copied -
+// they are copied on the e-mail telling HR of the candidate's online answer (emailHrAnswer). The colleagues of this
+// e-mail replace the letter's earlier list (a new link with colleagues copied); nobody copied leaves it. An e-mail
+// delivered late whose link a newer one replaced (newLink) records nothing: the newer e-mail's record stands.
+const LETTER_EMAILED = 'OFFER_LETTER_EMAILED'
+const letterEmailed = z.object({
+  letterId: z.number().int(),
+  linkTokenHash: z.string().length(64),
+  actorId: z.number().int().min(0),
+  copiedIds: z.array(z.number().int()),
+})
+type LetterEmailed = z.infer<typeof letterEmailed>
+registerAfterSent(LETTER_EMAILED, async (data, db) => {
+  const note = letterEmailed.parse(data)
+  const letter = await offerLettersRepository.findByTokenHash(note.linkTokenHash, db)
+  if (letter?.id !== note.letterId) return
+  await offerLettersRepository.update(letter.id, { emailedAt: new Date(), emailedById: note.actorId }, note.actorId, db)
+  if (note.copiedIds.length) await offerLettersRepository.replaceCcs(letter.id, note.copiedIds, note.actorId, db)
+})
 
 // --- HR: sending and the letters of an offer ---
 
 // DRAFT -> OFFERED: writes the letter (a new revision), stores it, gives the offer its number the first time, and
 // e-mails the letter with the candidate's link. Returns the link once - only its hash is kept.
-// `cc`: employee codes of colleagues to copy on the e-mail (the user, 2026-12-22); not kept - the e-mail only.
+// `cc`: employee codes of colleagues to copy on the e-mail (the user, 2026-12-22); kept on the letter once it is delivered,
+// so they are copied on the candidate's online answer too (2026-12-23).
 export async function sendOffer(candidateId: number, templateId: number, viewer: CurrentUser, cc?: string[]) {
   const actorId = viewer.employeeId
   const kind = await sentKindOf(templateId)
@@ -435,7 +462,7 @@ export async function renameOldFiles(actorId: ActorId) {
 // A new link for the newest letter (the old link stops working), e-mailed again. Also gives the candidate fresh
 // one-time codes. While the offer is open; after acceptance (ACCEPTED) it is the link to the joining-form page.
 // `cc`: colleagues copied on the letter's e-mail, as when it was first sent (the user, 2026-12-22) - the letter only,
-// never the joining-form link.
+// never the joining-form link. Once it is delivered they replace the letter's kept list (2026-12-23); none leaves it.
 export async function newLink(candidateId: number, viewer: CurrentUser, cc?: string[]) {
   const actorId = viewer.employeeId
   const initial = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE')
@@ -891,13 +918,25 @@ function tellHr(candidate: Candidate, letter: LetterRow, answer: Answer) {
 }
 
 // The candidate answered online (the user, 2026-12-23): told to the HR person who added the candidate, the one who sent
-// this letter and the hiring review's HR Head - each once, while still employed and with an address on record. Never the
-// pay. An acceptance on paper is recorded by HR themselves, so it tells nobody.
+// this letter and the hiring review's HR Head, with the colleagues HR copied on the letter's e-mail in Cc - ONE e-mail,
+// and each person once: someone who is HR and was copied too is only in the Cc (the user). Only those still employed and
+// with an address on record (work, else personal); never the candidate's own address. Never the pay. An acceptance on
+// paper is recorded by HR themselves, so it tells nobody. Not limited by data access: HR chose whom to tell (section 8, item 9).
 async function emailHrAnswer(candidate: Candidate, letter: LetterRow, { accepted, at, reason }: Answer) {
-  const ids = [candidate.createdById, letter.sentById, await reviewHrHeadOf(candidate.id)]
-  const people = [...new Set(ids.filter((id): id is number => id !== null && id !== SYSTEM_ACTOR))]
-  const contacts = (await employeesService.listMailContacts(people)).filter((c) => c.status === 'ACTIVE' || c.status === 'ON_NOTICE')
-  if (!contacts.length) {
+  const hrIds = [candidate.createdById, letter.sentById, await reviewHrHeadOf(candidate.id)].filter((id): id is number => id !== null && id !== SYSTEM_ACTOR)
+  const copiedIds = await offerLettersRepository.listCcEmployeeIds(letter.id)
+  const contacts = (await employeesService.listMailContacts([...new Set([...hrIds, ...copiedIds])])).filter((c) => c.status === 'ACTIVE' || c.status === 'ON_NOTICE')
+  const own = candidate.personalEmail?.trim().toLowerCase()
+  const contactOf = (id: number) => contacts.find((c) => c.id === id && c.email.trim().toLowerCase() !== own)
+  const once = <T extends { email: string }>(list: (T | undefined)[]) =>
+    list.filter((c): c is T => !!c).filter((c, i, all) => all.findIndex((o) => o.email.trim().toLowerCase() === c.email.trim().toLowerCase()) === i)
+  const cc = once(copiedIds.map(contactOf))
+  const ccAddresses = new Set(cc.map((c) => c.email.trim().toLowerCase()))
+  const hr = once([...new Set(hrIds)].map(contactOf)).filter((c) => !ccAddresses.has(c.email.trim().toLowerCase()))
+  // everyone to tell is copied: the first of them is the To
+  const to = hr.length ? hr : cc.slice(0, 1)
+  const copies = hr.length ? cc : cc.slice(1)
+  if (!to.length) {
     console.warn(`[mail] candidate ${candidate.id} answered offer letter ${letter.id}, but nobody in HR has an e-mail address to be told`)
     return
   }
@@ -910,35 +949,28 @@ async function emailHrAnswer(candidate: Candidate, letter: LetterRow, { accepted
       : candidate.joiningFormOnAcceptance
         ? 'Next step: the candidate has the link to the joining form; you review it once it is submitted.'
         : 'Next step: send the candidate the link to the joining form.'
-  // one e-mail each: one that fails does not stop the others (sendMail keeps it for another try)
-  const results = await Promise.allSettled(
-    contacts.map((contact) =>
-      sendMail({
-        kind: 'CANDIDATE_ANSWERED',
-        to: contact.email,
-        subject: `${fullName(candidate)} ${verb} the ${word} (${numberOf(letter, candidate)})`,
-        text: [
-          `Dear ${contact.name},`,
-          '',
-          `${fullName(candidate)} ${verb} the ${word} online on ${acceptedTime(at)}.`,
-          '',
-          `Position:     ${candidate.designation.name}`,
-          `Company:      ${candidate.company.name}`,
-          `Joining date: ${letterTemplatesService.letterDate(candidate.proposedJoiningDate)}`,
-          ...(accepted ? [] : [`Reason:       ${reason || 'not given'}`]),
-          ...(next ? ['', next] : []),
-          ...(accepted ? ['', 'The letter with their signature is on the candidate page, under Letters sent.'] : []),
-          '',
-          `Open the candidate: ${env.APP_URL.replace(/\/$/, '')}/manage/onboarding/${candidate.id}`,
-          '',
-          'RashmiOne',
-        ].join('\n'),
-      }),
-    ),
-  )
-  for (const result of results) {
-    if (result.status === 'rejected') console.error(`[mail] an e-mail to HR about offer letter ${letter.id} failed:`, result.reason)
-  }
+  await sendMail({
+    kind: 'CANDIDATE_ANSWERED',
+    to: to.map((c) => c.email).join(', '),
+    ...(copies.length && { cc: copies.map((c) => c.email) }),
+    subject: `${fullName(candidate)} ${verb} the ${word} (${numberOf(letter, candidate)})`,
+    text: [
+      to.length === 1 && !copies.length ? `Dear ${to[0]!.name},` : 'Dear colleagues,',
+      '',
+      `${fullName(candidate)} ${verb} the ${word} online on ${acceptedTime(at)}.`,
+      '',
+      `Position:     ${candidate.designation.name}`,
+      `Company:      ${candidate.company.name}`,
+      `Joining date: ${letterTemplatesService.letterDate(candidate.proposedJoiningDate)}`,
+      ...(accepted ? [] : [`Reason:       ${reason || 'not given'}`]),
+      ...(next ? ['', next] : []),
+      ...(accepted ? ['', 'The letter with their signature is on the candidate page, under Letters sent.'] : []),
+      '',
+      `Open the candidate: ${env.APP_URL.replace(/\/$/, '')}/manage/onboarding/${candidate.id}`,
+      '',
+      'RashmiOne',
+    ].join('\n'),
+  })
 }
 
 const acceptedTime = (date: Date) =>

@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import nodemailer from 'nodemailer'
 import { env } from '../config/env.js'
+import { runAfterSent, type AfterSent } from './after-sent.js'
 import { keepForRetry, mailJobs as retryJobs, MAX_TRIES } from './retry.js'
 import { isSwitchedOff, withoutBlocked } from './switches.js'
 import type { MailKind } from './types.js'
@@ -17,6 +18,8 @@ import type { MailKind } from './types.js'
 // sent, not saved and not kept for another try (SWITCHED_OFF); an address on the "never e-mail" list is taken out of the
 // e-mail, and one left with nobody is not sent either (BLOCKED). Both are read at every send (the API and the worker are
 // two processes), on the first try and on each later one - so an e-mail already waiting stops too.
+// Delivered (2026-12-23): an e-mail's `afterSent` note runs once the mail server accepted it, on whichever try that is
+// (after-sent.ts) - so what a module records about the e-mail ("e-mailed at") follows the real delivery.
 
 export type MailDelivery = 'SENT' | 'SAVED_TO_OUTBOX' | 'SWITCHED_OFF' | 'BLOCKED'
 
@@ -33,6 +36,8 @@ export type Mail = {
   // Plain text body (every mail program can show it)
   text: string
   attachments?: MailAttachment[]
+  // what to record once it is delivered (after-sent.ts) - kept with the e-mail for a later try, never sent
+  afterSent?: AfterSent
 }
 
 const OUTBOX = resolve(env.STORAGE_DIR, 'outbox')
@@ -68,7 +73,7 @@ async function deliverMail(mail: Mail): Promise<MailDelivery> {
     console.info(`[mail] "${mail.subject}" not sent - every address it was for is on the "never e-mail" list`)
     return 'BLOCKED'
   }
-  const { kind: _kind, ...message } = open
+  const { kind: _kind, afterSent: _afterSent, ...message } = open
   const info = await (await transport()).sendMail({ from: env.MAIL_FROM, ...message })
   if (env.SMTP_HOST) return 'SENT'
   // Not sent: keep it in the outbox folder
@@ -92,14 +97,19 @@ function plainReason(error: unknown) {
 }
 
 export async function sendMail(mail: Mail): Promise<MailDelivery> {
+  let delivery: MailDelivery
   try {
-    return await deliverMail(mail)
+    delivery = await deliverMail(mail)
   } catch (error) {
     console.error(`[mail] e-mail to ${mail.to} ("${mail.subject}") failed:`, error)
     if (!env.SMTP_HOST) throw error
+    // kept with its afterSent note: the worker records the delivery when a later try goes through
     await keepForRetry(mail, error).catch((keepError: unknown) => console.error('[mail] could not keep the e-mail for a retry:', keepError))
     throw new Error(`${plainReason(error)}. It will be tried again automatically (up to ${MAX_TRIES} times).`, { cause: error })
   }
+  // outside the try above: the e-mail is delivered - a failure to record it never keeps it to be sent again
+  if (delivery === 'SENT') await runAfterSent(mail.afterSent)
+  return delivery
 }
 
 // Why an e-mail did not go out, in words for the person who asked for it (HR sending a letter): shown instead of
@@ -114,6 +124,7 @@ export function notSentReason(delivery: Exclude<MailDelivery, 'SENT'>) {
 export const mailJobs = retryJobs(deliverMail)
 
 export { enqueueMail } from './retry.js'
+export { registerAfterSent, type AfterSent } from './after-sent.js'
 
 // Connection and authentication only. No envelope or message is sent.
 export async function verifyTransport(){

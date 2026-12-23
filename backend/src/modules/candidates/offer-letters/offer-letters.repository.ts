@@ -79,6 +79,22 @@ export function update(id: number, data: Prisma.OfferLetterUncheckedUpdateInput,
   return db.offerLetter.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: letterSelect })
 }
 
+// The colleagues copied on a letter's e-mail become exactly these (the user, 2026-12-23: a new link's CC replaces the list)
+export async function replaceCcs(offerLetterId: number, employeeIds: number[], actorId: ActorId, db: DbClient = prisma) {
+  await db.offerLetterCc.deleteMany({ where: { offerLetterId, employeeId: { notIn: employeeIds } } })
+  await db.offerLetterCc.createMany({
+    data: employeeIds.map((employeeId) => ({ offerLetterId, employeeId, ...createdBy(actorId) })),
+    skipDuplicates: true,
+  })
+}
+
+// The employee ids copied on this letter's e-mail
+// data access: the colleagues HR chose to copy on one letter - read only to address the candidate's answer to them
+export async function listCcEmployeeIds(offerLetterId: number, db: DbClient = prisma) {
+  const rows = await db.offerLetterCc.findMany({ where: { offerLetterId }, orderBy: { id: 'asc' }, select: { employeeId: true } })
+  return rows.map((r) => r.employeeId)
+}
+
 // Gives out the next running number of the company's offers in `year` (1, 2, 3...)
 // Every letter's storage key with what its readable name is built from (scripts/rename-stored-files.ts).
 // data access: a one-off script (scripts/rename-stored-files.ts) - every file

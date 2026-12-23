@@ -2,6 +2,7 @@ import { outsideTransaction } from '../audit/capture.js'
 import { decrypt, encrypt } from '../crypto/encryption.js'
 import { createdBy, prisma, SYSTEM_ACTOR, updatedBy, type ActorId, type DbClient } from '../db/prisma.js'
 import type { Job } from '../jobs/scheduler.js'
+import { performAfterSent } from './after-sent.js'
 import type { Mail, MailDelivery } from './mailer.js'
 import { isSwitchedOff } from './switches.js'
 
@@ -9,6 +10,9 @@ import { isSwitchedOff } from './switches.js'
 // is kept (encrypted - it may hold a temporary password or a code) and tried again by the worker after 1, 5, 15 and 60
 // minutes - 5 tries in all. Sent or saved to the local outbox: the row goes only after delivery completes.
 // After the last try: FAILED, the message wiped, kept 30 days for the record. The callers still tell HR the e-mail could not be sent now (and that it will be tried again).
+// Delivered on a later try (2026-12-23): its afterSent note (after-sent.ts) runs in the transaction that removes the row,
+// so what the sender records about the e-mail ("e-mailed at") follows the real delivery; the note is inside the
+// encrypted message, and wiped with it after the last try.
 
 export const MAX_TRIES = 5
 const WAIT_MINUTES = [1, 5, 15, 60]
@@ -71,12 +75,9 @@ export async function retryDueMails(send: (mail: Mail) => Promise<MailDelivery>)
     }
     const stored = JSON.parse(decrypt(row.messageEncrypted!)) as StoredMail
     const mail: Mail = { ...stored, attachments: stored.attachments?.map((a) => ({ ...a, content: Buffer.from(a.content, 'base64') })) }
+    let delivery: MailDelivery
     try {
-      const delivery = await send(mail)
-      await prisma.mailRetry.delete({ where: { id: row.id } })
-      if (delivery === 'SENT') sent++
-      else if (delivery === 'SAVED_TO_OUTBOX') saved++
-      else dropped++
+      delivery = await send(mail)
     } catch (error) {
       const attempts = row.attempts + 1
       const last = attempts >= MAX_TRIES
@@ -90,7 +91,24 @@ export async function retryDueMails(send: (mail: Mail) => Promise<MailDelivery>)
           ...updatedBy(SYSTEM_ACTOR),
         },
       })
+      continue
     }
+    if (delivery === 'SENT') {
+      // the row goes with the record of the delivery; when recording fails, the row still goes (the e-mail is
+      // delivered - never sent twice) and the failure is logged
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.mailRetry.delete({ where: { id: row.id } })
+          await performAfterSent(mail.afterSent, tx)
+        })
+      } catch (error) {
+        console.error(`[mail] e-mail ${row.id} was delivered, but recording it failed:`, error)
+        await prisma.mailRetry.deleteMany({ where: { id: row.id } })
+      }
+    } else await prisma.mailRetry.delete({ where: { id: row.id } })
+    if (delivery === 'SENT') sent++
+    else if (delivery === 'SAVED_TO_OUTBOX') saved++
+    else dropped++
   }
   const cleared = await prisma.mailRetry.deleteMany({ where: { status: 'FAILED', updatedAt: { lt: new Date(Date.now() - KEEP_FAILED_DAYS * 86_400_000) } } })
   return `${due.length} tried: ${sent} sent, ${saved} saved to outbox, ${failed} gave up${dropped ? `; ${dropped} dropped (switched off, or nobody left to send to)` : ''}${cleared.count ? `; ${cleared.count} old failed removed` : ''}`

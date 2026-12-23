@@ -2718,14 +2718,17 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   template's kind decides what is sent. `cc` (the user, 2026-12-22): employee codes of colleagues to copy on the
   candidate's e-mail, at most 5 - each still employed (active or on notice) with an e-mail address on record (work, else
   personal); an unknown code is `404`, someone who cannot be copied `400` by code, before anything is written. They get
-  the same e-mail (the letter and its link); not kept - the e-mail only. The web form remembers the last list per
-  signed-in employee in the browser (localStorage).
+  the same e-mail (the letter and its link). Once the e-mail is delivered - on this try or on the mail worker's later
+  one - they are kept on the letter (`OfferLetterCc`, the user 2026-12-23) and copied on the e-mail telling HR of the candidate's online answer (`offerResponse.accept` /
+  `decline`). The web form remembers the last list per signed-in employee in the browser (localStorage).
 - **Returns:** `{ candidate, link, emailedTo, emailError, cc }` - `cc` `[{ employeeCode, name }]`: who was copied (empty
   when the e-mail did not go out); the candidate (status `OFFERED`, `offerSentAt`,
   `offerNumber` - or `loiNumber` for a Letter of Intent), the candidate's link `APP_URL/offer/<token>` (**shown once** - only its SHA-256 is stored), the
   address it was e-mailed to (`null` without a personal e-mail, or when it was not sent) and a mail error message if
   sending failed or the server has no mail server set up (`SMTP_HOST` - the e-mail is then only saved in the outbox
-  folder and not recorded as e-mailed). The offer is still sent - share the link or use `offerLetters.newLink`.
+  folder and not recorded as e-mailed). The offer is still sent - share the link or use `offerLetters.newLink`. An
+  e-mail the mail server refused is tried again by the mail worker; once it is delivered the letter is recorded as
+  e-mailed and its CC kept then (2026-12-23 - before, it stayed "not e-mailed").
 - **Approved position rules (2026-12-08):** Serialized letter issuance rechecks available approved headcount and reserves one opening at LOI. A current candidate’s own reservation is excluded when reissuing/formalizing. Closed positions and full headcount fail with 409.
 - **What it does:** requires the current version to have mandatory CEO sign-off (and candidate online LOI acceptance for the formal offer), then writes the letter from the picked template; records the
   template and its kind on the letter; gives the offer (or the Letter of Intent) its number on the first send of that
@@ -2844,7 +2847,10 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Input:** `{ id: number, cc?: string[] }` - the candidate; `cc` (the user, 2026-12-22): colleagues copied on the
   letter's e-mail, with the same rules as `candidates.send`'s `cc` (at most 5, still employed with an e-mail address;
   unknown code `404`, cannot be copied `400`, before anything changes). Only while the letter is open - with the
-  candidate `ACCEPTED` (the joining-form link) a `cc` is refused `400`.
+  candidate `ACCEPTED` (the joining-form link) a `cc` is refused `400`. Once the e-mail is delivered (a later try too - an
+  e-mail of an older link delivered after a newer one changes nothing), the colleagues copied
+  replace the letter's kept list (`OfferLetterCc`, the user 2026-12-23 - who is copied on the candidate's answer); no
+  `cc` leaves the list as it was.
 - **Returns:** `{ link, emailedTo, emailError, cc? }` (as `candidates.send`; `cc` for a letter's link, empty when the
   e-mail did not go out).
 - **What it does:** gives the newest letter a new secret link - the old link stops working at once - resets its
@@ -2949,9 +2955,10 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   send the link (2026-11-20). The e-mail is
   started in the background (the answer does not wait for it); a failure is only logged on the server.
   HR is told too (the user, 2026-12-23, e-mail kind `CANDIDATE_ANSWERED`): the HR person who added the candidate, the one
-  who sent this letter and the HR Head of the newest hiring review - one e-mail each, still employed, work e-mail (else
-  personal) - with the position, company, joining date, time, next step and a link to the candidate; never the pay. Also
-  in the background. An acceptance on paper (`candidates.accept`) tells nobody: HR records it.
+  who sent this letter and the HR Head of the newest hiring review, with the colleagues HR copied on the letter's e-mail
+  in Cc - one e-mail, each person once (HR copied too is only in the Cc; never the candidate's own address), still
+  employed, work e-mail (else personal) - with the position, company, joining date, time, next step and a link to the
+  candidate; never the pay. Also in the background. An acceptance on paper (`candidates.accept`) tells nobody: HR records it.
 - **Errors:** `400` invalid input, code expired / not requested / wrong ("N tries left"), or the name does not match
   · `404 NOT_FOUND` · `409 CONFLICT` not `OPEN`. Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
 
@@ -2962,8 +2969,8 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Input:** `{ token: string, code: string (6 digits), reason?: string (1-500) }`
 - **Returns:** the page view, `state: DECLINED`.
 - **What it does:** the candidate declines online; the letter keeps the proof and the reason, and the candidate becomes
-  `DECLINED` by System with `closeReason` "Declined online: <reason>". The same HR people as for `accept` are e-mailed, with
-  the reason (2026-12-23).
+  `DECLINED` by System with `closeReason` "Declined online: <reason>". The same HR people and copied colleagues as for
+  `accept` are e-mailed, with the reason (2026-12-23).
 - **Errors:** as `accept` (without the name check). Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
 
 ### `candidates.portal.signIn`

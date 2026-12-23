@@ -496,10 +496,34 @@ model OfferLetter {
 
   candidate      Candidate      @relation(fields: [candidateId], references: [id], onDelete: Restrict)
   letterTemplate LetterTemplate @relation(fields: [letterTemplateId], references: [id], onDelete: Restrict)
+  ccs            OfferLetterCc[]
 
   @@unique([candidateId, revision])
   @@index([letterTemplateId])
   @@map("offer_letters")
+}
+
+// The colleagues HR copied on a letter's e-mail (the user, 2026-12-23 - before, the CC was not kept): saved once that
+// e-mail is delivered - its first try or the mail worker's later one (core/mail/after-sent.ts) - replaced by the CC of a
+// new link for the letter (a new link with no CC leaves it). When the candidate
+// accepts or declines online they are in the Cc of the e-mail telling HR (CANDIDATE_ANSWERED - never the pay); one who is
+// HR too gets it once, in the Cc. The e-mail address is looked up then. Nothing in the app (CLAUDE.md section 8, item 9).
+model OfferLetterCc {
+  id            Int      @id @default(autoincrement())
+  offerLetterId Int      @map("offer_letter_id")
+  // the colleague copied
+  employeeId    Int      @map("employee_id")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById   Int      @map("created_by_id")
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById   Int      @map("updated_by_id")
+
+  offerLetter OfferLetter @relation(fields: [offerLetterId], references: [id], onDelete: Cascade)
+  employee    Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([offerLetterId, employeeId])
+  @@index([employeeId])
+  @@map("offer_letter_ccs")
 }
 
 enum OfferResponse {
