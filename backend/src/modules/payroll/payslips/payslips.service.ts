@@ -247,6 +247,7 @@ async function mailEmployee(to: { email: string; name: string } | undefined, pay
   if (!to) return
   const month = MONTH.format(payslip.payMonth)
   await sendMail({
+    kind: 'PAYSLIP_READY',
     to: to.email,
     subject: `Your payslip for ${month}`,
     text: [

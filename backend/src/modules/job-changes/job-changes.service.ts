@@ -529,6 +529,7 @@ async function notifyEmployee(id: number) {
       : []),
   ]
   await sendMail({
+    kind: 'JOB_CHANGE_EFFECTIVE',
     to,
     subject: record.changedFields.length ? `Your job details change from ${day(record.effectiveFrom)}` : `Your salary is revised from ${day(record.effectiveFrom)}`,
     text: [`Dear ${fullName(record.employee)},`, '', `${KIND_LABEL[record.kind]} from ${day(record.effectiveFrom)}:`, ...lines, '', `Your profile: ${env.APP_URL}/ess/me`].join('\n'),

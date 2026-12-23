@@ -152,6 +152,7 @@ export async function remindOpenChecks() {
       return `- ${who}: ${c.type} check, ${c.status}${c.vendorName ? ` with ${c.vendorName}` : ''}, started ${formatDate(c.createdAt)}`
     })
     await sendMail({
+      kind: 'BACKGROUND_CHECKS_OPEN',
       to: person.email,
       subject: `Background checks still open: ${items.length}`,
       text: [`Dear ${person.name},`, '', 'These background checks of people who have already joined have no result yet:', '', ...lines, '', 'Sent every Monday while checks are open.'].join('\n'),

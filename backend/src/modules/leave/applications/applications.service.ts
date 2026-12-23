@@ -414,6 +414,7 @@ export async function recount(viewer: CurrentUser, { id }: z.infer<typeof recoun
     const what = describe(type, { ...application, days: result.now })
     const change = result.difference < 0 ? `${daysText(-result.difference)} given back to your ${type.code} balance` : `${daysText(result.difference)} more taken from your ${type.code} balance`
     await sendMail({
+      kind: 'LEAVE_HOLIDAY_CHANGE',
       to: contact.email,
       subject: `Your leave was counted again - ${change}`,
       text: [`Dear ${contact.name},`, '', `Your approved leave was counted again by the calendar: ${what} (it was ${daysText(result.before)}).`, `${change[0]!.toUpperCase()}${change.slice(1)} - ${result.why}.`, '', `Leave: ${env.APP_URL}/ess/leave`].join('\n'),
@@ -552,6 +553,7 @@ async function cancelForHoliday(application: applicationsRepository.ApplicationR
   if (contact?.email) {
     const what = describe(application.leaveType, { ...application, days: application.days.toNumber() })
     await sendMail({
+      kind: 'LEAVE_HOLIDAY_CHANGE',
       to: contact.email,
       subject: `Your ${application.leaveType.name} was cancelled - the holiday changed`,
       text: [`Dear ${contact.name},`, '', `${what} was cancelled: ${why}.`, application.status === 'APPROVED' ? `The days are back in your ${application.leaveType.code} balance.` : 'It was still waiting for approval.', '', `Leave: ${env.APP_URL}/ess/leave`].join('\n'),

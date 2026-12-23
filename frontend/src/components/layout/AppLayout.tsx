@@ -4,7 +4,7 @@ import { WorkspaceSearch } from './WorkspaceSearch'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRightLeft, BadgeIndianRupee, Banknote, CalendarCheck, CalendarDays, ChartPie, CheckCheck, Contact, FilePenLine, House, Network, UserPlus, Users, UsersRound, Megaphone, BedDouble, Building2, ChartColumn, ChevronDown, CirclePause, ClipboardCheck, Cpu, DoorOpen, FileText, GitBranch, HandCoins, History, KeyRound, Landmark, Laptop, ListChecks, LogOut, Menu, MessageSquareText, Palette, Settings2, ShieldCheck, Timer, UserRound, UtensilsCrossed, Wallet } from 'lucide-react'
+import { ArrowRightLeft, BadgeIndianRupee, Banknote, CalendarCheck, CalendarDays, ChartPie, CheckCheck, Contact, FilePenLine, House, Network, UserPlus, Users, UsersRound, Megaphone, BedDouble, Building2, ChartColumn, ChevronDown, CirclePause, ClipboardCheck, Cpu, DoorOpen, FileText, GitBranch, HandCoins, History, KeyRound, Landmark, Laptop, ListChecks, LogOut, MailX, Menu, MessageSquareText, Palette, Settings2, ShieldCheck, Timer, UserRound, UtensilsCrossed, Wallet } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -153,6 +153,7 @@ export function AppLayout() {
           ...(can('LETTER_TEMPLATES') ? [{ to: '/manage/letter-templates', label: 'Letter templates', short: 'Templates', group: 'setup' as const, icon: FileText, hint: 'LOI, offer, payslip and other letters' }] : []),
           ...(can('ATTENDANCE_SETUP') ? [{ to: '/manage/attendance-setup', label: 'Attendance setup', short: 'Setup', group: 'setup' as const, icon: Settings2, hint: 'Shifts, policies, holidays, punches' }] : []),
           ...(can('ACCESS') ? [{ to: '/manage/access', label: 'Roles & access', short: 'Access', group: 'setup' as const, icon: ShieldCheck, hint: 'Roles, data access and logins' }] : []),
+          ...(can('EMAIL_SETTINGS') ? [{ to: '/manage/email-settings', label: 'E-mail settings', short: 'E-mails', group: 'setup' as const, icon: MailX, hint: 'Switch e-mails off; addresses never e-mailed' }] : []),
           ...(can('APPROVAL_CHAINS') ? [{ to: '/manage/approval-chains', label: 'Approval rules', short: 'Rules', group: 'setup' as const, icon: GitBranch, hint: 'Who approves each request' }] : []),
           ...(can('CHANGE_HISTORY') ? [{ to: '/manage/change-history', label: 'History', group: 'setup' as const, icon: History, hint: 'Every change - who and when' }] : []),
           ...(me.data?.canMasterControl ? [{ to: '/manage/master-control', label: 'Master Control', short: 'Master', group: 'setup' as const, icon: Cpu, hint: 'Technical health and jobs' }] : []),

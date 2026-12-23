@@ -314,6 +314,10 @@ enum AccessArea {
   // ended and withdrawn ones); Edit also posts, changes and withdraws them - for places its data access covers in full.
   // Reading the announcements addressed to oneself needs none.
   ANNOUNCEMENTS
+  // E-mail settings (the user, 2026-12-22): View sees which kinds of e-mail are switched on or off and the addresses
+  // that never get e-mail; Edit switches a kind and changes that list. One set for the whole group, so both need the
+  // area for all companies.
+  EMAIL_SETTINGS
 
   @@map("access_area")
 }

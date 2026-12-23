@@ -275,9 +275,10 @@ export async function remind(onlyEmployeeIds?: number[]) {
    const managerContact=canSignIn&&e.reportingManagerId?await employeesService.findMailContact(e.reportingManagerId):null
    const emails=[...new Set([...recipients.map(r=>r.email),...(managerContact?.email?[managerContact.email]:[])])]
    if(!emails.length) return
-   await enqueueMail({to:emails.join(','),subject:`${STAGE_WORD[stage]} review due · ${e.employeeCode}`,text:`${employeesService.fullName(e)} (${e.employeeCode}) is due for ${STAGE_WORD[stage].toLowerCase()} review on ${due.toISOString().slice(0,10)}. ${left} days remain.\n\nReview: ${env.APP_URL}/manage/probation-reviews\nManagers: ${env.APP_URL}/ess/probation-reviews`},SYSTEM_ACTOR,tx)
+   // (null: these reminders are switched off - the checkpoint below is still saved, so none is sent later)
+   const kept=await enqueueMail({kind:'PROBATION_REVIEW_DUE',to:emails.join(','),subject:`${STAGE_WORD[stage]} review due · ${e.employeeCode}`,text:`${employeesService.fullName(e)} (${e.employeeCode}) is due for ${STAGE_WORD[stage].toLowerCase()} review on ${due.toISOString().slice(0,10)}. ${left} days remain.\n\nReview: ${env.APP_URL}/manage/probation-reviews\nManagers: ${env.APP_URL}/ess/probation-reviews`},SYSTEM_ACTOR,tx)
    await repository.update(r.id,threshold===7?{reminder7QueuedAt:new Date(),reminder7QueuedById:SYSTEM_ACTOR}:threshold===14?{reminder14QueuedAt:new Date(),reminder14QueuedById:SYSTEM_ACTOR}:{reminder30QueuedAt:new Date(),reminder30QueuedById:SYSTEM_ACTOR},SYSTEM_ACTOR,tx)
-   queued++
+   if(kept) queued++
   })
  }
  return `${queued} probation reminders queued`

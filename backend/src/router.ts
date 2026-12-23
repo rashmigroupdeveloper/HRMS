@@ -23,6 +23,7 @@ import { jobChangesRouter } from '#modules/job-changes'
 import { joiningTasksRouter } from '#modules/joining-tasks'
 import { letterTemplatesRouter } from '#modules/letter-templates'
 import { currencyRouter } from '#modules/currency'
+import { mailSettingsRouter } from '#modules/mail-settings'
 import { organizationRouter } from '#modules/organization'
 
 profileRequestsService.ensureFeatureRegistered()
@@ -42,6 +43,7 @@ export const router = {
   separations: separationsRouter,
   accounts: accountsRouter,
   announcements: announcementsRouter,
+  mailSettings: mailSettingsRouter,
   payroll: payrollRouter,
   dailyMovementReports: dailyMovementReportsRouter,
   organization: organizationRouter,

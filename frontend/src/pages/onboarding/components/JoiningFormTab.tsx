@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Circle, CircleCheck, Link2, Lock, PenLine, Undo2 } from 'lucide-react'
 import { useState } from 'react'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { FormError } from '@/components/FormError'
 import { type JoiningFormSection, JoiningFormReview, joiningSectionTitles, type RequiredPart } from '@/components/JoiningFormSections'
 import { Pill, type Tone } from '@/components/Pill'
 import { JoiningFormSkeleton } from '@/components/skeletons/onboarding/JoiningFormSkeleton'
@@ -180,7 +182,17 @@ function Overview({ candidate, checks, canChange }: { candidate: Candidate; chec
       },
     }),
   )
-  const newLink = useMutation(orpc.candidates.offerLetters.newLink.mutationOptions({ onSuccess: (result) => setLink(result) }))
+  // "Send link" asks first (the user, 2026-12-22 - it used to send at once)
+  const [askingLink, setAskingLink] = useState(false)
+  const newLink = useMutation(
+    orpc.candidates.offerLetters.newLink.mutationOptions({
+      onSuccess: (result) => {
+        setAskingLink(false)
+        setLink(result)
+        void queryClient.invalidateQueries({ queryKey: orpc.candidates.key() })
+      },
+    }),
+  )
   const submitted = candidate.joiningFormSubmittedAt
   const done = checks.filter((c) => c.ok).length
   // what the ring counts: the sections that must be filled, and the candidate's signature
@@ -216,8 +228,8 @@ function Overview({ candidate, checks, canChange }: { candidate: Candidate; chec
             </Button>
           ) : (
             candidate.personalEmail && (
-              <Button variant="secondary" size="sm" className="max-sm:w-full" disabled={newLink.isPending} onClick={() => newLink.mutate({ id: candidate.id })}>
-                <Link2 /> {newLink.isPending ? 'Sending…' : 'Send link'}
+              <Button variant="secondary" size="sm" className="max-sm:w-full" onClick={() => setAskingLink(true)}>
+                <Link2 /> Send link
               </Button>
             )
           ))}
@@ -256,7 +268,26 @@ function Overview({ candidate, checks, canChange }: { candidate: Candidate; chec
           )}
         </div>
       )}
-      {newLink.error && <p className="border-t px-6 py-3 text-sm text-negative-ink">{errorMessage(newLink.error)}</p>}
+      {askingLink && (
+        <ConfirmDialog
+          title={candidate.joiningFormOpenedAt ? 'Send a new joining form link?' : 'Send the joining form link?'}
+          description={
+            candidate.joiningFormOpenedAt
+              ? `The link sent earlier stops working at once and the candidate is signed out of their joining form. A new link is e-mailed to ${candidate.personalEmail}. What they already filled in is kept.`
+              : `The joining form opens and its link is e-mailed to ${candidate.personalEmail}.`
+          }
+          confirm={newLink.isPending ? 'Sending…' : 'Send link'}
+          cancel="Cancel"
+          tone="gold"
+          pending={newLink.isPending}
+          feedback={<FormError error={newLink.error} />}
+          onConfirm={() => newLink.mutate({ id: candidate.id })}
+          onClose={() => {
+            setAskingLink(false)
+            newLink.reset()
+          }}
+        />
+      )}
 
       <ReasonDialog
         open={sendingBack}

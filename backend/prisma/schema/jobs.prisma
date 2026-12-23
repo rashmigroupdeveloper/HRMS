@@ -46,6 +46,9 @@ model MailRetry {
   attempts         Int             @db.SmallInt
   nextAttemptAt    DateTime        @map("next_attempt_at") @db.Timestamptz(3)
   lastError        String?         @map("last_error")
+  // which e-mail switch it belongs to (MailSwitch.key - the user, 2026-12-22), so the worker drops it when that kind is
+  // switched off; null on an e-mail kept before the switches came - tried again as before
+  mailKey          String?         @map("mail_key")
 
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById Int      @map("created_by_id")
@@ -81,4 +84,40 @@ model MasterOperation {
   @@index([action, target, id])
   @@index([status, id])
   @@map("master_operations")
+}
+
+// E-mail switches (the user, 2026-12-22 - approved with the tables): each kind of e-mail the system sends can be
+// switched off on the E-mail settings page. A row exists only once someone switched that kind; no row = on. `key` is a
+// kind from the list in code (core/mail/types.ts): "PROBATION_REVIEW_DUE", or for an approval notice the notice and the
+// request's feature, "APPROVAL_TO_APPROVE:HIRING". Switched off = not sent, not kept to be tried again, and an e-mail
+// of that kind already waiting is dropped by the worker. The sign-in e-mails have no switch.
+model MailSwitch {
+  id      Int     @id @default(autoincrement())
+  key     String  @unique
+  enabled Boolean
+
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int      @map("created_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int      @map("updated_by_id")
+
+  @@map("mail_switches")
+}
+
+// An address that never gets an e-mail from the system (the user, 2026-12-22 - approved with the table), whatever the
+// kind: taken out of every "to" and "cc"; an e-mail left with nobody is not sent. Only the sign-in e-mails (a password
+// reset code, a new login) still reach it. Lower case. Taking an address off the list deletes the row (the change
+// history keeps who and when).
+model MailBlockedAddress {
+  id    Int     @id @default(autoincrement())
+  email String  @unique
+  // why it is on the list - source: the E-mail settings page's form
+  note  String?
+
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int      @map("created_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int      @map("updated_by_id")
+
+  @@map("mail_blocked_addresses")
 }

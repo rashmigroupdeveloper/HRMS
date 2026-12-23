@@ -2521,3 +2521,20 @@ links, up to 5 PDF / JPG / PNG files, withdrawn rather than deleted. Left out on
 - **The audience is today's placement**: someone who moves sees the new place's announcements (current and the last
   year's) and no longer the old place's - chosen while building; ask HR whether a mover should keep the old ones.
 - **Former employees with a retained login** see none (`authedProcedure`) - chosen while building, to confirm with HR.
+
+### 42. E-mail settings: what is left (built 2026-12-22)
+
+Built: a switch per kind of e-mail (the approval notices per request type), the "never e-mail" list, the area
+`EMAIL_SETTINGS` and the page `/manage/email-settings` (CLAUDE.md, "E-mail switches").
+- **The local database `hrms_new` does not have the migration** `20261222140000_mail_switches` (nor three earlier ones
+  of other work): `.env` pointed at the live server's database that day, so nothing was applied by hand. Apply it when
+  `.env` is back on `hrms_new`. The server gets the tables from the release deploy's `db push`.
+- **On the server nobody but the Super Admin role has the area** until it is given on Roles & access.
+- **The list is by address, not by person** (chosen while building): a person's work and personal address are two
+  entries, and a changed address must be added again. A list by employee would follow the person - ask the user if the
+  list grows beyond a few addresses.
+- **A dropped e-mail leaves no record** beyond the server log and the worker's "dropped" count in the job run: Master
+  Control's mail panel does not show e-mails that were switched off or blocked. A count per kind would need a table.
+- **A candidate whose own address is on the list** and whose letter has copied colleagues: the letter goes to the copies
+  and is recorded as e-mailed (chosen while building - an unlikely case; the list is meant for colleagues).
+- **The mobile app** has no E-mail settings screen.

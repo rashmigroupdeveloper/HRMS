@@ -171,6 +171,7 @@ frontend/src/
 | Store a sensitive number (Aadhaar, PAN, passport, bank account) | `...Encrypted` + `...Last4` (+ `...Hash` if it must be unique) columns, written with `#core/crypto/encryption`; never select the encrypted column by default |
 | Pure reusable helper (dates, money, pagination schema) | `backend/src/shared/utils/` or `shared/schemas/` |
 | Background / scheduled job | `modules/<feature>/<feature>.jobs.ts`, registered in `src/worker.ts` |
+| Send an e-mail | `sendMail` / `enqueueMail` from `#core/mail/mailer`, naming its `kind`; a new kind of e-mail is a line in `core/mail/types.ts` - it then has a switch on E-mail settings (the section "E-mail switches") |
 | One-off admin or import task | `backend/scripts/<task>.ts` |
 | A paper form or document from HR that the system follows (joining form, statutory forms) | `docs/hr-forms/<kebab-case-name>.pdf` |
 | Record a manual end-to-end test run (steps, bugs, suggestions) | `docs/test-runs/<date>-<what>.md` |
@@ -1055,7 +1056,9 @@ your answer which rule the API follows.
    (`accountsService.mailRecipients(area, level, placement)` / `mailRecipientsFor`). **One exception (the user,
    2026-12-17):** the colleagues an employee names as CC on their OWN request (`ApprovalRequestCc` - regularization /
    on duty) are copied on its first e-mail whatever their data access: the employee chose to tell them. They get that
-   e-mail only - no access in the app.
+   e-mail only - no access in the app. **And (the user, 2026-12-22):** the colleagues HR names as CC when sending a
+   candidate's Letter of Intent or offer (`candidates.send`), or a new link for it (`offerLetters.newLink`), get that
+   e-mail with the letter, its pay included: HR chose to tell them. Not kept; no access in the app.
 10. **Frontend**: forms offer only what the user may choose - `useAccess().covers(area, level, where)`.
 11. **Test it**: add the outside-range case to `backend/tests/data-access-*.test.ts` (someone limited to company A gets
     "not found" / an empty list for company B).
@@ -1696,3 +1699,31 @@ reviewer's own queue or decision history. The current year June exception remain
 and June 2026 is closed. A pending budget expires at the end of the month after travel. The SEA Reviewer can see
 derived monthly INR SEATD amounts from eligible source budgets and the Admin-approved subset. Claims and booking
 integration remain later work.
+
+### E-mail switches — the user, 2026-12-22
+
+Every e-mail the system sends names its kind (`Mail.kind`, required - the list is `core/mail/types.ts`), and each kind
+has a switch on **E-mail settings** (`/manage/email-settings`, `modules/mail-settings/`, tables `MailSwitch` and
+`MailBlockedAddress`, approved by the user). No saved switch = on; nothing was switched off when it came.
+- **Switched off = not sent, not saved, not tried again.** `sendMail` answers `SWITCHED_OFF` (never an error, nothing
+  kept for the worker), `enqueueMail` keeps nothing (null), and an e-mail of that kind already waiting is dropped by the
+  worker at its next try (`MailRetry.mailKey`). Switching a kind on again sends nothing that was missed: a reminder's
+  checkpoint (the probation review's 30 / 14 / 7 days) is saved all the same.
+- **The approval service's notices** (to approve, reminder, held, result, sent back) have a switch per request type
+  (the request's feature): the key is `<notice>:<feature>`, e.g. `APPROVAL_TO_APPROVE:HIRING`. Every other kind has one.
+- **The sign-in e-mails are always on** (the user's choice): a password reset code, a candidate's one-time code, a new
+  login with its temporary password - no switch.
+- **The "never e-mail" list:** an address on it is taken out of every e-mail's `to` and `cc` (several addresses in one
+  `to` are split on commas; compared trimmed, lower case); an e-mail left with nobody is not sent and not tried again
+  (`BLOCKED`); when only copied people are left they become the `to`. The sign-in e-mails still reach a listed address
+  (the user's choice - a person must be able to reset their own password). By address, not by person: a person's work
+  and personal address are listed separately, a changed address again.
+- **Read where an e-mail leaves** (`core/mail/switches.ts`), at every send and every later try - never remembered: the
+  API and the worker are two processes. An e-mail kept before the switches came has no kind: it is tried as before, less
+  the listed addresses.
+- **Only the e-mail stops.** The approval, reminder, letter or login still happens in the app; a screen that says
+  "e-mailed to ..." says "not e-mailed" with the reason instead (`notSentReason`).
+- **Access:** the area `EMAIL_SETTINGS` ("E-mail settings"), one set for the whole group - View and Edit both need it
+  for all companies (`assertGroupWide`); nobody got it when it came (on the server too), the Super Admin role has every
+  area. Switches and the list are in the change history like any setting.
+What is left: BACKLOG item 42.

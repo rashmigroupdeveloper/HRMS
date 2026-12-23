@@ -5,7 +5,7 @@ import type { CurrentUser } from '#core/rpc/procedures'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { env } from '#core/config/env'
 import { prisma, SYSTEM_ACTOR, type ActorId, type EmploymentType, type Salutation } from '#core/db/prisma'
-import { sendMail } from '#core/mail/mailer'
+import { notSentReason, sendMail } from '#core/mail/mailer'
 import { copyFile, deleteFile, isOldKey, readStoredFile, saveFile, type FilePlace } from '#core/storage/file-storage'
 import { employeesService } from '#modules/employees'
 import { letterTemplatesService } from '#modules/letter-templates'
@@ -262,14 +262,18 @@ export async function loiProblem(candidate: Candidate, templateId: number) {
 // E-mails the letter and the link. Never fails the step it belongs to: the offer is already sent - on a mail error
 // HR sees the message and can share the link or send a new one. When the server has no mail server set up
 // (SMTP_HOST), the e-mail is only saved to the outbox: HR is told it was not sent, and it is not recorded as e-mailed.
-async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber: string, token: string, pdf: Uint8Array, actorId: ActorId) {
+// `cc`: the colleagues HR copied (the user, 2026-12-22) - they get the same e-mail, the letter and its pay included.
+async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber: string, token: string, pdf: Uint8Array, actorId: ActorId, cc: Copied[] = []) {
   if (!candidate.personalEmail) return { emailedTo: null, emailError: null }
+  const copies = [...new Set(cc.map((c) => c.email))].filter((email) => email !== candidate.personalEmail)
   const salutation = candidate.salutation ? `${SALUTATION[candidate.salutation]} ` : ''
   const rev = await revisionOfKind(letter)
   let result: Awaited<ReturnType<typeof sendMail>>
   try {
     result = await sendMail({
+      kind: 'CANDIDATE_LETTER',
       to: candidate.personalEmail,
+      ...(copies.length && { cc: copies }),
       subject: `${isLoi(letter) ? 'Letter of Intent' : 'Offer letter'} from ${candidate.company.name}`,
       text: [
         `Dear ${salutation}${fullName(candidate)},`,
@@ -293,20 +297,40 @@ async function emailLetter(candidate: Candidate, letter: LetterRow, offerNumber:
     // the mailer's message is plain words for HR (2026-12-14); the server's own text is in the log
     return { emailedTo: null, emailError: `The e-mail could not be sent: ${(error as Error).message}` }
   }
-  if (result === 'SAVED_TO_OUTBOX') {
-    return { emailedTo: null, emailError: 'E-mail is not set up on the server, so nothing was e-mailed (saved in the outbox folder).' }
-  }
+  // not sent - no mail server, this kind of e-mail switched off, or the address on the "never e-mail" list (2026-12-22)
+  if (result !== 'SENT') return { emailedTo: null, emailError: notSentReason(result) }
   await offerLettersRepository.update(letter.id, { emailedAt: new Date(), emailedById: actorId }, actorId)
   return { emailedTo: candidate.personalEmail, emailError: null }
+}
+
+type Copied = { employeeCode: string; name: string; email: string }
+
+// The colleagues to copy on the letter's e-mail, by code: still employed, with an e-mail address on record (work, else
+// personal). Refused by name otherwise - the letter is never sent with a copy that cannot go out.
+// Not limited by data access: HR chooses whom to tell, as an employee does on their own request (section 8, item 9).
+async function copiedColleagues(codes: string[] | undefined): Promise<Copied[]> {
+  const unique = [...new Set((codes ?? []).map((c) => c.trim().toUpperCase()))]
+  if (!unique.length) return []
+  const ids = await employeesService.mapCodesToIds(unique)
+  const unknown = unique.filter((code) => !ids.has(code))
+  if (unknown.length) throw new ORPCError('NOT_FOUND', { message: `No employee found with code ${unknown.join(', ')}` })
+  const contacts = (await employeesService.listMailContacts([...ids.values()])).filter((c) => c.status === 'ACTIVE' || c.status === 'ON_NOTICE')
+  const missing = unique.filter((code) => !contacts.some((c) => c.employeeCode === code))
+  if (missing.length) {
+    throw new ORPCError('BAD_REQUEST', { message: `${missing.join(', ')} cannot be copied - no e-mail address on record, or no longer employed` })
+  }
+  return unique.map((code) => contacts.find((c) => c.employeeCode === code)!).map(({ employeeCode, name, email }) => ({ employeeCode, name, email }))
 }
 
 // --- HR: sending and the letters of an offer ---
 
 // DRAFT -> OFFERED: writes the letter (a new revision), stores it, gives the offer its number the first time, and
 // e-mails the letter with the candidate's link. Returns the link once - only its hash is kept.
-export async function sendOffer(candidateId: number, templateId: number, viewer: CurrentUser) {
+// `cc`: employee codes of colleagues to copy on the e-mail (the user, 2026-12-22); not kept - the e-mail only.
+export async function sendOffer(candidateId: number, templateId: number, viewer: CurrentUser, cc?: string[]) {
   const actorId = viewer.employeeId
   const kind = await sentKindOf(templateId)
+  const copied = await copiedColleagues(cc)
   const token = newToken()
   let storageKey: string | undefined
   let result
@@ -373,8 +397,10 @@ export async function sendOffer(candidateId: number, templateId: number, viewer:
     if (storageKey) await deleteFile(storageKey).catch(() => undefined)
     throw error
   }
-  const email = await emailLetter(result.updated, result.letter, result.offerNumber, token, result.pdf, actorId)
-  return { candidate: await candidatesService.toCandidateDetails(result.updated), link: linkOf(token), ...email }
+  const email = await emailLetter(result.updated, result.letter, result.offerNumber, token, result.pdf, actorId, copied)
+  // who was copied - only when the e-mail went out
+  const ccNames = email.emailedTo ? copied.map(({ employeeCode, name }) => ({ employeeCode, name })) : []
+  return { candidate: await candidatesService.toCandidateDetails(result.updated), link: linkOf(token), ...email, cc: ccNames }
 }
 
 // Gives letters stored before the readable names (offer-letters/<uuid>) their readable name. For
@@ -399,10 +425,16 @@ export async function renameOldFiles(actorId: ActorId) {
 
 // A new link for the newest letter (the old link stops working), e-mailed again. Also gives the candidate fresh
 // one-time codes. While the offer is open; after acceptance (ACCEPTED) it is the link to the joining-form page.
-export async function newLink(candidateId: number, viewer: CurrentUser) {
+// `cc`: colleagues copied on the letter's e-mail, as when it was first sent (the user, 2026-12-22) - the letter only,
+// never the joining-form link.
+export async function newLink(candidateId: number, viewer: CurrentUser, cc?: string[]) {
   const actorId = viewer.employeeId
   const initial = await candidatesService.getCandidateFor(viewer, candidateId, 'WRITE')
-  if (initial.status === 'ACCEPTED') return sendPortalLink(candidateId, actorId)
+  if (initial.status === 'ACCEPTED') {
+    if (cc?.length) throw new ORPCError('BAD_REQUEST', { message: 'Colleagues can be copied only on the Letter of Intent or offer e-mail, not on the joining-form link' })
+    return sendPortalLink(candidateId, actorId)
+  }
+  const copied = await copiedColleagues(cc)
   const token = newToken()
   const { candidate, updated } = await prisma.$transaction(async tx => {
     await serializeAuditedDecision(tx)
@@ -417,8 +449,10 @@ export async function newLink(candidateId: number, viewer: CurrentUser) {
     return { candidate, updated }
   })
   const pdf = new Uint8Array(await readStoredFile(updated.storageKey))
-  const email = await emailLetter(candidate, updated, numberOf(updated, candidate), token, pdf, actorId)
-  return { link: linkOf(token), ...email }
+  const email = await emailLetter(candidate, updated, numberOf(updated, candidate), token, pdf, actorId, copied)
+  // who was copied - only when the e-mail went out
+  const ccNames = email.emailedTo ? copied.map(({ employeeCode, name }) => ({ employeeCode, name })) : []
+  return { link: linkOf(token), ...email, cc: ccNames }
 }
 
 // Straight to the joining form, without a formal offer (the user, 2026-12-13 - the offer letter is optional): once the
@@ -465,6 +499,7 @@ export async function sendPortalLink(candidateId: number, actorId: ActorId, sent
   let result: Awaited<ReturnType<typeof sendMail>>
   try {
     result = await sendMail({
+      kind: 'CANDIDATE_JOINING_FORM',
       to: candidate.personalEmail,
       subject: sentBackReason ? `Please update your joining form - ${candidate.company.name}` : `Your joining form - ${candidate.company.name}`,
       text: [
@@ -485,9 +520,7 @@ export async function sendPortalLink(candidateId: number, actorId: ActorId, sent
     // plain words for HR (the mailer, 2026-12-14); the server's own text is in the log
     return { link: joiningFormLinkOf(token), emailedTo: null, emailError: `The e-mail could not be sent: ${(error as Error).message}` }
   }
-  if (result === 'SAVED_TO_OUTBOX') {
-    return { link: joiningFormLinkOf(token), emailedTo: null, emailError: 'E-mail is not set up on the server, so nothing was e-mailed (saved in the outbox folder).' }
-  }
+  if (result !== 'SENT') return { link: joiningFormLinkOf(token), emailedTo: null, emailError: notSentReason(result) }
   return { link: joiningFormLinkOf(token), emailedTo: candidate.personalEmail, emailError: null }
 }
 
@@ -656,6 +689,7 @@ export async function sendCode(token: string) {
     SYSTEM_ACTOR,
   )
   void sendMail({
+    kind: 'CANDIDATE_CODE',
     to: candidate.personalEmail,
     // the letter as sent - a Letter of Intent is not called an offer (2026-12-13)
     subject: forJoiningForm ? `Your code for your joining form - ${candidate.company.name}` : `Your code to answer the ${isLoi(letter) ? 'Letter of Intent' : 'offer'} from ${candidate.company.name}`,
@@ -785,6 +819,7 @@ async function emailAcceptance(candidate: Candidate, letter: LetterRow, token: s
   const pdf = await readStoredFile(letter.storageKey)
   const salutation = candidate.salutation ? `${SALUTATION[candidate.salutation]} ` : ''
   await sendMail({
+    kind: 'CANDIDATE_ACCEPTANCE',
     to: candidate.personalEmail!,
     subject: `You have accepted the ${loi ? 'Letter of Intent' : 'offer'} from ${candidate.company.name} (${offerNumber})`,
     text: [

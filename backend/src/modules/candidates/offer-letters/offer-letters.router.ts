@@ -1,6 +1,6 @@
 import { accessProcedure, publicProcedure } from '#core/rpc/procedures'
 import { candidateIdInput } from '../candidates.schema.js'
-import { acceptOnlineInput, declineOnlineInput, offerLetterIdInput, offerTemplateInput, offerTemplatesInput, tokenInput } from './offer-letters.schema.js'
+import { acceptOnlineInput, declineOnlineInput, newLinkInput, offerLetterIdInput, offerTemplateInput, offerTemplatesInput, tokenInput } from './offer-letters.schema.js'
 import * as offerLettersService from './offer-letters.service.js'
 
 // candidates.offerLetters.* - for HR. Viewing: ONBOARDING READ; a new link: ONBOARDING WRITE.
@@ -14,7 +14,7 @@ export const offerLettersRouter = {
   preview: viewProcedure.input(offerTemplateInput).handler(({ input, context }) => offerLettersService.previewOfferLetter(input.id, input.templateId, context.user)),
   list: viewProcedure.input(candidateIdInput).handler(({ input, context }) => offerLettersService.listOfferLetters(input.id, context.user)),
   download: viewProcedure.input(offerLetterIdInput).handler(({ input, context }) => offerLettersService.downloadOfferLetter(input.id, context.user)),
-  newLink: changeProcedure.input(candidateIdInput).handler(({ input, context }) => offerLettersService.newLink(input.id, context.user)),
+  newLink: changeProcedure.input(newLinkInput).handler(({ input, context }) => offerLettersService.newLink(input.id, context.user, input.cc)),
   // the formal offer is optional (2026-12-13): straight to the joining form once the Letter of Intent is accepted online
   skipOffer: changeProcedure.input(candidateIdInput).handler(({ input, context }) => offerLettersService.skipOffer(input.id, context.user)),
 }

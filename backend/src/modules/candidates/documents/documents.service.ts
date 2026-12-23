@@ -393,6 +393,7 @@ async function emailRejection(
 ) {
   if (!candidate.personalEmail) return
   await sendMail({
+    kind: 'CANDIDATE_DOCUMENT_REUPLOAD',
     to: candidate.personalEmail,
     subject: `Please upload your ${DOCUMENT_LABEL[type].toLowerCase()} again - ${candidate.company.name}`,
     text: [

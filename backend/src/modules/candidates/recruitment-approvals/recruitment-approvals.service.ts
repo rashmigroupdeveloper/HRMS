@@ -513,7 +513,7 @@ async function mailChange(ids:number[],candidateName:string,candidateId:number,l
   for(const id of ids) {
     const contact=await employeesService.findMailContact(id)
     if(!contact?.email)continue
-    await sendMail({to:contact.email,subject:`Hiring terms changed - ${candidateName}`,text:[...lines,'',`Open the review: ${env.APP_URL}/ess/approvals?tab=hiring&candidate=${candidateId}`].join('\n')})
+    await sendMail({kind:'HIRING_TERMS_CHANGED',to:contact.email,subject:`Hiring terms changed - ${candidateName}`,text:[...lines,'',`Open the review: ${env.APP_URL}/ess/approvals?tab=hiring&candidate=${candidateId}`].join('\n')})
       .catch(error=>console.error('[mail] hiring terms changed:',error))
   }
 }
@@ -605,7 +605,7 @@ export async function decideReviewDocument(viewer:CurrentUser,input:{requestId:n
   // HR (who sent the review) replaces a rejected document
   if(!input.approve) {
     const contact=await employeesService.findMailContact(result.row.createdById), c=await getCandidate(result.row.candidateId)
-    if(contact?.email)await sendMail({to:contact.email,subject:`A hiring review document was rejected - ${fullName(c)}`,text:[`The HR Head rejected "${result.document.label??result.document.fileName}" of ${fullName(c)}'s hiring review:`,'',`  ${input.reason}`,'','Upload a new file and remove the rejected one on the candidate page; the review waits at its step.',`${env.APP_URL}/manage/onboarding/${c.id}`].join('\n')}).catch(error=>console.error('[mail] review document rejected:',error))
+    if(contact?.email)await sendMail({kind:'HIRING_DOCUMENT_REJECTED',to:contact.email,subject:`A hiring review document was rejected - ${fullName(c)}`,text:[`The HR Head rejected "${result.document.label??result.document.fileName}" of ${fullName(c)}'s hiring review:`,'',`  ${input.reason}`,'','Upload a new file and remove the rejected one on the candidate page; the review waits at its step.',`${env.APP_URL}/manage/onboarding/${c.id}`].join('\n')}).catch(error=>console.error('[mail] review document rejected:',error))
   }
   return result.document
 }

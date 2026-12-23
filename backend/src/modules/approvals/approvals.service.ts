@@ -8,6 +8,7 @@ import { hasLevelAt, levelOver, type Placement } from '#core/auth/scope'
 import { env } from '#core/config/env'
 import { ApprovalFeature, prisma, SYSTEM_ACTOR, type AccessArea, type ActorId, type ApprovalKind, type ApproverType, type DbClient } from '#core/db/prisma'
 import { sendMail } from '#core/mail/mailer'
+import type { ApprovalNotice, MailKind } from '#core/mail/types'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { accountsService } from '#modules/accounts'
 import { companiesService } from '#modules/organization'
@@ -718,21 +719,22 @@ export async function statusOf(requestIds: number[]) {
 
 // `portal`: where the link opens the Approvals page - Employee self-service for a step named to them and one's own request,
 // the role portal for a role / access / fallback step, repairing routing and a request raised for someone else (2026-11-25)
-async function mail(to: { email: string | null; name: string } | null | undefined, subject: string, lines: string[], portal: 'ess' | 'manage', cc?: string[]) {
+// `kind`: the notice and the request's feature - each has a switch of its own on the E-mail settings page (2026-12-22)
+async function mail(kind: MailKind, to: { email: string | null; name: string } | null | undefined, subject: string, lines: string[], portal: 'ess' | 'manage', cc?: string[]) {
   if (!to?.email) return
-  await sendMail({ to: to.email, ...(cc?.length && { cc }), subject, text: [`Dear ${to.name},`, '', ...lines.filter(Boolean), '', `Approvals: ${env.APP_URL}/${portal}/approvals`].join('\n') }).catch((error: unknown) =>
+  await sendMail({ kind, to: to.email, ...(cc?.length && { cc }), subject, text: [`Dear ${to.name},`, '', ...lines.filter(Boolean), '', `Approvals: ${env.APP_URL}/${portal}/approvals`].join('\n') }).catch((error: unknown) =>
     console.error('[mail] approval e-mail failed:', error),
   )
 }
 
 // `cc`: copied on ONE of the e-mails - the first (a role step has several approvers, each with an e-mail of their own:
 // a copy on each would reach the copied people several times); an approver is never copied on their own e-mail
-async function mailApprovers(request: RequestRow, step: StepRow, subject: string, lines: string[], cc: string[] = []) {
+async function mailApprovers(notice: Extract<ApprovalNotice, 'APPROVAL_TO_APPROVE' | 'APPROVAL_REMINDER'>, request: RequestRow, step: StepRow, subject: string, lines: string[], cc: string[] = []) {
   const recipient = isNamed(step) ? (await routeOf(request, step)).approverId : null
   const ids = isNamed(step) ? (recipient ? [recipient] : []) : (await poolsOf([{ step, request }]))[0]!
   const people = await employeesService.listMailContacts(ids)
   const copies = cc.filter((address) => !people.some((p) => p.email === address))
-  for (const [n, person] of people.entries()) await mail(person, subject, lines, isNamed(step) ? 'ess' : 'manage', n === 0 ? copies : undefined)
+  for (const [n, person] of people.entries()) await mail(`${notice}:${request.feature}`, person, subject, lines, isNamed(step) ? 'ess' : 'manage', n === 0 ? copies : undefined)
 }
 
 // After a step of a request: the e-mails, then the feature's own step once it is closed (e.g. a job change whose day has
@@ -772,6 +774,7 @@ async function mailNotices(requestId: number, outcome: Outcome, options?: { rais
     if (outcome.opened) {
       const step = request.steps.find((s) => s.id === outcome.opened)!
       await mailApprovers(
+        'APPROVAL_TO_APPROVE',
         request,
         step,
         `To approve: ${labelOf(request).toLowerCase()} of ${who}`,
@@ -789,13 +792,13 @@ async function mailNotices(requestId: number, outcome: Outcome, options?: { rais
       // (a company request: everyone who edits approval chains - it is not about a person)
       const repairers = await accountsService.mailRecipients('APPROVAL_CHAINS', 'WRITE', placementsOf(request)[0])
       for (const person of [requester, ...repairers]) {
-        await mail(person, `Held: ${labelOf(request).toLowerCase()} of ${who}`, [about, `It is held - not approved: ${outcome.held}.`, 'Repair the approval routing (give the role, appoint the HOD, change the chain), then send it through again from the held list.'], person === requester ? requesterPortal : 'manage')
+        await mail(`APPROVAL_HELD:${request.feature}`, person, `Held: ${labelOf(request).toLowerCase()} of ${who}`, [about, `It is held - not approved: ${outcome.held}.`, 'Repair the approval routing (give the role, appoint the HOD, change the chain), then send it through again from the held list.'], person === requester ? requesterPortal : 'manage')
       }
     }
     if (outcome.closed === 'APPROVED' || outcome.closed === 'REJECTED' || outcome.closed === 'EXPIRED') {
       const rejected = request.steps.find((s) => s.status === 'REJECTED')
       const word = { APPROVED: 'Approved', REJECTED: 'Rejected', EXPIRED: 'Expired' }[outcome.closed]
-      await mail(await employeesService.findMailContact(request.requestedById), `${word}: ${labelOf(request).toLowerCase()} of ${who}`, [
+      await mail(`APPROVAL_RESULT:${request.feature}`, await employeesService.findMailContact(request.requestedById), `${word}: ${labelOf(request).toLowerCase()} of ${who}`, [
         about,
         outcome.closed === 'APPROVED'
           ? 'It is approved.'
@@ -1482,7 +1485,7 @@ async function remind(request: RequestRow, step: StepRow) {
   )
   if (!marked) return false
   const who = whoOf(request)
-  await mailApprovers(request, step, `Reminder - to approve: ${labelOf(request).toLowerCase()} of ${who}`, [
+  await mailApprovers('APPROVAL_REMINDER', request, step, `Reminder - to approve: ${labelOf(request).toLowerCase()} of ${who}`, [
     `${labelOf(request)} of ${who}: ${request.summary}`,
     `It has waited for your decision since ${step.openedAt?.toISOString().slice(0, 10)} - it was to be decided within ${step.slaHours} hours.`,
   ])
@@ -1614,7 +1617,7 @@ export async function reviseApprovedTravel(requestId: number, viewer: CurrentUse
 export async function notifyReturned(id: number, reason: string) {
   const request = await approvalsRepository.findRequest(id)
   const contact = request ? await employeesService.findMailContact(request.requestedById) : null
-  if (contact?.email) await sendMail({ to: contact.email, subject: 'Your request needs a correction', text: `${request!.summary}\n\n${reason}\n\n${request?.feature === 'HIRING' ? 'Review and resubmit from the candidate page.' : 'Open Approvals → Raised by me to correct and resubmit.'} ${env.APP_URL}/${request?.feature === 'HIRING' ? 'manage' : 'ess'}/approvals?tab=mine` }).catch(error => console.error('[mail] returned approval:', error))
+  if (contact?.email) await sendMail({ kind: `APPROVAL_SENT_BACK:${request!.feature}`, to: contact.email, subject: 'Your request needs a correction', text: `${request!.summary}\n\n${reason}\n\n${request?.feature === 'HIRING' ? 'Review and resubmit from the candidate page.' : 'Open Approvals → Raised by me to correct and resubmit.'} ${env.APP_URL}/${request?.feature === 'HIRING' ? 'manage' : 'ess'}/approvals?tab=mine` }).catch(error => console.error('[mail] returned approval:', error))
 }
 
 type ResubmitInput = { id: number; correction: Record<string, unknown> }

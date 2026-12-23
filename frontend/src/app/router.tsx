@@ -143,6 +143,8 @@ export const router = createBrowserRouter([
               { element: <RequireAccess area="ANNOUNCEMENTS" />, children: [{ path: 'announcements', lazy: async () => ({ Component: (await import('@/pages/announcements/ManageAnnouncementsPage')).ManageAnnouncementsPage }) }] },
               { path: 'budget-approvals', lazy: async () => ({ Component: (await import('@/pages/travel-budgets/BudgetApprovalsPage')).BudgetApprovalsPage }) },
               { element: <RequireAccess area="TRAVEL_BUDGETS" />, children: [{ path: 'travel-budgets', lazy: async () => ({ Component: (await import('@/pages/travel-budgets/TravelBudgetsPage')).ManageTravelBudgetsPage }) }] },
+              // which kinds of e-mail are switched off, and the addresses that never get e-mail (the user, 2026-12-22)
+              { element: <RequireAccess area="EMAIL_SETTINGS" />, children: [{ path: 'email-settings', lazy: async () => ({ Component: (await import('@/pages/mail-settings/MailSettingsPage')).MailSettingsPage }) }] },
               // loans and advances of the companies the role covers in full with Payroll (payroll stage 7)
               { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'loans', lazy: async () => ({ Component: (await import('@/pages/loans/LoansPage')).LoansPage }) }] },
               { path: 'organisation-dashboard', lazy: async () => ({ Component: (await import('@/pages/organisation/OrganisationDashboardPage')).OrganisationDashboardPage }) },
