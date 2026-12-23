@@ -27,7 +27,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(5200),
   // The one account permitted to use Master Control. Unset = disabled; the account's current work email must also
-  // be core_developers@rashmigroup.com. Pinning the id prevents an editable email from granting this capability.
+  // be anoop.singh@rashmigroup.com. Pinning the id prevents an editable email from granting this capability.
   MASTER_CONTROL_ACCOUNT_ID: z.coerce.number().int().positive().optional(),
   MASTER_BACKUP_DIR: z.string().trim().min(1).optional(),
   MASTER_PG_BIN: z.string().trim().min(1).optional(),

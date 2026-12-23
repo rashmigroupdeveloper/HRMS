@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, History } from 'lucide-react'
 import { useId } from 'react'
+import { InrEquivalent } from '@/components/InrEquivalent'
 import { Pill } from '@/components/Pill'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -66,6 +67,7 @@ function Revision({ group, row, previous }: { group: string; row: SalaryRevision
           </span>
           <span className="salary-value">
             <span className="salary-unit">Annual fixed CTC </span>{formatMoney(row.annualCtc, row.currency)}
+            <InrEquivalent amount={row.annualCtc} currency={row.currency} />
           </span>
           <span className={cn('salary-delta', delta !== null && delta > 0 && 'text-positive-ink', delta !== null && delta < 0 && 'text-negative-ink')}>
             <span className="sr-only">Change in annual fixed CTC </span>

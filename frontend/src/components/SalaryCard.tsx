@@ -1,6 +1,7 @@
 import { Wallet } from 'lucide-react'
 import type { client } from '@/lib/orpc'
 import { cn, formatDate, formatMoney, sumMoney } from '@/lib/utils'
+import { InrEquivalent } from './InrEquivalent'
 import { Chip, InfoCard } from './ProfileCards'
 import { WageRuleNote } from './WageRuleNote'
 
@@ -43,10 +44,13 @@ export function SalaryCard({ s, tiles: showTiles = true, wageRule = false }: { s
     <div className="space-y-4">
       {showTiles && (
       <section className="grid grid-cols-2 gap-2 rounded-3xl bg-card p-3 shadow-card lg:grid-cols-4">
-        {tiles.map(([label, value, strong]) => (
+        {tiles.map(([label, value, strong], index) => (
           <div key={label} className={cn('rounded-2xl px-3.5 py-3', strong ? 'bg-gold/25' : 'bg-surface-2/70')}>
             <p className="text-xs text-muted-foreground">{label}</p>
             <p className={cn('mt-0.5 text-lg tracking-tight tabular-nums', strong ? 'font-semibold' : 'font-medium', value === '—' && 'text-muted-foreground')}>{value}</p>
+            {index === 0 && <InrEquivalent amount={s.annualCtc} currency={s.currency} tip />}
+            {index === 1 && s.performancePayAnnual ? <InrEquivalent amount={s.performancePayAnnual} currency={s.currency} /> : null}
+            {index === 2 && <InrEquivalent amount={s.annualCtc + (s.performancePayAnnual ?? 0)} currency={s.currency} />}
           </div>
         ))}
       </section>
@@ -85,7 +89,10 @@ export function SalaryCard({ s, tiles: showTiles = true, wageRule = false }: { s
                 <td className="pt-3">Total (fixed CTC)</td>
                 <td className="pt-3 text-right">{money(total)}</td>
                 {/* the agreed annual CTC: 12 x the monthly total can be a few paise off it (2026-11-24) */}
-                <td className="pt-3 text-right">{money(s.annualCtc)}</td>
+                <td className="pt-3 text-right">
+                  {money(s.annualCtc)}
+                  <InrEquivalent amount={s.annualCtc} currency={s.currency} className="justify-end" />
+                </td>
               </tr>
             </tbody>
           </table>

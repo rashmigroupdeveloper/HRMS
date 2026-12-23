@@ -28,6 +28,9 @@ model Employee {
   workforceCategory     WorkforceCategory @map("workforce_category")
   // HR reporting choice, approved 2026-11-30: required at joining/add; null for existing/imported records not reviewed.
   salesClassification SalesClassification? @map("sales_classification")
+  // Yatra Avedan entitlement codes, verified independently of HRMS salary grade.
+  domesticTravelLevel      String? @map("domestic_travel_level")
+  internationalTravelLevel String? @map("international_travel_level")
   dateOfJoining         DateTime          @map("date_of_joining") @db.Date
   // End of engagement for contract / trainee / consultant / apprentice
   contractEndDate       DateTime?         @map("contract_end_date") @db.Date
@@ -223,6 +226,7 @@ model Employee {
   jobRecordsAsManager    EmployeeJobRecord[] @relation("JobRecordReportingManager")
   jobRecordsAsFunctional EmployeeJobRecord[] @relation("JobRecordFunctionalManager")
   // requests for approval about this employee (modules/approvals)
+  travelBudgets          TravelBudget[]
   approvalRequests       ApprovalRequest[]
   // the requests of colleagues this employee was copied on (2026-12-17)
   approvalRequestCcs     ApprovalRequestCc[]

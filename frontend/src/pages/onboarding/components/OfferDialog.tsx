@@ -1,5 +1,6 @@
 import { IntakeDraftActions } from './IntakeDraftActions'
 import { InfoTip } from '@/components/InfoTip'
+import { InrEquivalent } from '@/components/InrEquivalent'
 import { ReviewDocumentPicker } from './ReviewDocumentsCard'
 import { NewCandidatePhoto } from './CandidatePhoto'
 import { type ReviewDocumentChoice, uploadReviewDocuments } from './review-documents'
@@ -763,6 +764,9 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
                   <div key={item.label} className={cn('min-w-0 px-3 py-2.5 sm:px-4', index > 0 && 'border-l border-hero-foreground/10')}>
                     <dt className="text-xs text-hero-muted">{item.label}</dt>
                     <dd className={cn('truncate text-sm font-semibold tabular-nums sm:text-base', index === 2 && 'text-gold')}>{item.value}</dd>
+                    {index === 0 && <InrEquivalent amount={ctc} currency={currency} tip dark />}
+                    {index === 1 && performancePay ? <InrEquivalent amount={performancePay} currency={currency} dark /> : null}
+                    {index === 2 && <InrEquivalent amount={sumMoney([ctc, performancePay])} currency={currency} dark />}
                     <dd className="truncate text-xs text-hero-muted">{item.note}</dd>
                   </div>
                 ))}

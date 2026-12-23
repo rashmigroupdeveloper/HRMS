@@ -6,6 +6,7 @@ import { useLayoutEffect, useState, useRef, type RefObject } from 'react'
 import { Text, TextInput, View } from 'react-native'
 import { type rpc } from './hrms'
 import { useRead, words, Bar, type LiveData } from './Live'
+import { InrLine } from './InrRate'
 import { Tap, Rise, feedback } from './Motion'
 import { type Access, type Entry, Action, Problem, verify, editable } from './RoleAccess'
 import { Panorama, ui } from './Workspace'
@@ -785,6 +786,9 @@ export function Candidate({
                 </Text>
               )}
               {field('Annual fixed CTC', 'Whole units', true)}
+              {annualCtc > 0 && (
+                <InrLine amount={annualCtc} currency={position?.currency ?? draft?.ctcCurrency ?? 'INR'} color={ink} />
+              )}
               {field('Performance pay', 'Optional · annual', true)}
               {trainee && field('Probation CTC', 'Optional · annual', true)}
               {field('Confirmed CTC', 'Optional · annual', true)}

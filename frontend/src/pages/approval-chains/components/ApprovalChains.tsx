@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, Bell, BellOff, Briefcase, CalendarClock, CalendarMinus, CalendarPlus, CalendarOff, ChevronRight, CircleCheck, Clock, Eye, FileClock, MapPin, EyeOff, GitBranch, IndianRupee, Lock, Pencil, Plus, ShieldCheck, SkipForward, Trash2, UserX, Users, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bell, BellOff, Briefcase, CalendarClock, CalendarMinus, CalendarPlus, CalendarOff, ChevronRight, CircleCheck, Clock, Copy, Eye, FileClock, MapPin, EyeOff, GitBranch, IndianRupee, Lock, Pencil, Plus, ShieldCheck, SkipForward, Trash2, UserX, Users, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
+import { ApprovalChainsSkeleton } from '@/components/skeletons/approval-chains/ApprovalChainsSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -72,6 +73,10 @@ const KIND_ICON: Partial<Record<Kind['kind'], typeof GitBranch>> = {
   COMP_OFF: CalendarPlus,
   FAMILY_NOMINEE_CHANGE: Users,
 }
+// Reach Dredging's travel chains start with an independent Auditor (the server's travelBudgetRoute) - a shape no other
+// company has, so they are never copied to the shared chain
+const isReachDredging = (company: string | null | undefined) => company?.trim().toLowerCase() === 'reach dredging limited'
+const isTravelKind = (kind: Kind['kind']) => kind.startsWith('TRAVEL_BUDGET')
 const isNamedType = (t: Step['approverType']) => t === 'REPORTING_MANAGER' || t === 'FUNCTIONAL_MANAGER' || t === 'HOD'
 const newStep = (approverType: Step['approverType'], seesConfidential: boolean): Step => ({
   approverType,
@@ -109,7 +114,8 @@ export function ApprovalChains({ canChange }: { canChange: boolean }) {
   const roles = chains.data?.roles ?? []
   const areas = chains.data?.areas ?? []
   const companies = useQuery(orpc.organization.companies.list.queryOptions())
-  const [editing, setEditing] = useState<{ kind: Kind; companyId: number | null; isActive: boolean; steps: Step[] } | null>(null)
+  // copiedFrom: the company whose own chain fills in the shared one ("Use for every company" - the user, 2026-12-23)
+  const [editing, setEditing] = useState<{ kind: Kind; companyId: number | null; isActive: boolean; steps: Step[]; copiedFrom?: string } | null>(null)
   const [adding, setAdding] = useState<Record<string, string>>({})
   // the company chain whose removal waits for a second click
   const [removing, setRemoving] = useState<string | null>(null)
@@ -166,6 +172,7 @@ export function ApprovalChains({ canChange }: { canChange: boolean }) {
         </li>
       </ul>
       <FormError error={chains.error ?? remove.error} />
+      {chains.isPending && <ApprovalChainsSkeleton />}
       {(chains.data?.kinds ?? []).map((kind) => {
         const shared = kind.chains.find((c) => c.companyId === null)
         const own = kind.chains.filter((c) => c.companyId !== null)
@@ -179,7 +186,7 @@ export function ApprovalChains({ canChange }: { canChange: boolean }) {
             return next
           })
         return (
-          <section key={kind.kind} id={kind.kind === 'HIRING' ? 'hiring' : undefined} tabIndex={-1} className="scroll-mt-28 target:ring-2 target:ring-gold surface-card px-4 pt-3 pb-1 shadow-card sm:px-5">
+          <section key={kind.kind} id={kind.kind === 'HIRING' ? 'hiring' : kind.kind === 'TRAVEL_BUDGET' ? 'travel-budget' : undefined} tabIndex={-1} className="scroll-mt-28 target:ring-2 target:ring-gold surface-card px-4 pt-3 pb-1 shadow-card sm:px-5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-2">
               <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-surface-2">
                 <KindIcon className="size-4" />
@@ -309,11 +316,24 @@ export function ApprovalChains({ canChange }: { canChange: boolean }) {
                       )
                     })}
                   </ol>
-                  <div className="flex items-center gap-2 sm:justify-end">
+                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:justify-end sm:gap-1.5">
                     <span className="text-xs text-muted-foreground sm:text-right">
                       Changed {formatDate(chain.updatedAt)}
                       <br className="max-sm:hidden" /> by {chain.updatedBy?.name ?? 'System'}
                     </span>
+                    {chain.company && mayChange(null) && !(isTravelKind(kind.kind) && isReachDredging(chain.company.name)) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="shrink-0 rounded-full max-sm:h-9"
+                        title="Use for every company"
+                        onClick={() => setEditing({ kind, companyId: null, isActive: true, steps: toSteps(chain), copiedFrom: chain.company!.name })}
+                      >
+                        {/* the words where they fit, else the icon - both together push a three-step chain onto a second line */}
+                        <Copy className="max-sm:hidden xl:hidden" />
+                        <span className="sm:max-xl:sr-only">Use for every company</span>
+                      </Button>
+                    )}
                     {mayChange(chain.companyId) && (
                       <span className="ml-auto flex shrink-0 gap-2 sm:ml-0">
                         <Button size="sm" variant="outline" className="rounded-full max-sm:h-9" onClick={() => setEditing({ kind, companyId: chain.companyId, isActive: chain.isActive, steps: toSteps(chain) })}>
@@ -351,6 +371,8 @@ export function ApprovalChains({ canChange }: { canChange: boolean }) {
           companyName={(companies.data ?? []).find((c) => c.id === editing.companyId)?.name ?? null}
           start={editing.steps}
           startActive={editing.isActive}
+          copiedFrom={editing.copiedFrom}
+          replacesShared={editing.kind.chains.some((c) => c.companyId === null)}
           roles={roles}
           areas={areas}
           onClose={() => setEditing(null)}
@@ -366,6 +388,8 @@ function ChainDrawer({
   companyName,
   start,
   startActive,
+  copiedFrom,
+  replacesShared,
   roles,
   areas,
   onClose,
@@ -375,12 +399,24 @@ function ChainDrawer({
   companyName: string | null
   start: Step[]
   startActive: boolean
+  copiedFrom?: string
+  replacesShared: boolean
   roles: Role[]
   areas: AreaInfo[]
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const [steps, setSteps] = useState<Step[]>(start.length ? start : [newStep('REPORTING_MANAGER', !!kind.confidential)])
+  const travel = isTravelKind(kind.kind)
+  const travelRoles = travel ? [
+    ...(isReachDredging(companyName) ? ['Reach Dredging Auditor'] : []),
+    ...(kind.kind === 'TRAVEL_BUDGET_SEA' ? ['Southeast Asia Reviewer'] : []),
+    'Reporting Manager', 'HOD',
+    ...(kind.kind === 'TRAVEL_BUDGET_AFRICA' ? ['Africa Reviewer'] : []),
+    'Travel Admin',
+  ] : []
+  const [steps, setSteps] = useState<Step[]>(start.length ? start : travel ? travelRoles.map(label =>
+    newStep(label === 'Reporting Manager' ? 'REPORTING_MANAGER' : label === 'HOD' ? 'HOD' : 'ROLE', false))
+    : [newStep('REPORTING_MANAGER', !!kind.confidential)])
   const [isActive, setIsActive] = useState(startActive)
   const [closed, setClosed] = useState(false)
   const save = useMutation(
@@ -400,7 +436,7 @@ function ChainDrawer({
       next.splice(index + by, 0, step!)
       return next
     })
-  const incomplete = steps.some((s) => (s.approverType === 'ROLE' && !s.roleId) || (s.approverType === 'ACCESS' && !s.accessArea) || (!s.silent && s.slaHours === null))
+  const incomplete = steps.some((s) => (s.approverType === 'ROLE' && (!s.roleId || (travel && isActive && !s.approverId))) || (s.approverType === 'ACCESS' && !s.accessArea) || (!s.silent && s.slaHours === null))
   // "wait - no reminder" is sent as WAIT without hours
   // hiring steps are never delegated (the server refuses it) - the tick is not offered there, and an old one is dropped
   const toSave = steps.map(({ silent, ...s }) => ({ ...s, slaHours: silent ? null : s.slaHours, ...(kind.kind === 'HIRING' && { allowDelegation: false }) }))
@@ -412,7 +448,7 @@ function ChainDrawer({
       dirty={dirty}
       width={640}
       title={`${kind.label} · ${companyName ?? 'every company'}`}
-      description="The steps run in order. Each person is asked once; a step with nobody to decide it is skipped."
+      description={travel ? 'Assign each specialist role to an employee in Roles & access, then select its named holder here.' : 'The steps run in order. Each person is asked once; a step with nobody to decide it is skipped.'}
       footer={
         <>
           <DrawerCancel />
@@ -422,6 +458,11 @@ function ChainDrawer({
         </>
       }
     >
+      {copiedFrom && (
+        <p className="rounded-2xl bg-surface-2 px-3 py-2.5 text-sm">
+          Copied from {copiedFrom}. {replacesShared ? 'Saving replaces the current shared chain. ' : ''}Companies with their own chain keep it until you remove it.
+        </p>
+      )}
       <div className={cn('flex items-center gap-3 rounded-2xl px-3 py-2.5', isActive ? 'bg-surface-2' : 'bg-destructive/10')}>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium">{isActive ? 'Chain is on' : 'Chain is off'}</span>
@@ -453,6 +494,7 @@ function ChainDrawer({
                 <span aria-hidden className="w-px flex-1 bg-border" />
               </span>
               <div className="mb-3 space-y-2.5 rounded-2xl border p-3">
+                {travelRoles[index] && <p className="text-xs font-medium">{travelRoles[index]}</p>}
                 <div className="flex flex-wrap items-center gap-2">
                   <NativeSelect
                     aria-label={`Step ${index + 1}: approver`}
@@ -513,6 +555,9 @@ function ChainDrawer({
                   const fits = holders.filter((h) => h.everyCompany || (companyId !== null && h.companyIds.includes(companyId)))
                   const what = step.approverType === 'ROLE' ? 'role' : 'access'
                   const picked = step.approverId === null ? null : fits.find((h) => h.employeeId === step.approverId)
+                  // still a holder, but not over the chain's whole reach (a company's chain copied for every company)
+                  const partly = step.approverId === null || picked ? undefined : holders.find((h) => h.employeeId === step.approverId)
+                  const reach = companyId === null ? 'every company' : 'the whole company'
                   return (
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm">
@@ -528,7 +573,7 @@ function ChainDrawer({
                         >
                           <NativeSelectOption value="">Anyone with this {what}</NativeSelectOption>
                           {step.approverId !== null && !picked && (
-                            <NativeSelectOption value={step.approverId}>{holders.find((h) => h.employeeId === step.approverId)?.name ?? 'The person picked earlier'} - no longer qualifies</NativeSelectOption>
+                            <NativeSelectOption value={step.approverId}>{partly ? `${partly.name} - not for ${reach}` : 'The person picked earlier - no longer qualifies'}</NativeSelectOption>
                           )}
                           {fits.map((h) => (
                             <NativeSelectOption key={h.employeeId} value={h.employeeId}>
@@ -542,7 +587,9 @@ function ChainDrawer({
                           ? `Any holder whose data access covers the employee decides it. ${fits.length ? `${fits.length} ${fits.length === 1 ? 'person holds' : 'people hold'}` : 'Nobody holds'} it for ${companyId === null ? 'every company' : 'the whole company'}.`
                           : picked
                             ? `Only ${picked.name} decides it. If they leave or their access changes, the fallback approver does.`
-                            : `They no longer hold this ${what} for ${companyId === null ? 'every company' : 'the whole company'} - pick someone else or "Anyone".`}
+                            : partly
+                              ? `${partly.name} does not hold this ${what} for ${reach} - give it to them for ${reach} in Roles & access, or pick someone else.`
+                              : `They no longer hold this ${what} for ${reach} - pick someone else or "Anyone".`}
                       </p>
                     </div>
                   )

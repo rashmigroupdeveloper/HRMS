@@ -84,6 +84,7 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     HydrateFallback: AppLayout,
     children: [
+      { path: '/connect/ats', lazy: async () => ({ Component: (await import('@/pages/auth/AtsSignInPage')).AtsSignInPage }) },
       { path: '/former-employee', lazy: async () => ({ Component: (await import('@/pages/separations/FormerEmployeePage')).FormerEmployeePage }) },
       {
         path: '/',
@@ -103,6 +104,8 @@ export const router = createBrowserRouter([
               { path: 'probation-reviews', lazy: async () => ({ Component: (await import('@/pages/probation-reviews/ProbationReviewsPage')).ProbationReviewsPage }) },
               { path: 'overtime', lazy: async () => { const { WorkBenefitsPage } = await import('@/pages/work-benefits/WorkBenefitsPage'); return { Component: () => <WorkBenefitsPage kind="overtime" /> } } },
               { path: 'leave-encashments', lazy: async () => { const { WorkBenefitsPage } = await import('@/pages/work-benefits/WorkBenefitsPage'); return { Component: () => <WorkBenefitsPage kind="encashment" /> } } },
+              { path: 'budget-approvals', lazy: async () => ({ Component: (await import('@/pages/travel-budgets/BudgetApprovalsPage')).BudgetApprovalsPage }) },
+              { path: 'travel-budgets', lazy: async () => ({ Component: (await import('@/pages/travel-budgets/TravelBudgetsPage')).MyTravelBudgetsPage }) },
               // one's own loans and advances (payroll stage 7)
               { path: 'loans', lazy: async () => ({ Component: (await import('@/pages/loans/MyLoansPage')).MyLoansPage }) },
               { path: 'me', lazy: async () => ({ Component: (await import('@/pages/employees/MyProfilePage')).MyProfilePage }) },
@@ -138,6 +141,8 @@ export const router = createBrowserRouter([
               { element: <RequireAccess area="GUEST_HOUSE" />, children: [{ path: 'guest-house', lazy: async () => ({ Component: (await import('@/pages/guest-houses/GuestHouseChargesPage')).GuestHouseChargesPage }) }] },
               { element: <RequireAccess area="CANTEEN" />, children: [{ path: 'canteen', lazy: async () => ({ Component: (await import('@/pages/canteen/CanteenPage')).CanteenPage }) }] },
               { element: <RequireAccess area="ANNOUNCEMENTS" />, children: [{ path: 'announcements', lazy: async () => ({ Component: (await import('@/pages/announcements/ManageAnnouncementsPage')).ManageAnnouncementsPage }) }] },
+              { path: 'budget-approvals', lazy: async () => ({ Component: (await import('@/pages/travel-budgets/BudgetApprovalsPage')).BudgetApprovalsPage }) },
+              { element: <RequireAccess area="TRAVEL_BUDGETS" />, children: [{ path: 'travel-budgets', lazy: async () => ({ Component: (await import('@/pages/travel-budgets/TravelBudgetsPage')).ManageTravelBudgetsPage }) }] },
               // loans and advances of the companies the role covers in full with Payroll (payroll stage 7)
               { element: <RequireAccess area="PAYROLL" />, children: [{ path: 'loans', lazy: async () => ({ Component: (await import('@/pages/loans/LoansPage')).LoansPage }) }] },
               { path: 'organisation-dashboard', lazy: async () => ({ Component: (await import('@/pages/organisation/OrganisationDashboardPage')).OrganisationDashboardPage }) },

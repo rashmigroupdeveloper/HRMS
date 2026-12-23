@@ -11,6 +11,7 @@ import { Confirm } from './HrControls'
 import { FileReview, pickDocument } from './FileReview'
 import { Facts } from './Approvals'
 import { Bar, dateText, useRead, words } from './Live'
+import { InrLine } from './InrRate'
 import { Rise, Tap, feedback } from './Motion'
 import { ui, Panorama } from './Workspace'
 import { tints, ink, paper } from './theme'
@@ -630,6 +631,7 @@ function Work({
             <Text style={ui.body}>
               {c.ctcCurrency} {c.annualCtc.toLocaleString('en-IN')} fixed per year · {words(c.employmentType)}
             </Text>
+            <InrLine amount={c.annualCtc} currency={c.ctcCurrency} color={ink} />
             <Text style={ui.label}>{c.personalEmail ?? 'No email on file'}</Text>
             {edit && (view.editor.master || !view.editor.approved) && ['DRAFT','OFFERED','LOI_ACCEPTED','ACCEPTED'].includes(c.status) &&
               (c.status !== 'ACCEPTED' || view.editor.master) && <Action label="Edit candidate details" color={soft} run={revise} />}

@@ -1,3 +1,4 @@
+import { travelBudgetsRouter } from '#modules/travel-budgets'
 import { guestHousesRouter } from '#modules/guest-houses'
 import { canteenRouter } from '#modules/canteen'
 import { assetsRouter } from '#modules/assets'
@@ -21,6 +22,7 @@ import { healthRouter } from '#modules/health'
 import { jobChangesRouter } from '#modules/job-changes'
 import { joiningTasksRouter } from '#modules/joining-tasks'
 import { letterTemplatesRouter } from '#modules/letter-templates'
+import { currencyRouter } from '#modules/currency'
 import { organizationRouter } from '#modules/organization'
 
 profileRequestsService.ensureFeatureRegistered()
@@ -28,6 +30,7 @@ profileRequestsService.ensureFeatureRegistered()
 // The whole API. Every module's router is added here.
 // The frontend imports the *type* of this object, so it always knows every input and output.
 export const router = {
+  travelBudgets: travelBudgetsRouter,
   canteen: canteenRouter,
   guestHouses: guestHousesRouter,
   assets: assetsRouter,
@@ -42,6 +45,7 @@ export const router = {
   payroll: payrollRouter,
   dailyMovementReports: dailyMovementReportsRouter,
   organization: organizationRouter,
+  currency: currencyRouter,
   employees: employeesRouter,
   candidates: candidatesRouter,
   letterTemplates: letterTemplatesRouter,

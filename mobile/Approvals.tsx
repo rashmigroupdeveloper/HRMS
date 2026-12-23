@@ -11,6 +11,7 @@ import { Text, TextInput, View } from 'react-native'
 import { ArrowUpRight, Check, RefreshCw } from 'lucide-react-native'
 import { roleClient, rpc } from './hrms'
 import { Bar, dateText, useRead, words, type LiveData } from './Live'
+import { InrLine } from './InrRate'
 import { feedback, PageSwap, Rise, Spin, Tap } from './Motion'
 import { ink, paper, tints, type Tint } from './theme'
 import { Segments, ui } from './Workspace'
@@ -40,6 +41,18 @@ async function details(c: typeof rpc, r: Request, page: number): Promise<unknown
       return c.attendance.shiftChanges.forApproval(input)
     case 'COMP_OFF':
       return c.leave.compOff.forApproval(input)
+    case 'TRAVEL_BUDGET': {
+      const row = await c.travelBudgets.forApproval(input)
+      const { reviewDraft } = row
+      const budget = reviewDraft?.revised ?? row.budget
+      return {
+        reference: row.reference, travelType: budget.travelType, from: budget.fromLocation, to: budget.toLocation,
+        starts: budget.travelStart, ends: budget.travelEnd, purpose: budget.purposeOfTravel, currency: budget.currency,
+        costBreakdown: reviewDraft?.totals ?? row.totals, advanceRequested: budget.costs.advanceRequired,
+        savedReview: reviewDraft ? 'Saved edits will apply when you approve or return this budget.' : undefined,
+        attachment: row.attachment?.name,
+      }
+    }
     case 'LOANS':
       return c.loans.forApproval(input)
     case 'LEAVE_ENCASHMENT':
@@ -466,6 +479,7 @@ function HiringTerms({ item, tint }: { item: HiringReview; tint: Tint }) {
           <Text adjustsFontSizeToFit numberOfLines={1} style={[ui.big, { color: accent }]}>
             {figure(current.annual)}
           </Text>
+          <InrLine amount={current.annual} currency={pay.currency} color={paper} />
           {!!current.performance && (
             <Text style={[ui.body, { color: paper }]}>Performance · {figure(current.performance)}</Text>
           )}

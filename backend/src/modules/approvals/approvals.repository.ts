@@ -391,9 +391,9 @@ export async function reopenReturned(
   steps: NewStep[],
   actorId: ActorId,
   db: DbClient = prisma,
-  update?: { kinds?: ApprovalKind[]; target?: { companyId: number | null; plantId: number | null; departmentId: number | null } },
+  update?: { kinds?: ApprovalKind[]; target?: { companyId: number | null; plantId: number | null; departmentId: number | null }; travelPending?: boolean },
 ) {
-  const claimed = await db.approvalRequest.updateMany({ where: { id, status: 'SENT_BACK', currentRound: roundNo - 1 },
+  const claimed = await db.approvalRequest.updateMany({ where: { id, status: update?.travelPending ? 'PENDING' : 'SENT_BACK', currentRound: roundNo - 1 },
     data: {
       status: 'PENDING',
       currentRound: roundNo,

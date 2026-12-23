@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 639**
+**Total APIs: 659**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -131,6 +131,26 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 637 | `accounts.ats.token` | ATS sign-in secret | The ATS exchanges the one-time code for a signed 60-second assertion |
 | 638 | `accounts.ats.introspect` | ATS sign-in secret | The ATS asks whether a linked HRMS session is still live |
 | 639 | `accounts.ats.logout` | ATS sign-in secret | The ATS ends the linked HRMS session |
+| 640 | `currency.rate` | Logged in | Live exchange rate for display (salary screens show INR beside a contract currency) |
+| 641 | `travelBudgets.options` | Logged in | The caller’s saved domestic and international entitlement levels, allowed travel months, regions and domestic policy cities |
+| 642 | `travelBudgets.estimate` | Employee self-service | Calculate visible cost totals and the maximum advance without saving |
+| 643 | `travelBudgets.getLevels` | Travel budgets: View | Look up the saved entitlement levels of an employee by code |
+| 644 | `travelBudgets.mine` | Employee self-service | List the caller’s budgets, including drafts and withdrawn budgets |
+| 645 | `travelBudgets.list` | Travel budgets: View | List budgets in the register, newest first, 50 per page |
+| 646 | `travelBudgets.get` | Logged in | Open a budget, its costs, status, file metadata and approval reference |
+| 647 | `travelBudgets.forApproval` | Logged in | Open the budget linked to a shared approval request |
+| 648 | `travelBudgets.download` | Logged in | Download the budget’s stored supporting document with its detected MIME type |
+| 649 | `travelBudgets.save` | Employee self-service | Save an owned draft or returned budget, or submit or resubmit it through the shared approval engine |
+| 650 | `travelBudgets.discard` | Employee self-service | Delete a draft opened at the current revision |
+| 651 | `travelBudgets.withdraw` | Employee self-service | Withdraw an owned budget and retain its approval history |
+| 652 | `travelBudgets.setLevels` | Travel budgets: Edit | Record verified EMS entitlements for an employee |
+| 653 | `travelBudgets.amendApproved` | Named Travel Admin with active Travel budgets Edit | Amend an approved budget and preserve its decision trail |
+| 654 | `travelBudgets.reviewCosts` | Current approval step owner | Save or revert a draft, or commit adjusted amounts with an approval decision |
+| 655 | `travelBudgets.saveBatch` | Employee self-service | Atomically save or submit several trips in the same month and travel type |
+| 656 | `travelBudgets.approvalQueue` | Signed-in approval participants | See the current EMS budget approval tab and submission date range |
+| 657 | `travelBudgets.exportApprovals` | Signed-in approval participants | Export the selected approvals in the EMS workbook layout |
+| 658 | `travelBudgets.seaRollup` | Configured Southeast Asia Reviewer | Show monthly INR SEATD contributions for eligible budgets |
+| 659 | `travelBudgets.reviseApproved` | Scoped named Travel Admin | Send back or reject a previously approved budget |
 | 25 | `employees.list` | Employees: View | The employee directory: search, filters, pages |
 | 26 | `employees.export` | Employees: View | The directory (same filters) as an Excel file |
 | 27 | `employees.search` | Employees: View | People pickers: employees who have not left, by code or name, across the group |
@@ -1422,8 +1442,9 @@ client, and completed actions retain their ordinary audit behavior.
   The file is not kept; each salary saved is in the change history.
 - **Errors:** UNAUTHORIZED, FORBIDDEN; BAD_REQUEST unreadable file, no rows, more than 5,000 rows.
 
-- Overseas sheets match assigned work country across employers. Choose a single contract currency. There is no conversion,
-  replacement across currencies or India wage check abroad. Without posting, India payroll in INR excludes overseas sites.
+- Overseas sheets match assigned work country across employers. Choose a single contract currency. The load itself does
+  not convert, replace across currencies or run the India wage check abroad. Without posting, India payroll in INR
+  excludes overseas sites. Salary screens may show a live INR equivalent beside the saved amount (`currency.rate`).
 
 ### `employees.openingSalaries.report`
 - The final two columns show the selected sheet country and currency.
@@ -5468,6 +5489,7 @@ already raised go on.
 - **Errors:** `403`.
 
 ### `approvals.chains.save`
+- **Travel:** The three Travel Budget kinds require the EMS step order. Reach Dredging requires the independent Auditor first. Active rules must pin each specialist role to an eligible holder. An inactive rule can retain unassigned role steps. No delegation, reminder time or automatic SLA decisions.
 - **Probation foundation (2026-11-30):** includes `PROBATION_REVIEW` in the kind catalogue, marked pending implementation; its confidential part is proposed salary. No live feature handler in this stage.
 - **HTTP:** `POST /api/rpc/approvals/chains/save` · **Code:** `backend/src/modules/approvals/chains/`
 - **Access:** Approval chains: Edit.
@@ -9561,3 +9583,210 @@ PDF / JPG / PNG, no approval step, no e-mail. Withdrawn = shown to nobody, kept 
 - **Returns:** Fixed status and timestamp.
 - **What it does:** Checks SMTP connection without sending a message. Reports local outbox mode when SMTP is unset.
 - **Errors:** 400 invalid input, 401 unauthenticated, 403 unavailable session or missing password confirmation, 404 non-owner, 409 conflicting action state.
+
+### `currency.rate`
+- **HTTP:** `POST /api/rpc/currency/rate` · **Code:** `backend/src/modules/currency/`
+- **Access:** any logged-in employee.
+- **Scope:** not limited by data access - a market rate; it returns no one's records.
+- **Input:** `{ from: 3-letter currency, to?: 3-letter currency }` (`to` defaults to `INR`).
+- **Returns:** `{ from, to, rate, source: LIVE | LAST_LIVE, asOf }`. Same currency: `rate` 1.
+- **What it does:** the live rate for display (the user, 2026-12-22 - as the CRM converts). Fetches
+  `https://open.er-api.com/v6/latest/<from>`, caches a live answer for 6 hours. If the feed fails, uses the last live
+  rate this process saw (`LAST_LIVE`). If there is none, refuses - never a rate of 1. Salary screens show the contract
+  amount and this INR equivalent beside it. Saved salaries, letters, opening-salary loads and payroll are unchanged:
+  amounts stay in the contract currency, are never added across currencies, and an India run still pays INR only.
+- **Errors:** `400` invalid input · `401` · `503 SERVICE_UNAVAILABLE` the rate is not available.
+
+
+## Travel budgets
+
+### `travelBudgets.options`
+
+- **HTTP:** `/api/rpc/travelBudgets/options`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Logged in
+- **Scope:** Own employee record
+- **Input:** None
+- **Returns / behaviour:** The caller’s saved domestic and international entitlement levels, allowed travel months, regions and domestic policy cities.
+- **Errors:** Validation errors for invalid inputs.
+
+### `travelBudgets.estimate`
+
+- **HTTP:** `/api/rpc/travelBudgets/estimate`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Employee self-service
+- **Scope:** Only the caller’s entitlement levels
+- **Input:** The travel budget object described under save
+- **Returns / behaviour:** Calculate visible cost totals and the maximum advance without saving.
+- **Errors:** Validation errors for invalid inputs.
+
+### `travelBudgets.getLevels`
+
+- **HTTP:** `/api/rpc/travelBudgets/getLevels`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Travel budgets: View
+- **Scope:** Employee’s legal placement covered by the active role’s Travel budgets View
+- **Input:** employeeCode: nonempty string, at most 40 characters
+- **Returns / behaviour:** Look up the saved entitlement levels of an employee by code.
+- **Errors:** NOT_FOUND outside access or if the requested record or file is missing.
+
+### `travelBudgets.mine`
+
+- **HTTP:** `/api/rpc/travelBudgets/mine`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Employee self-service
+- **Scope:** Own employee record only
+- **Input:** beforeId: optional positive integer cursor
+- **Returns / behaviour:** List the caller’s budgets, including drafts and withdrawn budgets.
+- **Errors:** Validation errors for invalid inputs.
+
+### `travelBudgets.list`
+
+- **HTTP:** `/api/rpc/travelBudgets/list`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Travel budgets: View
+- **Scope:** Employee’s legal placement covered by active-role Travel budgets View
+- **Input:** beforeId: optional positive integer cursor
+- **Returns / behaviour:** List budgets in the register, newest first, 50 per page.
+- **Errors:** Validation errors for invalid inputs.
+
+### `travelBudgets.get`
+
+- **HTTP:** `/api/rpc/travelBudgets/get`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Logged in
+- **Scope:** Owner, active-role Travel budgets View at the employee’s legal placement, or authorised visible approval participant
+- **Input:** id: positive budget ID
+- **Returns / behaviour:** Open a budget, its costs, status, file metadata and approval reference.
+- **Errors:** NOT_FOUND outside access or if the requested record or file is missing.
+
+### `travelBudgets.forApproval`
+
+- **HTTP:** `/api/rpc/travelBudgets/forApproval`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Logged in
+- **Scope:** Same as travelBudgets.get
+- **Input:** approvalRequestId: positive shared approval ID
+- **Returns / behaviour:** Open the budget linked to a shared approval request.
+- **Errors:** NOT_FOUND outside access or if the requested record or file is missing.
+
+### `travelBudgets.download`
+
+- **HTTP:** `/api/rpc/travelBudgets/download`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Logged in
+- **Scope:** Same as travelBudgets.get
+- **Input:** id: positive budget ID
+- **Returns / behaviour:** Download the budget’s stored supporting document with its detected MIME type.
+- **Errors:** NOT_FOUND outside access or if the requested record or file is missing.
+
+### `travelBudgets.save`
+
+- **HTTP:** `/api/rpc/travelBudgets/save`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Employee self-service
+- **Scope:** Creates and changes the authenticated employee’s budgets only
+- **Input:** intent: draft or submit. record: optional id and ISO revision. budget: travel type, month, date range, origin, destination, city, region/other, purpose, currency, costs. Costs include legs, conveyance, booking party, accommodation, meals, other costs, advance, reasons and remarks. file: optional PDF/JPG/PNG up to 5 MB. removeAttachment: optional boolean.
+- **Returns / behaviour:** Save an owned draft or returned budget, or submit or resubmit it through the shared approval engine.
+- **Errors:** Validation errors for invalid inputs. CONFLICT for stale revisions or invalid lifecycle state. BAD_REQUEST for policy violations, CONFLICT for overlapping dates, missing entitlement or routing, and SERVICE_UNAVAILABLE when required exchange rates are unavailable.
+
+### `travelBudgets.discard`
+
+- **HTTP:** `/api/rpc/travelBudgets/discard`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Employee self-service
+- **Scope:** Owned draft only
+- **Input:** id: positive budget ID, revision: ISO timestamp
+- **Returns / behaviour:** Delete a draft opened at the current revision.
+- **Errors:** NOT_FOUND outside access or if the requested record or file is missing. CONFLICT for stale revisions or invalid lifecycle state.
+
+### `travelBudgets.withdraw`
+
+- **HTTP:** `/api/rpc/travelBudgets/withdraw`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Employee self-service
+- **Scope:** Own pending, returned or approved budget only
+- **Input:** id: positive budget ID, revision: ISO timestamp
+- **Returns / behaviour:** Withdraw an owned budget and retain its approval history.
+- **Errors:** NOT_FOUND outside access or if the requested record or file is missing. CONFLICT for stale revisions or invalid lifecycle state.
+
+### `travelBudgets.setLevels`
+
+- **HTTP:** `/api/rpc/travelBudgets/setLevels`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Travel budgets: Edit
+- **Scope:** Another employee at a legal placement covered by the active role’s Travel budgets Edit
+- **Input:** employeeCode: nonempty string up to 40 characters. domesticLevel: Dom-A through Dom-F or null. internationalLevel: Int-A through Int-C or null.
+- **Returns / behaviour:** Record verified EMS entitlements for an employee.
+- **Errors:** NOT_FOUND outside access or if the requested record or file is missing. FORBIDDEN for self-changes or insufficient Edit access.
+
+### `travelBudgets.amendApproved`
+
+- **HTTP:** `/api/rpc/travelBudgets/amendApproved`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Travel budgets Edit with the active role pinned as Travel Admin on the approved request.
+- **Scope:** Another employee, covered at their legal placement by the active role.
+- **Input:** The same payload as `travelBudgets.save`, with an existing record ID and revision, and intent submit.
+- **Returns:** The updated approved budget, preserving the original approval rounds.
+- **Errors:** FORBIDDEN outside authority. CONFLICT on revision, entitlement or overlapping trips. BAD_REQUEST for invalid policy values.
+
+### `travelBudgets.reviewCosts`
+
+- **HTTP:** `/api/rpc/travelBudgets/reviewCosts`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** The authorised actor of the current, exact shared approval step.
+- **Scope:** The budget attached to that approval, in the same self-service or active scoped role context as Approvals.
+- **Input:** Budget ID, ISO revision, exact step ID, save, revert, approve or sendBack. A reason is required for sendBack. Supply the revised budget. Travel type, month, currency and regional approval route are fixed during review.
+- **Returns:** The current budget. The policy check, edits and approval decision are saved together.
+- **Errors:** NOT_FOUND outside visibility, FORBIDDEN without approval authority, CONFLICT on a changed revision or step, BAD_REQUEST on increases above the submitted amounts, changes that require rerouting, invalid policy values or an invalid reason.
+
+### `travelBudgets.saveBatch`
+
+- **HTTP:** `/api/rpc/travelBudgets/saveBatch`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Employee self-service.
+- **Scope:** Creates budgets for the authenticated employee only.
+- **Input:** Draft or submit intent and two to twenty items, each with the budget object from `travelBudgets.save` and an optional supporting file. The travel month and type must match across the batch.
+- **Returns:** The saved budgets and their approval references, where submitted. Validation and overlapping-date checks are atomic for the batch.
+- **Errors:** The conditions of `travelBudgets.save`, and BAD_REQUEST for mixed months or travel types.
+
+
+### `travelBudgets.approvalQueue`
+
+- **HTTP:** `/api/rpc/travelBudgets/approvalQueue`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Logged in.
+- **Scope:** Current permitted steps in the active portal, or the caller's recorded decisions. Expired open steps require the assigned actor and appropriate role coverage.
+- **Input:** `tab` Pending Action, Approved, Sent Back, Expired, or Rejected. Optional `from` and `through` (ISO calendar dates for submission in IST). `order` Newest or Oldest (default Newest). `page` positive integer (default 1).
+- **Returns:** Total and up to 50 rows with their reference, requester, company, workflow state, submitted date, route and estimate.
+- **Errors:** BAD_REQUEST for an invalid date range or a register over 20,000 matching candidate rows.
+
+### `travelBudgets.exportApprovals`
+
+- **HTTP:** `/api/rpc/travelBudgets/exportApprovals`
+- **Code:** `backend/src/modules/travel-budgets/exports/`
+- **Access:** Logged in.
+- **Scope:** Same as travelBudgets.approvalQueue. Exports all matching records in the tab with the same sorting.
+- **Input:** Same as travelBudgets.approvalQueue. Pagination is ignored.
+- **Returns:** EMS Budget Approvals XLSX with the selected worksheet, 57 columns, numeric formats, action colours and attachment filename.
+- **Errors:** Same as the queue, or BAD_REQUEST when the selected tab has no matching budgets.
+
+### `travelBudgets.seaRollup`
+
+- **HTTP:** `/api/rpc/travelBudgets/seaRollup`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** The configured Southeast Asia Reviewer with an eligible login and whole-company reviewer grants.
+- **Scope:** Only companies where the caller is the configured, eligible regional reviewer. Own submissions are excluded.
+- **Input:** None.
+- **Returns:** Month, contributor count, SEATD airfare, hotel and visa totals, the combined INR total and the subset approved by Admin.
+- **Errors:** FORBIDDEN outside reviewer authority, CONFLICT without saved exchange-rate evidence, BAD_REQUEST for more than 20,000 source budgets.
+
+### `travelBudgets.reviseApproved`
+
+- **HTTP:** `/api/rpc/travelBudgets/reviseApproved`
+- **Code:** `backend/src/modules/travel-budgets/`
+- **Access:** Named Travel Admin under the active role pinned to the approval, with Travel Budget Edit.
+- **Scope:** Another employee at a legal placement covered by the current role's Travel Budget Edit.
+- **Input:** Budget ID, ISO revision, sendBack or reject action, and reason of 3–500 characters.
+- **Returns:** Returned or rejected budget. The original approval steps and their actors remain in the trail.
+- **Errors:** NOT_FOUND outside visibility, FORBIDDEN outside authority, CONFLICT if the budget changed or is no longer approved.

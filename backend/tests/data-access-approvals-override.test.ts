@@ -26,7 +26,7 @@ import { row, userWith } from './helpers/users.js'
 
 const date = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d))
 const by = { createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR }
-const ownerMail = 'core_developers@rashmigroup.com'
+const ownerMail = 'anoop.singh@rashmigroup.com'
 const tag = Math.random().toString(36).slice(2, 7).toUpperCase()
 const contextOf = (user: CurrentUser | null): Context => ({
   headers: {},

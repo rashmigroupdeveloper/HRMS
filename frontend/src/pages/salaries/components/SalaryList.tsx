@@ -13,6 +13,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { SALARY_REASON } from '@/lib/choices'
 import { client, orpc } from '@/lib/orpc'
+import { InrEquivalent } from '@/components/InrEquivalent'
 import { cn, formatDate, formatMoney } from '@/lib/utils'
 import { FIRST_AMOUNT_HEADING, PAGE_SIZES, SALARY_LIST_HEADINGS, STATUS_CHOICES } from './salaries-labels'
 
@@ -129,7 +130,8 @@ export function SalaryList({ enabled = true, onOpen }: { enabled?: boolean; onOp
               </span>
               <InfoTip label="Which salary is shown">
                 The salary in force today; for someone whose first salary starts later, that one, marked with its start. Amounts are monthly unless the
-                column says annual, each in the person's own currency - the CTC filter too. Only the employees your Salary · Details access covers by their
+                column says annual, each in the person's own currency - the CTC filter too. A salary that is not in INR also shows its live INR
+                equivalent, for display only. Only the employees your Salary · Details access covers by their
                 legal company, plant and department.
               </InfoTip>
             </>
@@ -209,7 +211,10 @@ export function SalaryList({ enabled = true, onOpen }: { enabled?: boolean; onOp
                       <TableCell className={cn('max-w-44 truncate text-xs', !s.structure && 'text-muted-foreground')} title={s.structure?.name}>
                         {s.structure?.name ?? 'None recorded'}
                       </TableCell>
-                      <TableCell className="text-right font-medium whitespace-nowrap tabular-nums">{money(s.annualCtc)}</TableCell>
+                      <TableCell className="text-right font-medium whitespace-nowrap tabular-nums">
+                        {money(s.annualCtc)}
+                        <InrEquivalent amount={s.annualCtc} currency={s.currency} className="justify-end" />
+                      </TableCell>
                       <TableCell className="text-right whitespace-nowrap tabular-nums">{money(s.monthlyGross)}</TableCell>
                       <TableCell className="text-right whitespace-nowrap tabular-nums">
                         {money(s.monthlyCtc)}

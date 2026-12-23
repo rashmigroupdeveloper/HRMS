@@ -1,3 +1,4 @@
+import { AtsAccountDialog } from './components/AtsAccountDialog'
 import { ExportButton } from '@/components/ExportButton'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ellipsis, KeyRound, LockOpen, LogOut, Plus, Power, PowerOff, Search, UserCog, UserPlus, Users } from 'lucide-react'
@@ -44,6 +45,8 @@ export function RolesPage() {
   const canChange = can('ACCESS', 'WRITE')
   // the roles themselves and the security rules are shared by every company: Edit for all companies (B13, 2026-11-21)
   const canChangeRoles = coversGroup('ACCESS')
+  const [atsAccount, setAtsAccount] = useState<Account | null>(null)
+  const ats = useQuery(orpc.accounts.ats.status.queryOptions())
   const roles = useQuery(orpc.accounts.roles.list.queryOptions())
   const [tab, setTab] = useState(() => params.get('tab') === 'sessions' ? 'sessions' : params.get('tab') === 'people' ? 'people' : 'roles')
   const [editingRole, setEditingRole] = useState<Role | 'new' | null>(null)
@@ -105,6 +108,7 @@ export function RolesPage() {
                                 <DropdownMenu>
                                   <DropdownMenuTrigger aria-label={`Account actions for ${account.name}`} className="grid size-9 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><Ellipsis aria-hidden className="size-4" /></DropdownMenuTrigger>
                                   <DropdownMenuContent align="end" className="w-56 rounded-2xl p-1.5 shadow-float motion-reduce:animate-none">
+                                    {canChangeRoles && ats.data?.enabled && <DropdownMenuItem onClick={() => setAtsAccount(account)}><Users />ATS account</DropdownMenuItem>}
                                     {account.lockedUntil && <DropdownMenuItem disabled={unlock.isPending} onClick={() => unlock.mutate({ employeeCode: account.employeeCode })}><LockOpen />Unlock login</DropdownMenuItem>}
                                     <DropdownMenuItem onClick={() => setLoginDialog({ reset: account })}><KeyRound />Reset password</DropdownMenuItem>
                                     {account.disabled
@@ -183,7 +187,7 @@ export function RolesPage() {
                 <select aria-label="Login status" className="h-9 rounded-full bg-surface-2 px-3 text-sm" value={filter} onChange={event=>{ setFilter(event.target.value as keyof typeof STATUS_FILTER | ''); setPeoplePage(1) }}>
                   <option value="">All logins</option><option value="locked">Locked</option><option value="temporary">Temporary password</option><option value="disabled">Disabled</option>
                 </select>
-                <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+                <div className="relative min-w-0 basis-full sm:w-64 sm:flex-none">
                   <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                   <Input aria-label="Search logins by name or code" className="h-9 rounded-full pl-9" placeholder="Search name or code" value={search} onChange={(e) => { setSearch(e.target.value); setPeoplePage(1) }} />
                 </div>
@@ -328,6 +332,7 @@ export function RolesPage() {
         <PersonRolesDialog account={editingAccount} roles={roleList} areas={areas} onClose={() => setEditingAccount(null)} />
       )}
       {loginDialog && <LoginDialog reset={loginDialog.reset} initialEmployeeCode={params.get('newLogin') ?? undefined} onClose={() => { setLoginDialog(null); setParams(previous => { const next = new URLSearchParams(previous); next.delete('newLogin'); return next }, { replace: true }) }} />}
+      {atsAccount && <AtsAccountDialog account={atsAccount} onClose={() => setAtsAccount(null)} />}
       {disabling && <DisableLoginDialog account={disabling} onClose={() => setDisabling(null)} />}
       {bulkLogins && <BulkLoginsDrawer onClose={() => setBulkLogins(false)} />}
       {bulkReset && <BulkPasswordResetDialog onClose={() => setBulkReset(false)} />}

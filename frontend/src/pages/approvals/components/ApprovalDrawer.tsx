@@ -1,3 +1,6 @@
+import { BudgetReviewCosts } from '@/pages/travel-budgets/components/BudgetReviewCosts'
+import { BudgetFacts } from '@/pages/travel-budgets/components/BudgetFacts'
+import { TravelBudgetFactsSkeleton } from '@/components/skeletons/travel-budgets/TravelBudgetSkeleton'
 import { BenefitRequestForm } from '@/pages/work-benefits/components/BenefitRequestForm'
 import { BenefitFactsSkeleton } from '@/components/skeletons/work-benefits/BenefitsSkeleton'
 import { ProbationDrawer, ProbationFacts } from '@/pages/probation-reviews/components/ProbationDrawer'
@@ -58,6 +61,7 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
   const leave = useQuery({ ...orpc.leave.applications.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'LEAVE' })
   const separation = useQuery({ ...orpc.separations.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'SEPARATION' })
   const probation = useQuery({ ...orpc.probationReviews.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'PROBATION_REVIEW' })
+  const travel = useQuery({ ...orpc.travelBudgets.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'TRAVEL_BUDGET' })
   const loan = useQuery({ ...orpc.loans.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'LOANS' })
   const overtime = useQuery({ ...orpc.overtime.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'OVERTIME' })
   const encashment = useQuery({ ...orpc.leave.benefits.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'LEAVE_ENCASHMENT' })
@@ -65,6 +69,7 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
   const shiftChange = useQuery({ ...orpc.attendance.shiftChanges.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'SHIFT_CHANGE' })
   const regularization = useQuery({ ...orpc.attendance.regularizations.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'REGULARIZATION' })
   const compOff = useQuery({ ...orpc.leave.compOff.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'COMP_OFF' })
+  const [adjusting, setAdjusting] = useState(false)
   const [asking, setAsking] = useState<'reject' | 'cancel' | 'return' | 'resubmit' | 'override' | null>(null)
   const refresh = () => {
     refreshAfterDecision(queryClient)
@@ -109,7 +114,8 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
                 <Ban /> Withdraw request
               </Button>
             )}
-            {r.canResubmit && <Button variant="gold" disabled={settling} onClick={() => setAsking('resubmit')}><RotateCcw /> Correct & resubmit</Button>}
+            {r.canResubmit && r.feature === 'TRAVEL_BUDGET' && travel.data && <Button variant="gold" nativeButton={false} render={<Link to={`/ess/travel-budgets?budget=${travel.data.id}`} />}><RotateCcw /> Correct budget</Button>}
+            {r.canResubmit && r.feature !== 'TRAVEL_BUDGET' && <Button variant="gold" disabled={settling} onClick={() => setAsking('resubmit')}><RotateCcw /> Correct & resubmit</Button>}
             {r.resubmitInSelfService && <SwitchToCorrect id={id} />}
             {needsRole && <SwitchToDecide id={id} roles={r.decideWith} />}
             {r.decideInSelfService && <SwitchToSelfServiceToDecide id={id} />}
@@ -124,7 +130,7 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
                 <Button variant="destructive" onClick={() => setAsking('reject')} disabled={decide.isPending || settling}>
                   <X /> Reject
                 </Button>
-                <Button variant="gold" onClick={() => decide.mutate({ id, approve: true })} disabled={decide.isPending || settling}>
+                <Button variant="gold" onClick={() => decide.mutate({ id, approve: true, expectedStepId: r.expectedStepId ?? undefined })} disabled={decide.isPending || settling}>
                   <Check /> {decide.isPending ? 'Saving…' : 'Approve'}
                 </Button>
               </>
@@ -142,7 +148,7 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
       {request.isPending && <ApprovalDrawerSkeleton label="Loading the request" />}
       {r && (
         <>
-          <p className="text-sm">{r.summary}</p>
+          {r.feature !== 'TRAVEL_BUDGET' && <p className="text-sm">{r.summary}</p>}
           {needsRole && (
             <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">
               {r.canOverride
@@ -164,6 +170,9 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
           {r.feature === 'PROBATION_REVIEW' && <><FormError error={probation.error}/>{probation.isPending ? <ProbationDetailSkeleton/> : probation.data && <ProbationFacts record={probation.data}/>}</>}
           {(r.feature === 'OVERTIME' || r.feature === 'LEAVE_ENCASHMENT') && <><FormError error={overtime.error ?? encashment.error}/>{(r.feature === 'OVERTIME' ? overtime.isPending : encashment.isPending) && <BenefitFactsSkeleton/>}{(overtime.data ?? encashment.data) && <div className="rounded-xl bg-surface-2 p-3 text-sm"><p>{(overtime.data ?? encashment.data)?.reason}</p><p className="mt-2 text-xs text-muted-foreground">Policy version {(overtime.data ?? encashment.data)?.policyVersion} · valued on final approval</p></div>}</>}
 
+          {r.feature === 'TRAVEL_BUDGET' && <><FormError error={travel.error} />{travel.isPending ? <TravelBudgetFactsSkeleton /> : travel.data && <BudgetFacts row={travel.data} />}
+            {travel.data && r.canDecide && r.expectedStepId && <Button variant="secondary" disabled={settling} onClick={() => setAdjusting(true)}>{travel.data.reviewDraft ? 'Resume saved edits' : 'Review and edit budget'}</Button>}
+          </>}
           {r.feature === 'LOANS' && <><FormError error={loan.error}/>{loan.isPending ? <BenefitFactsSkeleton/> : loan.data && <div className="rounded-xl bg-surface-2 p-3 text-sm"><p>{loan.data.writeOff?.requestId === id ? `Write off ${formatMoney(loan.data.outstanding, 'INR')} still owed: ${loan.data.writeOff.reason ?? ''}` : loan.data.reason}</p><p className="mt-2 text-xs text-muted-foreground tabular-nums">{loan.data.type.name} · {formatMoney(loan.data.amount, 'INR')} · {formatMoney(loan.data.instalment, 'INR')} a month × {loan.data.instalments}{loan.data.interestRatePercent ? ` · ${loan.data.interestRatePercent}% a year` : ''} · first instalment {formatDate(loan.data.firstRecoveryMonth)}</p></div>}</>}
           {r?.feature === 'SEPARATION' && <><FormError error={separation.error} />{separation.isPending && <ExitDetailSkeleton />}{separation.data && <ExitFacts record={separation.data} />}</>}
           {r?.feature === 'FAMILY_NOMINEE_CHANGE' && (
@@ -252,7 +261,8 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
           </section>
         </>
       )}
-      {asking === 'return' && <ReasonDialog title="Send back for correction?" description="Explain what needs to change. Existing decisions remain in the history." label="Required correction" confirm="Send back" required pending={sendBack.isPending} error={sendBack.error ? errorMessage(sendBack.error) : null} onConfirm={reason => sendBack.mutate({id,reason:reason??''})} onClose={() => setAsking(null)}/>}
+      {adjusting && travel.data && r?.expectedStepId && <BudgetReviewCosts row={travel.data} expectedStepId={r.expectedStepId} close={() => setAdjusting(false)} saved={() => { setAdjusting(false); refresh() }} />}
+      {asking === 'return' && <ReasonDialog title="Send back for correction?" description="Explain what needs to change. Existing decisions remain in the history." label="Required correction" confirm="Send back" required pending={sendBack.isPending} error={sendBack.error ? errorMessage(sendBack.error) : null} onConfirm={reason => sendBack.mutate({id,reason:reason??'',expectedStepId:r?.expectedStepId ?? undefined})} onClose={() => setAsking(null)}/>}
       {asking === 'resubmit' && r?.feature === 'LEAVE' && leave.data && <ResubmitLeaveForm record={leave.data} approvalId={id} onClose={() => setAsking(null)}/>}
       {asking === 'resubmit' && r?.feature === 'OVERTIME' && overtime.data && <BenefitRequestForm kind="overtime" returned={overtime.data} onClose={() => setAsking(null)}/>}
       {asking === 'resubmit' && r?.feature === 'LEAVE_ENCASHMENT' && encashment.data && <BenefitRequestForm kind="encashment" returned={encashment.data} onClose={() => setAsking(null)}/>}
@@ -272,7 +282,7 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
           required
           pending={decide.isPending}
           error={decide.error ? errorMessage(decide.error) : null}
-          onConfirm={(comment) => decide.mutate({ id, approve: false, comment })}
+          onConfirm={(comment) => decide.mutate({ id, approve: false, comment, expectedStepId: r?.expectedStepId ?? undefined })}
           onClose={() => setAsking(null)}
         />
       )}

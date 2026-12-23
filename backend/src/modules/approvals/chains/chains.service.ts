@@ -17,6 +17,9 @@ import type { removeChainInput, saveChainInput } from './chains.schema.js'
 
 // What each kind is, and what its confidential part is (shown only to steps set to see it)
 export const KIND_INFO: Record<ApprovalKind, { label: string; confidential: string | null }> = {
+  TRAVEL_BUDGET: { label: 'Travel budget', confidential: null },
+  TRAVEL_BUDGET_SEA: { label: 'Travel budget · South East Asia', confidential: null },
+  TRAVEL_BUDGET_AFRICA: { label: 'Travel budget · Africa', confidential: null },
   HIRING: { label: 'Hiring / LOI', confidential: 'salary figures, only with Salary access' },
   TERMINATION: { label: 'HR-initiated termination', confidential: null },
   EXIT_CLEARANCE: { label: 'Exit clearance', confidential: null },
@@ -163,10 +166,37 @@ function assertMayChange(viewer: CurrentUser, companyId: number | null) {
 }
 
 // (the input as sent: the defaults - no time limit, wait - are filled in here too)
+export function isTravelBudgetKind(kind: ApprovalKind) {
+  return kind === 'TRAVEL_BUDGET' || kind === 'TRAVEL_BUDGET_SEA' || kind === 'TRAVEL_BUDGET_AFRICA'
+}
+
+export function travelBudgetRoute(kind: ApprovalKind, companyName?: string | null): ApproverType[] {
+  const reach = companyName?.trim().toLowerCase() === 'reach dredging limited'
+  return [
+    ...(reach ? ['ROLE' as const] : []),
+    ...(kind === 'TRAVEL_BUDGET_SEA' ? ['ROLE' as const] : []),
+    'REPORTING_MANAGER', 'HOD',
+    ...(kind === 'TRAVEL_BUDGET_AFRICA' ? ['ROLE' as const] : []),
+    'ROLE',
+  ]
+}
+
+export function validTravelBudgetSteps(kind: ApprovalKind, companyName: string | null | undefined, steps: { approverType: ApproverType; approverId?: number | null }[], isActive = true) {
+  const route = travelBudgetRoute(kind, companyName)
+  return route.length === steps.length && steps.every((step, index) =>
+    step.approverType === route[index] && (!isActive || step.approverType !== 'ROLE' || !!step.approverId))
+}
+
 export async function saveChain(viewer: CurrentUser, { kind, companyId, isActive = true, steps }: z.input<typeof saveChainInput>) {
   assertMayChange(viewer, companyId)
   if (kind === 'HIRING') assertHiringChain(steps)
-  if (companyId !== null) await companiesService.getCompany(companyId)
+  const company = companyId !== null ? await companiesService.getCompany(companyId) : null
+  if (isTravelBudgetKind(kind) && !validTravelBudgetSteps(kind, company?.name, steps, isActive)) {
+    throw new ORPCError('BAD_REQUEST', { message: 'Use the EMS travel step order and name every role holder before turning the rule on.' })
+  }
+  if (isTravelBudgetKind(kind) && steps.some(step => step.allowDelegation || step.slaHours || step.onBreach && step.onBreach !== 'WAIT')) {
+    throw new ORPCError('BAD_REQUEST', { message: 'EMS travel rules do not use delegation or time-based decisions.' })
+  }
   const roles = await accountsService.roleNames()
   const holders = steps.some((s) => s.approverId) ? await accountsService.listChainApproverChoices() : null
   // a pay-run chain (the user, 2026-11-27): role steps only, each role (and a role it escalates to) with Payroll View and

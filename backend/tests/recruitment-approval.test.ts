@@ -632,7 +632,7 @@ describe('hiring approval: draft to CEO sign-off', () => {
     const stub = vi.spyOn(identity,'findMasterIdentity').mockResolvedValue({
       employeeId:masterEmployee.id,
       disabledAt:null,
-      employee:{workEmail:'core_developers@rashmigroup.com',status:'ACTIVE',dateOfLeaving:null},
+      employee:{workEmail:'anoop.singh@rashmigroup.com',status:'ACTIVE',dateOfLeaving:null},
     })
     const master = {...userWith(masterEmployee,[],{isSuperAdmin:true}),accountId:account.id}
     const prior = env.MASTER_CONTROL_ACCOUNT_ID

@@ -77,6 +77,8 @@ backend/
    │  ├─ crypto/encryption.ts    field encryption for Aadhaar / PAN / passport / bank numbers (encrypt, decrypt, fingerprint)
    │  ├─ clock/pretend-clock.ts  (added 2026-12-09) development only: the pretend date - loaded first by the dev / worker
    │  │                          scripts, set with `npm run pretend:date -w backend`; never in production
+   │  ├─ currency/rates.ts       (added 2026-12-22) live exchange rates for display - salary screens show INR beside a
+   │  │                          contract currency; never written onto a salary, never used to pay
    │  └─ <area>/                 (when needed) auth/, jobs/, storage/, mail/, pdf/, excel/, logger/, audit/
    ├─ shared/                    (when needed) pure helpers, no DB / no I/O: schemas/ (zod pieces), utils/
    ├─ modules/
@@ -278,7 +280,9 @@ frontend/src/
   which answer the same whatever the employee code is and need a one-time code e-mailed to the employee - approved
   2026-11-15), `atsBridgeProcedure` (ONLY for `candidates.ats.masters`, `candidates.ats.vacancy`, `candidates.ats.draft` and `candidates.ats.progress`: the dedicated ATS
   bearer secret plus the pinned ordinary HRMS account and Onboarding role - approved 2026-12-21; a browser session cannot
-  authorize this boundary), `candidateProcedure` (ONLY for `candidates.portal.*`: a candidate signed in to their own joining-form page
+  authorize this boundary), `atsSignInProcedure` (only accounts.ats.token, introspect and logout, authenticated by
+  the separate ATS sign-in secret). Linking requires group-wide ACCESS Edit, another employee, password confirmation
+  and a unique ATS code and work email match. Unlinking revokes the grants. Use `candidateProcedure` (ONLY for `candidates.portal.*`: a candidate signed in to their own joining-form page
   with a session of its own, not an employee login; gives `context.candidate` and the handler works only on
   `context.candidate.candidateId`, never on an id from the request - approved 2026-11-13), `authedProcedure` (logged-in employee with current business access, gives `context.user`), `selfServiceProcedure` (one's own action - applying for leave, comp-off,
   regularizations, shift changes: a logged-in employee with no active role, refused in the role portal - 2026-11-25; a
@@ -317,7 +321,7 @@ frontend/src/
   Reading APIs use READ, changing APIs use WRITE. A rule that depends on the input (e.g. "own record, or EMPLOYEES
   READ") goes in the service with `assertAccess` from `#core/auth/access`.
 - **Master Control (the user, 2026-11-28):** a separate technical capability for the one account owned by employee
-  `RML033903`, with work email `core_developers@rashmigroup.com`. `MASTER_CONTROL_ACCOUNT_ID` pins the existing
+  `RML033903`, with work email `anoop.singh@rashmigroup.com`. Only this pinned account can sign in with the unassigned alias `core_developers@rashmigroup.com` (2026-12-22). `MASTER_CONTROL_ACCOUNT_ID` pins the existing
   `user_accounts.id`; absent pin means disabled. `accountsService.assertMasterControl` checks the pinned account,
   employee identity, current email, enabled login and ACTIVE/ON_NOTICE status for every API. Temporary-password
   sessions cannot use it. `accounts.me.canMasterControl` only controls discoverability; other Super Admins never
@@ -750,7 +754,8 @@ frontend/src/
   with Excel (`employees.salaries.*`, `employees/salaries/`), for the employees its data access covers by their LEGAL
   company / plant / department (`scopeOf` + `scopeWhere`, never the working / OUMIS placement); Employee · Salary (the
   profile's Salary tab) is neither needed nor enough. The salary in force today, else the first one still to start
-  (marked); amounts never added across currencies. **Salary · Setup** (`SALARY_SETUP`): the salary components and salary
+  (marked); amounts never added across currencies. A salary that is not in INR also shows its live INR equivalent
+  (`currency.rate`, 2026-12-22) for display only - the saved amount stays in the contract currency. **Salary · Setup** (`SALARY_SETUP`): the salary components and salary
   structures moved here from Organization - View sees the retired ones, Edit (for all companies, `assertGroupWide`) adds
   and changes them; the active lists stay readable by everyone (the offer and salary forms). Their code and API addresses
   stay in `organization/salary-components|salary-structures` (`organization.salaryComponents.*` / `salaryStructures.*`
@@ -1658,3 +1663,36 @@ the asset stock is issued to the employee; `WORK_EMAIL` - the address IT made is
   card / access created" (punch and gate access) is its own thing and is never set by a task.
 One dialog marks a task done on the Joining checklist and on the profile's Record tab (`components/JoiningTaskDialog`).
 What is left: BACKLOG items 14 and 25.
+
+### Travel budgets (approved 2026-12-23)
+
+Yatra Avedan is the reference for domestic and international fields, entitlement levels and approval order.
+The owner drafts and submits in `/ess/travel-budgets`. A batch of trips for the same month and type saves together under the employee lock. Travel budgets View in `/manage/travel-budgets` follows
+legal placement. The Travel budgets menu entries are hidden from the navbar and search in both portals (the user, 2026-12-23); the pages stay reachable by URL. The budget's owner and authorised approval participants also have record access. Only Travel
+budgets Edit covering another employee can record verified domestic and international entitlement levels.
+Change history masks these values and budget contents without Travel budgets View over the whole group.
+
+`TravelBudget` links to the shared approval request. Configure three Approval rules: Standard (RM → HOD → Travel Admin),
+South East Asia (SEA Reviewer → RM → HOD → Travel Admin), and Africa (RM → HOD → Africa Reviewer → Travel Admin).
+Set them once as the shared chain for every company; "Use for every company" on a company's own chain copies its steps
+into the shared one for review before saving (the user, 2026-12-23), and never removes the companies' own chains.
+Reach Dredging configures company-specific versions with an independent Auditor first. Name every specialist role
+step to a single holder. Named manager/HOD steps use self-service; role steps require the active, scoped role.
+A duplicate or self-review is skipped. A configured Travel Admin's submission with no other eligible reviewer
+auto-approves under the system actor. Vacant specialist authority holds the request without fallback.
+Returned and pending budgets resubmit a new round under the same employee lock and retain the prior rounds.
+A current reviewer can revise the itinerary, booking assignments and costs within the submitted amounts and policy.
+Changes to type, month, currency or regional approval route require employee resubmission. The shared decision
+and reviewer edits are atomic. The configured Travel Admin can amend an approved budget within their active scope
+and the original approval is retained.
+
+Travel budget references use the EMS `BUD-DDMMYYHHMMSS` pattern in IST with a unique suffix when needed. Saved
+reviewer edits belong to the current approval step and its actor. Approving or returning commits them with the
+decision. Reverting restores the original submitted values. Rejection and a fresh submission clear stale drafts.
+The configured Travel Admin can return or reject an approved budget with a reason and a preserved decision trail.
+
+Budget approvals has EMS lifecycle tabs, an IST submission date filter and a 57-column workbook scoped to the
+reviewer's own queue or decision history. The current year June exception remains available when it is open,
+and June 2026 is closed. A pending budget expires at the end of the month after travel. The SEA Reviewer can see
+derived monthly INR SEATD amounts from eligible source budgets and the Admin-approved subset. Claims and booking
+integration remain later work.

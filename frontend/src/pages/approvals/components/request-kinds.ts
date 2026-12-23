@@ -32,6 +32,7 @@ export const REQUEST_KINDS: { feature: ApprovalFeature; tab: string; icon: Lucid
   { feature: 'PROBATION_REVIEW', tab: 'Probation', icon: BriefcaseBusiness, tint: 'bg-surface-2 text-foreground' },
   { feature: 'OVERTIME', tab: 'Overtime', icon: Clock3, tint: 'bg-surface-2 text-foreground' },
   { feature: 'LEAVE_ENCASHMENT', tab: 'Encashment', icon: Wallet, tint: 'bg-surface-2 text-foreground' },
+  { feature: 'TRAVEL_BUDGET', tab: 'Travel budgets', icon: BriefcaseBusiness, tint: 'bg-surface-2 text-foreground' },
   { feature: 'LOANS', tab: 'Loans', icon: Wallet, tint: 'bg-gold-soft text-foreground' },
   { feature: 'LEAVE', tab: 'Leave', icon: CalendarDays, tint: 'bg-positive/15 text-positive-ink' },
   { feature: 'REGULARIZATION', tab: 'Regularization & OD', icon: Fingerprint, tint: 'bg-info/15 text-info-ink' },
@@ -49,7 +50,7 @@ export const kindOf = (feature: ApprovalFeature) => REQUEST_KINDS.find((k) => k.
 
 // A decision changes the feature's own records too - every list that shows them loads again
 export function refreshAfterDecision(queryClient: QueryClient) {
-  for (const key of [orpc.approvals.key(), orpc.candidates.key(), orpc.jobChanges.key(), orpc.leave.key(), orpc.attendance.key(), orpc.employees.key(), orpc.payroll.key(), orpc.separations.key(), orpc.assets.key(), orpc.probationReviews.key(), orpc.overtime.key(), orpc.loans.key()]) {
+  for (const key of [orpc.approvals.key(), orpc.candidates.key(), orpc.jobChanges.key(), orpc.leave.key(), orpc.attendance.key(), orpc.employees.key(), orpc.payroll.key(), orpc.separations.key(), orpc.assets.key(), orpc.probationReviews.key(), orpc.overtime.key(), orpc.loans.key(), orpc.travelBudgets.key()]) {
     void queryClient.invalidateQueries({ queryKey: key })
   }
 }

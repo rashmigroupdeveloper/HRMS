@@ -51,6 +51,10 @@ enum ApprovalKind {
   // own chain; feature LOANS (the recovery is a loan with nothing paid out)
   OVERPAYMENT_RECOVERY
 
+  TRAVEL_BUDGET
+  TRAVEL_BUDGET_SEA
+  TRAVEL_BUDGET_AFRICA
+
   @@map("approval_kind")
 }
 
@@ -79,6 +83,8 @@ enum ApprovalFeature {
   FAMILY_NOMINEE_CHANGE
   // modules/loans: a loan or advance asked for in self-service (2026-12-02)
   LOANS
+
+  TRAVEL_BUDGET
 
   @@map("approval_feature")
 }
@@ -224,6 +230,7 @@ model ApprovalChainStep {
 // promotion with a hike follows both the job and the salary chain, merged) and where it stands. Its steps are a copy of
 // the chains made when it was raised, so editing a chain later never changes a request in flight.
 model ApprovalRequest {
+  travelBudget TravelBudget?
   // Candidate hiring is a third subject; exactly one subject is required by the migration CHECK.
   candidateId Int? @map("candidate_id")
   candidate Candidate? @relation(fields: [candidateId], references: [id], onDelete: Restrict)

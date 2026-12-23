@@ -36,6 +36,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
 import { stagesAfterFirst, UNSET_STAGE, unsetStages } from '@/lib/form-values'
 import { client, orpc } from '@/lib/orpc'
+import { InrEquivalent } from '@/components/InrEquivalent'
 import { cn, errorMessage, formatDate, formatDoneBy, formatMoney, noticeText, sumMoney } from '@/lib/utils'
 import { BackgroundChecksTab } from './components/BackgroundChecksTab'
 import { DocumentsTab } from './components/DocumentsTab'
@@ -617,7 +618,12 @@ function OfferDetails({ c }: { c: Candidate }) {
             {PAY_LABELS.map((label, i) => (
               <div key={label} className="flex min-w-0 flex-col-reverse">
                 <dt className="mt-0.5 text-xs text-muted-foreground">{label}</dt>
-                <dd className={cn('truncate text-2xl font-light tracking-tight tabular-nums sm:text-3xl', figures[i] === '—' && 'text-muted-foreground')}>{figures[i]}</dd>
+                <div className="min-w-0">
+                  <dd className={cn('truncate text-2xl font-light tracking-tight tabular-nums sm:text-3xl', figures[i] === '—' && 'text-muted-foreground')}>{figures[i]}</dd>
+                  {i === 0 && <InrEquivalent amount={c.annualCtc} currency={c.ctcCurrency} tip />}
+                  {i === 1 && c.performancePayAnnual ? <InrEquivalent amount={c.performancePayAnnual} currency={c.ctcCurrency} /> : null}
+                  {i === 2 && <InrEquivalent amount={sumMoney([c.annualCtc, c.performancePayAnnual ?? 0])} currency={c.ctcCurrency} />}
+                </div>
               </div>
             ))}
           </dl>

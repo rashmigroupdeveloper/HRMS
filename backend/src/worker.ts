@@ -1,3 +1,4 @@
+import '#modules/travel-budgets'
 import { profileRequestsService } from '#modules/employees'
 import { prisma } from '#core/db/prisma'
 import { startScheduler } from '#core/jobs/scheduler'

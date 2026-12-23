@@ -99,7 +99,7 @@ function RequestRow({ r, mode, onOpen, onDecided, onOverride }: { r: ApprovalRow
       {/* act */}
       <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
         {mode === 'decide' ? (
-          <DecideButtons r={r} onDecided={onDecided} />
+          <DecideButtons r={r} onDecided={onDecided} onOpen={onOpen} />
         ) : mode === 'override' ? (
           r.canOverride && onOverride ? (
             <Button variant="secondary" size="sm" onClick={onOverride}>
@@ -188,11 +188,12 @@ function StepProgress({ step, showRole }: { step: NonNullable<ApprovalRow['step'
   )
 }
 
-function DecideButtons({ r, onDecided }: { r: ApprovalRow; onDecided?: (d: Decided) => void }) {
+function DecideButtons({ r, onDecided, onOpen }: { r: ApprovalRow; onDecided?: (d: Decided) => void; onOpen: () => void }) {
   // decided elsewhere (2026-12-09): one's named step in Employee self-service, a role step with that role - switch there,
   // back on this request
   if (r.switchToSelfService) return <SwitchToSelfServiceToDecide id={r.id} size="sm" />
   if (r.switchTo?.length) return <SwitchToDecide id={r.id} roles={r.switchTo} size="sm" />
+  if (r.feature === 'TRAVEL_BUDGET') return <Button variant="secondary" size="sm" onClick={onOpen}>Review budget<ChevronRight /></Button>
   return <Decide r={r} onDecided={onDecided} />
 }
 

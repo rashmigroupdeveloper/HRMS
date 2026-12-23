@@ -1,0 +1,40 @@
+// Travel Budget, from Yatra Avedan's domestic and international budget forms.
+// The ordinary approval request is the source of truth for decisions and returned rounds.
+model TravelBudget {
+  id                Int       @id @default(autoincrement())
+  // EMS budget identifier, assigned on creation in India time.
+  reference         String    @unique
+  employeeId        Int       @map("employee_id")
+  approvalRequestId Int?      @unique @map("approval_request_id")
+  travelType        String    @map("travel_type")
+  travelMonth       String    @map("travel_month")
+  travelStart       DateTime? @map("travel_start") @db.Date
+  travelEnd         DateTime? @map("travel_end") @db.Date
+  region            String
+  regionOther       String    @map("region_other")
+  city              String
+  fromLocation      String    @map("from_location")
+  toLocation        String    @map("to_location")
+  purposeOfTravel    String    @map("purpose_of_travel")
+  currency           String
+  // Validated travel legs, conveyance rows, booking choices, allowances and requested advance.
+  costs              Json
+  // The policy level and currency rates used when this revision was submitted.
+  policySnapshot     Json?     @map("policy_snapshot")
+  attachment         Json?
+  // Saved cost changes scoped to one reviewed approval step and actor.
+  reviewDraft        Json?     @map("review_draft")
+  // A budget can be withdrawn after its approval finishes. The historic decision remains on the request.
+  withdrawnAt        DateTime? @map("withdrawn_at") @db.Timestamptz
+  withdrawnById      Int?      @map("withdrawn_by_id")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  createdById        Int       @map("created_by_id")
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  updatedById        Int       @map("updated_by_id")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  approvalRequest ApprovalRequest? @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, travelStart, travelEnd])
+  @@map("travel_budgets")
+}

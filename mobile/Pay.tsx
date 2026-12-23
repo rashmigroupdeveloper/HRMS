@@ -1,5 +1,6 @@
 import { useId, useMemo, useLayoutEffect, useEffect, useState, useRef } from 'react'
 import { dateText, type LiveData } from './Live'
+import { InrLine } from './InrRate'
 import { useWalletSound } from './WalletSound'
 import { Easing, ScrollView, PanResponder, Platform, Animated, Text, View } from 'react-native'
 import { usePersonal } from './Choices'
@@ -783,6 +784,7 @@ function SalaryStructure({
             value={money(total)}
             style={[s.big, { color: paper, fontSize: visible && money(total).length > 10 ? 23 : 34 }]}
           />
+          {visible && salary && <InrLine amount={total} currency={salary.currency} color="#E1E4EC" />}
         </View>
         <View
           style={[

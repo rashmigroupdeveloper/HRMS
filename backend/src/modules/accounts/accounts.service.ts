@@ -161,6 +161,18 @@ async function toMe(
   }
 }
 
+const ownerWorkEmail = 'anoop.singh@rashmigroup.com'
+const ownerLoginAlias = 'core_developers@rashmigroup.com'
+
+// Only the pinned login may use the alias. Work mail, recovery and employee searches keep the primary address.
+async function signInEmployee(login: string) {
+  if (login.trim().toLowerCase() !== ownerLoginAlias) return employeesService.findSummaryByLogin(login)
+  if (!env.MASTER_CONTROL_ACCOUNT_ID || await employeesService.findSummaryByLogin(ownerLoginAlias)) return null
+  const identity = await accountsRepository.findMasterIdentity(env.MASTER_CONTROL_ACCOUNT_ID)
+  if (identity?.employee.workEmail?.trim().toLowerCase() !== ownerWorkEmail) return null
+  return employeesService.findSummaryById(identity.employeeId)
+}
+
 // Owner-only technical capability (the user, 2026-11-28), independent of HR roles and their data access.
 // No Super Admin, role assignment, request header or email edit can replace the pinned account identity.
 export async function canUseMasterControl(user: Pick<CurrentUser, 'accountId' | 'employeeId'>) {
@@ -168,7 +180,7 @@ export async function canUseMasterControl(user: Pick<CurrentUser, 'accountId' | 
   const identity = await accountsRepository.findMasterIdentity(user.accountId)
   return Boolean(identity && identity.employeeId === user.employeeId && !identity.disabledAt &&
     canUseBusiness(identity.employee) &&
-    identity.employee.workEmail?.trim().toLowerCase() === 'core_developers@rashmigroup.com')
+    identity.employee.workEmail?.trim().toLowerCase() === ownerWorkEmail)
 }
 
 export async function assertMasterControl(user: CurrentUser) {
@@ -195,7 +207,7 @@ export async function login(
   client: { ip: string | null; userAgent: string | null },
 ) {
   countPasswordTry('signIn', loginName, client.ip)
-  const employee = await employeesService.findSummaryByLogin(loginName)
+  const employee = await signInEmployee(loginName)
   const account = employee ? await accountsRepository.findLoginByEmployeeId(employee.id) : null
   // a failed sign-in goes into the change history as System - it may not be the employee at all
   const failedSignIn = (reason: string) =>

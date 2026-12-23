@@ -8,6 +8,11 @@ Work we decided **not** to do yet, so nothing is forgotten. Each item says why i
 
 ## To build later
 
+- [ ] **Travel budgets in the navbar (2026-12-23).** The Travel budgets menu entries are hidden from the navbar and
+  search in both portals. The pages stay at `/ess/travel-budgets`, `/manage/travel-budgets` and the budget-approvals
+  routes. **Needs:** put the two menu items back in `AppLayout.tsx` when Travel budgets should appear in the menu
+  again.
+
 - [ ] **Native ESS (2026-12-15).** Wire time-gap drafts to an exact-time contract when available; never send day
   fractions as a substitute. Verify employee sessions, GPS eligibility, leave and salary on real devices with
   authorised test accounts. Add secure PDF/document access, remaining ESS modules and full profile parity (approval
@@ -1096,7 +1101,10 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     before release. Reach Vietnam World needs a confirmed company master before its letterhead can be assigned.
     Loan deductions appear as pay lines and as an insertable period total (2026-12-12). A separate loan balance table and LOP reversal field need agreed
     period-specific sources and rendering rules. Never copy values from the October samples.
-  - [ ] Organisation cutover (2026-12-12). HR and Finance to reconcile missing cost centres, similar cost centre
+  - [ ] Organisation cutover (2026-12-22). Local HRMS corrected 132 plant assignments and made 57 shared
+    centres company-wide. 215 active working placements still conflict with their centre's plant, including
+    RPL-SALES-VIETNAM where one active source row lacks a working plant. Recheck the target HRMS before rollout.
+    HR and Finance to reconcile missing cost centres, similar cost centre
     names and working posts outside their cost centre's plant against the approved plant mapping. Confirm
     which assignment is authoritative before changing any post, HOD routing or cost allocation.
   - [ ] A payslip that fails to be made (e.g. its file cannot be written) is tried again each minute and listed in the
@@ -1691,13 +1699,15 @@ may still correct the regime and declaration of the tax year just ended (employe
 - [ ] Entitlements, claims/receipts, approval, direct-payout/payroll routing and year-end recovery.
 - [ ] Eligible-claim payment batches, bank files and paid status; define retry protection and reconciliation.
 
-#### Travel — DEFERRED
+#### Travel — budget and approval workspace started 2026-12-23
 
-**Reference:** `backend/src/modules/travel/`, `frontend/src/pages/travel/`.
-**Why waiting:** core HR comes first. **Needs:** travel approval chains, budgets, advance and settlement rules.
+The first HRMS stage lives in `backend/src/modules/travel-budgets/` and `frontend/src/pages/travel-budgets/`.
+The reference is deployed Yatra Avedan on the Metaliks EMS account.
 
-- [ ] Trip requests, itineraries, submit/approve, budgets/reservations/headroom, advances and approvals,
-  expense claims/items, settlement and wallet/ledger; reuse approvals and payment services when available.
+- [ ] Turn on company rules with an identified Southeast Asia Reviewer or Reach Dredging Auditor. Their EMS accounts have no verified HRMS employee match. Assign the prepared role with whole-company scope and select the holder in Approval rules. Active standard and Africa rules for verified companies are already configured locally.
+- [ ] Review the unmatched employee and reporting-relation evidence before widening the import. Local HRMS has 1,046 verified imported policy assignments. Reconciliation and before-values are in the ignored private travel-budget-reconciliation folder.
+- [ ] At booking and claims implementation, connect SEA rollups to booking and claim records, verify approval-time supplier totals, and add the EMS protection against withdrawing or reducing budgets already used for a claim or advance.
+- [ ] Travel Desk and SEATD booking queues, advances and their approvals, claim reservation and headroom, itemised claims, settlement and wallet/ledger remain deferred to later stages.
 
 #### Asset extensions
 
@@ -1732,12 +1742,15 @@ and actual registration/filing obligations; verify current legal requirements wh
 #### Accounts, SSO and recruitment integration
 
 **Reference:** `backend/src/modules/accounts/`, `backend/src/modules/candidates/`.
-**Needs for rollout:** configure the dedicated ordinary ATS bridge account and scoped role, deploy both versions, and run a pilot across the deployed systems. SSO remains a separate decision.
+**Needs for rollout:** configure the dedicated ordinary ATS bridge account and scoped role, deploy both versions, and run a pilot across the deployed systems. Verify linked sign-in in the deployed pilot with an explicitly confirmed employee account.
 See items 3, 15 and 18.
 
-- [ ] **DEFERRED / DECISION NEEDED:** SSO account linking/unlinking, external-account lookup, authorization/token,
-  introspection and logout integration; confirm the provider and required interoperability.
+- **Implemented 2026-12-22** HRMS account linking, one-use ATS sign-in, session checks, unlink and connected logout. The ATS owner uses independent sign-in.
 - **Implemented 2026-12-22** Live hiring masters and registration of ATS sanctions using Approval/Vacancy Reference. Verify requester and HOD work email alignment and the scoped bridge role in the deployed pilot.
+- [ ] Local ATS routing review (2026-12-22). 143 of 157 requesters have at least one usable placement.
+  Of the 14 still blocked, eight lack an HOD on their own post, five are their own HOD and one has the CEO
+  as HOD. Confirm appointments and independent authorized requesters with HR before enabling these routes.
+  Recheck each intended placement after deployment. The ATS dump does not contain HRMS master changes.
 - [ ] **DECISION NEEDED:** non-employee admin/service accounts; current actors are employee ids or SYSTEM_ACTOR.
 - [ ] **DECISION NEEDED:** increasing lockout duration on repeated lockouts versus the new configurable fixed duration.
 - **PRESENT:** password re-entry, password history/reset codes, session administration, security rules and active-role
@@ -1977,7 +1990,7 @@ The React Native app (item 33 below) still has these gaps next to the website; a
 ### 34. Master Control — exclusive developer operations workspace (2026-11-28)
 
 **Selected by the user:** advanced, useful and visually distinctive master controls available only to
-`core_developers@rashmigroup.com`, linked to employee `RML033903`.
+`anoop.singh@rashmigroup.com`, linked to employee `RML033903`.
 
 - **Built, first slice:** owner-only read-only operational console in both portals, selectable service map, open outcome numerals/proportional execution mix and exact
   24-hour job counts/selectable hourly rhythm, searchable/paged job runs with fixed safe failure advice, private mail retry
@@ -2439,6 +2452,8 @@ A3 waits for the meeting with the finance team. Then C, D, E.
   agree local payroll inputs, effective-dated rules, rounding, bank/payment formats, statutory and final settlement
   examples with payroll owners. Review annual CTC's 2 billion limit and approve wider fields and currency snapshots.
   Include local payslips, exchange-rate history, consolidated reporting, benefits and work permit tracking.
+  Display conversion is in since 2026-12-22 (`currency.rate`: live INR beside a contract currency on the salary
+  screens). Dated finance rates, paying in another currency, and adding amounts across currencies are still not done.
   Validate complete hiring through first pay with representative local data and physical phone GPS at each site.
 - [ ] **C2. E-mail (and SMS) wording and sender setup, editable** - HR edits the subject and text of each automatic
   e-mail (offer, reminders, payslip link, approvals...), with the fields that can be inserted, a preview and a reset to

@@ -295,6 +295,7 @@ HRMS_NEW/
 │     │  ├─ rpc/errors.ts       turns validation / Prisma errors into clean API errors
 │     │  ├─ crypto/encryption.ts encrypts Aadhaar / PAN / passport / bank numbers (key: DATA_ENCRYPTION_KEY)
 │     │  ├─ clock/pretend-clock.ts development only: the pretend date (PRETEND_NOW), loaded first by `npm run dev` / the worker
+│     │  ├─ currency/rates.ts   live exchange rates for display (INR beside a contract currency; never used to pay)
 │     │  ├─ storage/            uploaded files on disk under STORAGE_DIR (later: cloud storage)
 │     │  ├─ mail/               sending e-mail (SMTP); without SMTP_HOST, e-mails are saved to STORAGE_DIR/outbox/;
 │     │  │                      retry.ts: queued/refused e-mails use the same delivery path; saved-to-outbox and sent counts are distinct
@@ -306,6 +307,7 @@ HRMS_NEW/
 │     │  └─ http/               request logger, 404 / fallback error handler
 │     ├─ modules/               business features, one folder per domain
 │     │  ├─ health/
+│     │  ├─ currency/           live exchange rate for display (`currency.rate`)
 │     │  ├─ accounts/           login / logout / change password, lockout, giving logins, who has which role
 │     │  │                      sub-folders: roles/ (roles and their View / Edit per area), security/ (the security
 │     │  │                      rules: lockout, sign-in length, password rules)
@@ -1097,7 +1099,9 @@ an Organisation tab (active-role-scoped headcount by company and department, cou
 open outcome numerals, proportional execution mix, selectable 24-hour execution rhythm, job search/result/time filters and paging, mail retry metadata, runtime/storage/migration
 observations and a redacted diagnostic copy/download. Automatic refresh can be paused. The worker publishes a dedicated heartbeat. Scheduled jobs, incidents, maintenance, recovery and integration observations have their own views.
 
-Access belongs only to the existing account for `core_developers@rashmigroup.com`; the user identified its employee
+The HRMS login alias `core_developers@rashmigroup.com` resolves only to the pinned account while its primary email matches and no employee holds the alias as a work email. The alias is also the separate ATS owner login.
+
+Access belongs only to the existing account for `anoop.singh@rashmigroup.com`; the user identified its employee
 as `RML033903`. Set `MASTER_CONTROL_ACCOUNT_ID` in the backend environment to that employee's **user account id**,
 not employee id. Verify the employee's current work email, enabled login and ACTIVE/ON_NOTICE status first; the backend
 checks all of these every request. Restart API processes after changing environment configuration. With no pin it is
@@ -1369,6 +1373,26 @@ Browser GPS is self-reported and cannot prove physical presence. Raw punches kee
 without employee coordinates. Machine punches remain available. VND and IDR offers do not enable foreign payroll.
 
 
+### Linked ATS sign-in
+
+Run the HRMS migrations and generate the Prisma client. Set the three ATS_SSO values together in backend/.env.
+Use the exact ATS web origin with no trailing slash. Its /api routes must proxy to the ATS backend.
+Configure the same client ID and dedicated secret in ATS, with HRMS_SSO_ISSUER equal to APP_URL.
+ATS uses the HRMS web route /connect/ats and the API base /api/rpc/accounts/ats for token, introspect and logout.
+Use HTTPS outside local development. Never reuse the hiring bridge or ATS login key.
+
+For local development use http://localhost:5180 for HRMS and http://127.0.0.1:5173 for ATS so that cookies stay on
+separate hosts. The respective API ports are 5200 and 5001. Restart both APIs after changing the environment.
+
+1. An administrator with Roles & access Edit for every company opens **Roles & access → People**.
+2. Find another employee and choose **Account actions → ATS account**. Verify the ATS name and work email,
+   confirm the administrator's HRMS password and select **Link account**. Both work email and employee code
+   must identify the same active ATS user uniquely. The ATS owner keeps separate password access.
+3. The employee chooses **Switch workspace → Open ATS → Continue to ATS**, or starts with **Sign in with HRMS**
+   on the ATS login screen. Roles come from ATS. The HRMS link in ATS returns to the HRMS workspace.
+4. **Unlink account** ends linked ATS access. Connected ATS logout ends the originating HRMS session.
+   An independent ATS password login is separate. Browser sign-in does not enable the hiring bridge.
+
 ### ATS candidate drafts and progress
 
 The ATS can use `candidates.ats.draft` and `candidates.ats.progress` after a vacancy is registered in HRMS. Set
@@ -1390,3 +1414,26 @@ Wait for the returned HRMS ID in ATS and send one prepared selection. Confirm on
 completes the evidence and salary review, then uses the existing approval and letter screens. At joining, check the
 same HRMS candidate ID, the employee ID and the vacancy's filled count in ATS. Progress reads the candidate and
 opening counts from one database snapshot. If the connection fails, retry the same selection after restoring service.
+
+#### Import the approved ATS roster
+
+From the HRMS backend, run `node --conditions=development --import tsx scripts/link-ats-roster.ts 162 < roster.json` for a read-only check. Use a private JSON array of approved staff records containing only `subject` (ATS ID as a string) and `employeeCode`. Exclude Master Control. Require the expected count, verify the installation and identity matches, then add `--apply` after the count for an audited System import. An existing conflicting link stops the import. Repeating the check should show every record already linked. Users with temporary passwords must still change them before connected access works. Treat this as an operator-only migration. Routine link changes use the password-confirmed People screen.
+
+### Travel budgets
+
+Employee self-service has **My travel budgets** at `/ess/travel-budgets` and the role portal has **Travel budgets** at
+`/manage/travel-budgets`. Those menu entries are hidden from the navbar and search in both portals (the user,
+2026-12-23); open the pages by URL. The register and entitlement setup use Travel budgets View/Edit at the employee's
+legal placement. Review a submitted budget from Approvals. Before allowing submissions, assign verified EMS domestic and international levels and configure the
+three Travel Budget rules with the named reviewers, including the company-specific Auditor rules for Reach Dredging.
+
+Go to **Approval rules** and open **Travel budget**, **Travel budget · South East Asia** and **Travel budget · Africa**.
+Set up one shared chain under **Every company**, or select **Use for every company** on a company's own chain to copy
+it there. Its named role holders need their role for every company under **Roles & access**. A company's own chain
+(whole-company scope) overrides the shared one until it is removed, even when it is off. Reach Dredging always needs
+its own chains because its independent Auditor comes first.
+Inactive rules can be prepared before a role holder is assigned. Turn them on after every specialist has a
+verified enabled login. Reporting Manager and HOD come from the current HRMS organisation structure.
+
+**Budget approvals** offers the EMS Pending Action, Approved, Sent Back, Expired and Rejected tabs.
+The Export action uses the selected tab, submission dates and sort to generate the EMS XLSX layout.

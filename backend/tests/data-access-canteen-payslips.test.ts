@@ -175,7 +175,7 @@ describe('Canteen deductions through payroll, register and issued payslips', () 
   })
 
   it('lets the verified Master configure only its active company/group scope, never a role-name bypass', async () => {
-    const mail = 'core_developers@rashmigroup.com', pin = env.MASTER_CONTROL_ACCOUNT_ID
+    const mail = 'anoop.singh@rashmigroup.com', pin = env.MASTER_CONTROL_ACCOUNT_ID
     if (await prisma.employee.findUnique({ where: { workEmail: mail }, select: { id: true } })) throw new Error('Reserved Master email belongs to an existing test fixture; it was not overwritten')
     const company = await createCompany(), plant = await createPlant(company.id), person = await createEmployee({ companyId: company.id, plantId: plant.id })
     const account = await giveLogin(person.id, [])

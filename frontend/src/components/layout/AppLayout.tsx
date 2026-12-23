@@ -51,6 +51,7 @@ export function AppLayout() {
     return () => window.clearTimeout(timer)
   }, [switchingRoleId, location.state])
   // what waits for my decision (2026-11-20) - shown next to Approvals
+  const ats = useQuery({ ...orpc.accounts.ats.status.queryOptions(), enabled: !!me.data && !me.data.mustChangePassword, refetchInterval: 60_000 })
   const waiting = useQuery({ ...orpc.approvals.countToDecide.queryOptions(), refetchInterval: 120_000 })
   // whether they have a team or an HOD department (the overview's sizes) - their team's pages, in both portals
   const attendance = useQuery(orpc.attendance.overview.queryOptions())
@@ -112,6 +113,8 @@ export function AppLayout() {
     portal === 'ess'
       ? [
           { to: '/ess/overtime', label: 'Overtime', group: 'time', icon: Timer, hint: 'Your working-day overtime' },
+          // Travel budgets is hidden from the menu and search until it is shown again (the user, 2026-12-23).
+          // The pages stay at /ess/travel-budgets and /ess/budget-approvals.
           { to: '/ess/loans', label: 'Loans & advances', short: 'Loans', group: 'money', icon: HandCoins, hint: 'Ask for a loan or an advance' },
           { to: '/ess/leave-encashments', label: 'Leave encashment', short: 'Encashment', group: 'money', icon: Wallet, hint: 'Turn leave balance into pay' },
           { to: '/ess/assets', label: 'My equipment', short: 'Equipment', group: 'facilities', icon: Laptop, hint: 'What the company issued to you' },
@@ -134,6 +137,8 @@ export function AppLayout() {
           ...(can('OVERTIME') ? [{ to: '/manage/overtime', label: 'Working-day overtime', short: 'Overtime', group: 'time' as const, icon: Timer, hint: 'Overtime policy and register' }] : []),
           // paying the approved runs (payroll stage 6 slice 2) - often finance's, apart from payroll
           ...(can('PAYROLL_PAYMENTS') ? [{ to: '/manage/salary-payments', label: 'Salary payments', short: 'Payments', group: 'money' as const, icon: Banknote, hint: 'Pay approved runs in batches' }] : []),
+          // Travel budgets is hidden from the menu and search until it is shown again (the user, 2026-12-23).
+          // The pages stay at /manage/travel-budgets and /manage/budget-approvals.
           ...(can('PAYROLL') ? [{ to: '/manage/loans', label: 'Loans & advances', short: 'Loans', group: 'money' as const, icon: HandCoins, hint: 'Loans, instalments and recovery' }] : []),
           // what the approved runs must deposit to PF, ESIC, professional tax and LWF (payroll stage 6 slice 3)
           ...(can('STATUTORY_DEPOSITS') ? [{ to: '/manage/statutory-deposits', label: 'Statutory deposits', short: 'Deposits', group: 'money' as const, icon: Landmark, hint: 'PF, ESIC, PT, LWF and TDS challans' }] : []),
@@ -281,6 +286,9 @@ export function AppLayout() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" sideOffset={10} className="nav-popup w-52 rounded-2xl p-1.5 shadow-float ring-0">
                   <RoleOptions />
+                  {ats.data?.start && <DropdownMenuItem className="rounded-xl px-3 py-2" onClick={() => { if (ats.data?.start) window.location.assign(ats.data.start) }}>
+                    <UsersRound /> Open ATS
+                  </DropdownMenuItem>}
                   <DropdownMenuSeparator />
                   {/* one's own profile is Employee self-service */}
                   {portal === 'ess' && (
@@ -308,6 +316,9 @@ export function AppLayout() {
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" sideOffset={8} className="nav-popup w-60 max-w-[calc(100vw-2rem)] rounded-2xl p-1.5 shadow-float ring-0">
                     <RoleOptions />
+                  {ats.data?.start && <DropdownMenuItem className="rounded-xl px-3 py-2" onClick={() => { if (ats.data?.start) window.location.assign(ats.data.start) }}>
+                    <UsersRound /> Open ATS
+                  </DropdownMenuItem>}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>

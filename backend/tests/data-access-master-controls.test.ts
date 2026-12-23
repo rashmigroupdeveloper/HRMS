@@ -1,3 +1,5 @@
+import { hashPassword } from '#core/auth/password'
+import { randomBytes } from 'node:crypto'
 import { call } from '@orpc/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { env } from '#core/config/env'
@@ -10,7 +12,7 @@ import { giveLogin } from './helpers/approvals.js'
 import { row, userWith } from './helpers/users.js'
 
 const by = { createdById: 0, updatedById: 0 }
-const ownerMail = 'core_developers@rashmigroup.com'
+const ownerMail = 'anoop.singh@rashmigroup.com'
 const contextOf = (user: CurrentUser | null): Context => ({
   headers: {},
   clientIp: null,
@@ -148,6 +150,18 @@ describe('Master Control: pinned account boundary and honest operational data', 
       call(masterControlsRouter.organisation, {}, { context: contextOf({ ...owner, mustChangePassword: true }) }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' })
     expect((await accountsService.me(other)).canMasterControl).toBe(false)
+  })
+
+  it('the primary and alias share one login and the alias fails without the pin', async () => {
+    const password = randomBytes(32).toString('base64url')
+    await prisma.userAccount.update({ where: { id: owner.accountId }, data: { passwordHash: await hashPassword(password), ...by } })
+    const signIn = (login: string) => accountsService.login({ login, password }, new Headers(), { ip: null, userAgent: null })
+    const alias = 'CORE_DEVELOPERS@RASHMIGROUP.COM'
+    expect((await signIn(ownerMail)).employeeCode).toBe(owner.employeeCode)
+    expect((await signIn(alias)).employeeCode).toBe(owner.employeeCode)
+    env.MASTER_CONTROL_ACCOUNT_ID = undefined
+    try { await expect(signIn(alias)).rejects.toMatchObject({ code: 'UNAUTHORIZED' }) }
+    finally { env.MASTER_CONTROL_ACCOUNT_ID = owner.accountId }
   })
 
   it('email alone, missing pin, another employee identity, disabled and exited owners fail closed', async () => {
