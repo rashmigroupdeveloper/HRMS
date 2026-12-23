@@ -13,6 +13,7 @@ import {
   Italic,
   List,
   ListOrdered,
+  Move,
   Redo2,
   SeparatorHorizontal,
   Stamp,
@@ -146,6 +147,11 @@ export function LetterEditorSkeleton({
             </span>
             <span className={tool}>
               <Redo2 />
+            </span>
+            {divider}
+            {/* (LetterEditor's "Arrange letterhead" tool - change both together) */}
+            <span className={tool}>
+              <Move />
             </span>
           </div>
         )}

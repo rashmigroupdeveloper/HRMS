@@ -1,8 +1,8 @@
 import type { CurrentUser } from '#core/rpc/procedures'
 import { assertGroupWide, assertWholeSlice, levelOver } from '#core/auth/scope'
 import { prisma, type ActorId, type JoiningType, type LetterKind, type SalaryComponentKind, type DbClient } from '#core/db/prisma'
-import { markupToDocument, renderLetterPdf, type LetterNode, type PdfBlock, type PdfCell, type PdfTable } from '#core/pdf/letter-pdf'
-import { InvalidLetterImageError, validateLetterImage } from '#core/pdf/letter-images'
+import { markupToDocument, placementProblem, renderLetterPdf, type LetterImagePart, type LetterImagePlacement, type LetterNode, type PdfBlock, type PdfCell, type PdfTable } from '#core/pdf/letter-pdf'
+import { InvalidLetterImageError, letterImageSize, validateLetterImage } from '#core/pdf/letter-images'
 import { copyFile, deleteFile, isOldKey, namedOwner, readStoredFile, saveFile, type FilePlace } from '#core/storage/file-storage'
 import { companiesService } from '#modules/organization'
 import { employeesService } from '#modules/employees'
@@ -462,8 +462,59 @@ type TemplateImages = {
   footerImage: ImageRef
   signatureImage: ImageRef
   backgroundImage: ImageRef
+  headerX: number | null
+  headerY: number | null
+  headerWidth: number | null
+  footerX: number | null
+  footerY: number | null
+  footerWidth: number | null
 }
 type ImagePart = (typeof TEMPLATE_IMAGE_PARTS)[number]
+
+// --- Where the header / footer image sits (the user, 2026-12-23) ---
+// The template's creator drags and resizes the image on the editor's page. Kept per template (one image serves several
+// templates) as the image's top-left corner and width in points; null = the standard place. The rule for what fits is
+// placementProblem (core/pdf/letter-pdf.ts) - the editor follows the same limits.
+type Placement = LetterImagePlacement | null
+const PLACED_PARTS = ['HEADER', 'FOOTER'] as const satisfies readonly LetterImagePart[]
+const isPlacedPart = (part: ImagePart): part is LetterImagePart => part === 'HEADER' || part === 'FOOTER'
+
+// The saved place of a part's image (its three columns are set together)
+function placementOf(template: TemplateImages, part: LetterImagePart): Placement {
+  const [x, y, width] = part === 'HEADER' ? [template.headerX, template.headerY, template.headerWidth] : [template.footerX, template.footerY, template.footerWidth]
+  return x === null || y === null || width === null ? null : { x, y, width }
+}
+
+const placementColumns = (part: LetterImagePart, placement: Placement) =>
+  part === 'HEADER'
+    ? { headerX: placement?.x ?? null, headerY: placement?.y ?? null, headerWidth: placement?.width ?? null }
+    : { footerX: placement?.x ?? null, footerY: placement?.y ?? null, footerWidth: placement?.width ?? null }
+
+async function storedImageSize(image: { storageKey: string }) {
+  try { return await letterImageSize(await readStoredFile(image.storageKey)) }
+  catch (error) {
+    if (error instanceof InvalidLetterImageError) badRequest(error.message)
+    throw error
+  }
+}
+
+// BAD_REQUEST unless the part's image can sit at `placement` (nothing to check for the standard place)
+async function checkPlacement(part: LetterImagePart, placement: Placement, image: ImageRef) {
+  if (!placement) return
+  if (!image) badRequest(`Choose a ${part.toLowerCase()} image before placing it`)
+  const problem = placementProblem(part, placement, await storedImageSize(image))
+  if (problem) badRequest(problem)
+}
+
+// What becomes of a part's saved place when the part gets another image (`size` in pixels; null = no image any more):
+// kept when the new image fits there - its width stays, its height follows the new proportions - else back to the
+// standard place. The columns to change.
+function placementAfter(current: TemplateImages, part: ImagePart, size: { width: number; height: number } | null) {
+  if (!isPlacedPart(part)) return {}
+  const placement = placementOf(current, part)
+  if (!placement || (size && !placementProblem(part, placement, size))) return {}
+  return placementColumns(part, null)
+}
 
 // Stored as letter-templates/<id>-<name>/<part>/<date>_<random>.<ext> (e.g. letter-templates/1-offer-letter/HEADER/...)
 const imagePlace = (template: { id: number; name: string }, part: ImagePart): FilePlace => ({
@@ -480,12 +531,14 @@ const IMAGE_COLUMN = { HEADER: 'headerImageId', FOOTER: 'footerImageId', SIGNATU
 // `letterTemplates.image`), and readiness includes the owner company logo as a default header; a payslip needs no images.
 // `missing`: what keeps it from being ready - the header (no image, no company logo) and / or the stamp + signature.
 function withImages<T extends TemplateImages & { kind: LetterKind }>(template: T) {
-  const { headerImageId, footerImageId, signatureImageId, backgroundImageId, headerImage, footerImage, signatureImage, backgroundImage, company, ...row } = template
+  const { headerImageId, footerImageId, signatureImageId, backgroundImageId, headerImage, footerImage, signatureImage, backgroundImage, company, headerX, headerY, headerWidth, footerX, footerY, footerWidth, ...row } = template
+  // where the header / footer image sits (null = the standard place)
+  const placement = { header: placementOf(template, 'HEADER'), footer: placementOf(template, 'FOOTER') }
   const images = { header: headerImageId !== null, footer: footerImageId !== null, signature: signatureImageId !== null, background: backgroundImageId !== null }
   const imageIds = { header: headerImageId, footer: footerImageId, signature: signatureImageId, background: backgroundImageId }
   // a full-page letterhead stands in for the header
   const missing: ('HEADER' | 'SIGNATURE')[] = template.kind === 'PAYSLIP' ? [] : [...(images.header || images.background || company?.logoStorageKey ? [] : ['HEADER' as const]), ...(images.signature ? [] : ['SIGNATURE' as const])]
-  return { ...row, company: company ? { id: company.id, code: company.code, name: company.name } : null, images, imageIds, missing, ready: missing.length === 0 }
+  return { ...row, company: company ? { id: company.id, code: company.code, name: company.name } : null, images, imageIds, placement, missing, ready: missing.length === 0 }
 }
 
 async function getTemplateRow(id: number) {
@@ -534,20 +587,37 @@ export async function getTemplate(id: number) {
   return toTemplate(await getTemplateRow(id))
 }
 
-export async function createTemplate({ body, imageIds, ...input }: z.infer<typeof createTemplateInput>, actorId: ActorId) {
+export async function createTemplate({ body, imageIds, headerPlacement, footerPlacement, ...input }: z.infer<typeof createTemplateInput>, actorId: ActorId) {
   checkBody(input.kind, body)
   const images = await checkImageIds(imageIds)
-  return toTemplate(await letterTemplatesRepository.create({ ...input, ...images, body: JSON.stringify(body) }, actorId))
+  // where the picked header / footer sits - each checked against its own image
+  const asked = { HEADER: headerPlacement ?? null, FOOTER: footerPlacement ?? null }
+  const placed = {}
+  for (const part of PLACED_PARTS) {
+    const imageId = images[IMAGE_COLUMN[part]]
+    await checkPlacement(part, asked[part], imageId === undefined ? null : await getImageRow(imageId))
+    if (asked[part]) Object.assign(placed, placementColumns(part, asked[part]))
+  }
+  return toTemplate(await letterTemplatesRepository.create({ ...input, ...images, ...placed, body: JSON.stringify(body) }, actorId))
 }
 
 // Letters already sent keep their wording - they are stored as PDFs.
-export async function updateTemplate({ id, body, ...changes }: z.infer<typeof updateTemplateInput>, actorId: ActorId) {
+export async function updateTemplate({ id, body, headerPlacement, footerPlacement, ...changes }: z.infer<typeof updateTemplateInput>, actorId: ActorId) {
   const current = await getTemplateRow(id)
   if (changes.companyId !== undefined && changes.companyId !== current.companyId) {
     throw new ORPCError('CONFLICT', { message: 'Template ownership is set when created. Create a separate template for another company.' })
   }
   if (body !== undefined) checkBody(current.kind, body)
-  return toTemplate(await letterTemplatesRepository.update(id, { ...changes, ...(body !== undefined && { body: JSON.stringify(body) }) }, actorId))
+  // a moved header / footer (null = back to the standard place) - checked against the image the template has
+  const asked = { HEADER: headerPlacement, FOOTER: footerPlacement }
+  const placed = {}
+  for (const part of PLACED_PARTS) {
+    const placement = asked[part]
+    if (placement === undefined) continue
+    await checkPlacement(part, placement, part === 'HEADER' ? current.headerImage : current.footerImage)
+    Object.assign(placed, placementColumns(part, placement))
+  }
+  return toTemplate(await letterTemplatesRepository.update(id, { ...changes, ...placed, ...(body !== undefined && { body: JSON.stringify(body) }) }, actorId))
 }
 
 // --- Letterhead images (kept, never erased; one image can serve several templates) ---
@@ -583,17 +653,19 @@ async function checkLetterImage(bytes: Uint8Array) {
   }
 }
 
-// A new letterhead image for the template (cut from the printed letterhead), PNG or JPEG only. The image it replaces
-// is kept - it can be picked again (setImage).
+// A new letterhead image for the template (cut from the printed letterhead, or a crop of one made on the template
+// page), PNG or JPEG only. The image it replaces is kept - it can be picked again (setImage). A header / footer moved by
+// hand stays where it is when the new image fits there (placementAfter).
 export async function uploadImage({ id, part, file }: z.infer<typeof uploadTemplateImageInput>, actorId: ActorId) {
   const current = await getTemplateRow(id)
   const bytes = new Uint8Array(await file.arrayBuffer())
   const type = await checkLetterImage(bytes)
+  const size = await letterImageSize(bytes)
   const storageKey = await saveFile(imagePlace(current, part), type, bytes)
   try {
     const updated = await prisma.$transaction(async (tx) => {
       const image = await letterTemplatesRepository.createImage({ part, storageKey, fileName: cleanFileName(file.name, 'image'), mimeType: type }, actorId, tx)
-      return letterTemplatesRepository.update(id, { [IMAGE_COLUMN[part]]: image.id }, actorId, tx)
+      return letterTemplatesRepository.update(id, { [IMAGE_COLUMN[part]]: image.id, ...placementAfter(current, part, size) }, actorId, tx)
     })
     return toTemplate(updated)
   } catch (error) {
@@ -602,11 +674,13 @@ export async function uploadImage({ id, part, file }: z.infer<typeof uploadTempl
   }
 }
 
-// Uses an image already uploaded (for this or another template) as the template's header / footer / stamp.
+// Uses an image already uploaded (for this or another template) as the template's header / footer / stamp. A header /
+// footer moved by hand stays where it is when the new image fits there; without an image its place is forgotten.
 export async function setImage({ id, part, imageId }: z.infer<typeof setTemplateImageInput>, actorId: ActorId) {
-  await getTemplateRow(id)
+  const current = await getTemplateRow(id)
   const columns = imageId === null ? { [IMAGE_COLUMN[part]]: null } : await checkImageIds({ [PART_FIELD[part]]: imageId })
-  return toTemplate(await letterTemplatesRepository.update(id, columns, actorId))
+  const size = imageId === null || !isPlacedPart(part) ? null : await storedImageSize(await getImageRow(imageId))
+  return toTemplate(await letterTemplatesRepository.update(id, { ...columns, ...placementAfter(current, part, size) }, actorId))
 }
 
 // The uploaded images of one part, newest first, with who uploaded them and the templates using them
@@ -686,12 +760,12 @@ export async function listPayslipTemplates(companyId: number) {
 
 // --- Writing a letter ---
 
-// The letterhead images (a missing one is undefined)
-type Letterhead = { header: ImageRef; footer: ImageRef; signature: ImageRef; background?: ImageRef }
+// The letterhead images (a missing one is undefined) and where the header / footer sits (none = the standard place)
+type Letterhead = { header: ImageRef; footer: ImageRef; signature: ImageRef; background?: ImageRef; headerPlacement?: Placement; footerPlacement?: Placement }
 async function readImages(letterhead: Letterhead) {
   const read = async (image: ImageRef | undefined) => (image ? new Uint8Array(await readStoredFile(image.storageKey)) : undefined)
   const [header, footer, signature, background] = await Promise.all([read(letterhead.header), read(letterhead.footer), read(letterhead.signature), read(letterhead.background)])
-  return { header, footer, signature, background }
+  return { header, footer, signature, background, headerPlacement: letterhead.headerPlacement, footerPlacement: letterhead.footerPlacement }
 }
 
 const letterheadOf = (template: TemplateImages): Letterhead => ({
@@ -699,6 +773,8 @@ const letterheadOf = (template: TemplateImages): Letterhead => ({
   footer: template.footerImage,
   signature: template.signatureImage,
   background: template.backgroundImage,
+  headerPlacement: placementOf(template, 'HEADER'),
+  footerPlacement: placementOf(template, 'FOOTER'),
 })
 
 // The document with every field replaced by its words. A line (up to a line break) with an empty optional field is
@@ -798,7 +874,10 @@ async function render(options: {
   if (missing.size) badRequest(`The letter needs: ${[...missing].join(', ')}`)
   const doc = signed ? oneSignatureBox(filled) : filled
   try {
-    return await renderLetterPdf({ doc, blocks, header: letterhead?.header, footer: letterhead?.footer, background: letterhead?.background, companyIdentity: options.companyIdentity, title })
+    return await renderLetterPdf({
+      doc, blocks, header: letterhead?.header, footer: letterhead?.footer, headerPlacement: letterhead?.headerPlacement, footerPlacement: letterhead?.footerPlacement,
+      background: letterhead?.background, companyIdentity: options.companyIdentity, title,
+    })
   } catch (error) {
     if (error instanceof InvalidLetterImageError) badRequest(error.message)
     throw error
@@ -1223,13 +1302,17 @@ const EXAMPLE_TABLES: Record<LetterKind, Partial<Record<string, PdfTable>>> = {
 }
 
 // The (possibly unsaved) wording filled with example values, as a PDF
-export async function previewTemplate({ kind, body, id, imageIds, companyId }: z.infer<typeof previewTemplateInput>) {
+export async function previewTemplate({ kind, body, id, imageIds, companyId, headerPlacement, footerPlacement }: z.infer<typeof previewTemplateInput>) {
   checkBody(kind, body)
   // a saved template: its own letterhead; a new one: the images picked for it
   const picked = async (imageId: number | undefined): Promise<ImageRef> => (imageId ? { storageKey: (await getImageRow(imageId)).storageKey } : null)
-  const images = id
+  const letterhead: Letterhead = id
     ? letterheadOf(await getTemplateRow(id))
     : { header: await picked(imageIds?.header), footer: await picked(imageIds?.footer), signature: await picked(imageIds?.signature), background: await picked(imageIds?.background) }
+  // the header / footer as moved on the page just now, saved or not (a part without an image has no place)
+  const images: Letterhead = { ...letterhead, ...(headerPlacement !== undefined && { headerPlacement }), ...(footerPlacement !== undefined && { footerPlacement }) }
+  if (images.header) await checkPlacement('HEADER', images.headerPlacement ?? null, images.header)
+  if (images.footer) await checkPlacement('FOOTER', images.footerPlacement ?? null, images.footer)
   const ownerId = companyId ?? (id ? (await getTemplateRow(id)).companyId : null)
   const companyIdentity = ownerId ? await companiesService.documentIdentity(ownerId) : undefined
   const example = { ...EXAMPLE_VALUES[kind], company_address: EXAMPLE_PAYSLIP.companyAddress, ...(companyIdentity && { company: companyIdentity.name, company_address: companyIdentity.address }) }

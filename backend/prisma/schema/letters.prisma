@@ -27,6 +27,17 @@ model LetterTemplate {
   // A full-page A4 letterhead (the whole printed page, edge to edge) drawn behind every page (2026-12-22). When set,
   // it replaces the header / footer images and the company logo header.
   backgroundImageId Int?        @map("background_image_id")
+  // Where the header / footer image sits on the page (the user, 2026-12-23 - set by dragging it on the template page):
+  // its top-left corner and its width, in points from the page's top-left corner. The height is not kept - it follows
+  // the image's proportions. All three of a part are set together; empty = the standard place (the header fitted into
+  // 495 x 78 pt, 18 pt from the top; the footer into 495 x 34 pt at the bottom), as every template had before.
+  // Used only with the template's own header / footer image - not with the company logo header or a full-page letterhead.
+  headerX          Float?       @map("header_x")
+  headerY          Float?       @map("header_y")
+  headerWidth      Float?       @map("header_width")
+  footerX          Float?       @map("footer_x")
+  footerY          Float?       @map("footer_y")
+  footerWidth      Float?       @map("footer_width")
   isActive         Boolean      @default(true) @map("is_active")
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById      Int          @map("created_by_id")

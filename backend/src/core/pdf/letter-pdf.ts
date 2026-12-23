@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import pdfmake from 'pdfmake'
 import type { Content } from 'pdfmake'
-import { validateLetterImage } from './letter-images.js'
+import { letterImageSize, validateLetterImage } from './letter-images.js'
 import { type SignatureBox, signatureBoxContent } from './signature-box.js'
 
 // Writes a letter as an A4 PDF (pdfmake) from a rich-text document - the JSON the letter editor (TipTap) produces.
@@ -74,6 +74,10 @@ export type LetterPdfInput = {
   // Default identity when the caller has no custom letterhead header.
   companyIdentity?: { name: string; address: string; logo?: Uint8Array | undefined } | undefined
   footer?: Uint8Array | undefined
+  // Where the header / footer image sits (the user, 2026-12-23); none = the standard place. Only with `header` /
+  // `footer` themselves - never the company logo header or a full-page letterhead.
+  headerPlacement?: LetterImagePlacement | null | undefined
+  footerPlacement?: LetterImagePlacement | null | undefined
   // A full-page A4 letterhead (PNG or JPEG) drawn edge to edge behind every page, instead of the header / footer
   // images and the company logo header (2026-12-22).
   background?: Uint8Array | undefined
@@ -115,6 +119,42 @@ const FOOTER_HEIGHT = 34
 const BACKGROUND_TOP = 126
 const BACKGROUND_BOTTOM = 98
 const BACKGROUND_PAGE_NUMBER_TOP = 113
+
+// ---- A header / footer image placed by hand (the user, 2026-12-23) -------------------------------------------------
+// The template's creator drags the image on the editor's page: its top-left corner and width, in points from the
+// page's top-left corner; the height follows the image's proportions. The letter's text starts PLACED_HEADER_GAP below
+// the header and ends PLACED_FOOTER_GAP above the footer, never inside the standard 50 pt margin.
+// Keep these numbers in step with the editor: frontend/src/pages/letter-templates/components/letter-pages.ts.
+export type LetterImagePlacement = { x: number; y: number; width: number }
+export type LetterImagePart = 'HEADER' | 'FOOTER'
+const PAGE_WIDTH = 595.28
+const PAGE_HEIGHT = 841.89
+const PLAIN_MARGIN = 50
+const PLACED_MIN_WIDTH = 40
+// the header ends in the top 300 pt and the footer starts below 540 pt, so every page keeps room for the letter
+const PLACED_HEADER_BOTTOM_MAX = 300
+const PLACED_FOOTER_TOP_MIN = 540
+const PLACED_HEADER_GAP = 22
+const PLACED_FOOTER_GAP = 8
+// drags are saved to 1/100 pt and the height follows from the rounded width - a hair over a limit is not "outside"
+const PLACED_SLACK = 0.1
+
+const placedHeight = (placement: LetterImagePlacement, size: { width: number; height: number }) => (placement.width * size.height) / size.width
+
+// Why an image of `size` (pixels) cannot sit at `placement` - or null when it can. ONE rule: the editor follows the
+// same limits while dragging, the service refuses a save outside them, and the PDF never moves an image by itself.
+export function placementProblem(part: LetterImagePart, placement: LetterImagePlacement, size: { width: number; height: number }): string | null {
+  const name = part === 'HEADER' ? 'header' : 'footer'
+  const bottom = placement.y + placedHeight(placement, size)
+  if (placement.width < PLACED_MIN_WIDTH - PLACED_SLACK) return `The ${name} image is too small - make it at least ${PLACED_MIN_WIDTH} pt wide`
+  if (placement.x < -PLACED_SLACK || placement.y < -PLACED_SLACK || placement.x + placement.width > PAGE_WIDTH + PLACED_SLACK || bottom > PAGE_HEIGHT + PLACED_SLACK) {
+    return `The ${name} image does not fit on the page where it is placed - move it or make it smaller`
+  }
+  if (part === 'HEADER' && bottom > PLACED_HEADER_BOTTOM_MAX + PLACED_SLACK) return 'The header image reaches too far down the page - move it up or make it smaller'
+  if (part === 'FOOTER' && placement.y < PLACED_FOOTER_TOP_MIN - PLACED_SLACK) return 'The footer image reaches too far up the page - move it down or make it smaller'
+  return null
+}
+
 const ALIGN = new Set(['left', 'center', 'right', 'justify'])
 
 function dataUrl(bytes: Uint8Array): string {
@@ -246,10 +286,20 @@ function nodeContent(node: LetterNode, blocks: Record<string, PdfBlock>, listNum
 }
 
 // The PDF bytes
-export async function renderLetterPdf({ doc, blocks = {}, header, footer, background, companyIdentity, title }: LetterPdfInput): Promise<Buffer> {
+export async function renderLetterPdf({ doc, blocks = {}, header, footer, headerPlacement, footerPlacement, background, companyIdentity, title }: LetterPdfInput): Promise<Buffer> {
   // Await validation before PDFKit can start an asynchronous image decoder that throws outside getBuffer().
   const images = [header, footer, background, ...(!header && !background ? [companyIdentity?.logo] : []), ...Object.values(blocks).flatMap(block => block.kind === 'image' ? [block.data] : [])]
   for (const image of new Set(images)) if (image) await validateLetterImage(image)
+  // A header / footer placed by hand: where it is and how tall. Never with a full-page letterhead; a placement that
+  // does not fit its image (it cannot be saved so) is left out - the standard place.
+  const placed = async (part: LetterImagePart, image: Uint8Array | undefined, placement: LetterImagePlacement | null | undefined) => {
+    if (!image || !placement || background) return undefined
+    const size = await letterImageSize(image)
+    if (placementProblem(part, placement, size)) return undefined
+    return { image: dataUrl(image), x: placement.x, y: placement.y, width: placement.width, height: placedHeight(placement, size) }
+  }
+  const placedHeader = await placed('HEADER', header, headerPlacement)
+  const placedFooter = await placed('FOOTER', footer, footerPlacement)
   const content: Content[] = []
   let newPage = false
   for (const node of doc.content ?? []) {
@@ -278,9 +328,23 @@ export async function renderLetterPdf({ doc, blocks = {}, header, footer, backgr
   } : {
     info: { title },
     pageSize: 'A4',
-    pageMargins: [SIDE_MARGIN, header || companyIdentity ? HEADER_HEIGHT + 40 : 50, SIDE_MARGIN, footer ? FOOTER_HEIGHT + 36 : 50],
+    pageMargins: [
+      SIDE_MARGIN,
+      placedHeader ? Math.max(PLAIN_MARGIN, placedHeader.y + placedHeader.height + PLACED_HEADER_GAP) : header || companyIdentity ? HEADER_HEIGHT + 40 : PLAIN_MARGIN,
+      SIDE_MARGIN,
+      placedFooter ? Math.max(PLAIN_MARGIN, PAGE_HEIGHT - placedFooter.y + PLACED_FOOTER_GAP) : footer ? FOOTER_HEIGHT + 36 : PLAIN_MARGIN,
+    ],
     defaultStyle: { font: 'Roboto', fontSize: 10, lineHeight: 1.25 },
-    header: (currentPage: number) => ({
+    // Placed images go in the background stack: it is laid out from the page's own top-left corner (the header and
+    // footer areas are not - the footer's starts at the bottom margin), so their place is the page's.
+    ...((placedHeader || placedFooter) && {
+      background: (currentPage: number) => ({ stack: [
+        ...[placedHeader, placedFooter].flatMap((p) => p ? [{ image: p.image, width: p.width, height: p.height, absolutePosition: { x: p.x, y: p.y } }] : []),
+        // ":: 2 ::" just below the placed header
+        ...(placedHeader && currentPage > 1 ? [{ text: `:: ${currentPage} ::`, alignment: 'center' as const, fontSize: 9, margin: [SIDE_MARGIN, placedHeader.y + placedHeader.height + 4, SIDE_MARGIN, 0] as [number, number, number, number] }] : []),
+      ] }),
+    }),
+    ...(!placedHeader && { header: (currentPage: number) => ({
       margin: [SIDE_MARGIN, 18, SIDE_MARGIN, 0],
       stack: [
         ...(header ? [{ image: dataUrl(header), fit: [CONTENT_WIDTH, HEADER_HEIGHT] as [number, number], alignment: 'center' as const }] : []),
@@ -294,8 +358,8 @@ export async function renderLetterPdf({ doc, blocks = {}, header, footer, backgr
         // ":: 2 ::" on every page after the first, as on the printed letters
         ...(currentPage > 1 ? [{ text: `:: ${currentPage} ::`, alignment: 'center' as const, fontSize: 9, margin: [0, 4, 0, 0] as [number, number, number, number] }] : []),
       ],
-    }),
-    ...(footer && {
+    }) }),
+    ...(footer && !placedFooter && {
       footer: () => ({
         margin: [SIDE_MARGIN, 0, SIDE_MARGIN, 14],
         stack: [{ image: dataUrl(footer), fit: [CONTENT_WIDTH, FOOTER_HEIGHT] as [number, number], alignment: 'center' as const }],

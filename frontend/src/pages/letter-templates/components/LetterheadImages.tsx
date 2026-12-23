@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Images, Upload } from 'lucide-react'
+import { Check, Crop, Images, Upload } from 'lucide-react'
 import { useState } from 'react'
 import { FormError } from '@/components/FormError'
 import { ImagePickerSkeleton } from '@/components/skeletons/letter-templates/ImagePickerSkeleton'
@@ -8,12 +8,15 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Skeleton } from '@/components/ui/skeleton'
 import { orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDoneBy } from '@/lib/utils'
+import { CropImageDialog } from './CropImageDialog'
 import type { Template } from './labels'
 import { type ImagePart, useLetterheadImage } from './useLetterheadImage'
 
 // The letterhead of a letter template: three images cut from the printed letterhead. A letter can only be sent from a
 // template with all three. Letter templates: Edit to change. Every image ever uploaded is kept, so one can be picked
 // again ("Choose uploaded") - also for a template that is not created yet (then it is saved with the template).
+// The header and footer can be cropped here (the user, 2026-12-23): the crop is uploaded as a new image, the original
+// stays to choose. Where they sit on the page is arranged on the paper itself (LetterEditor, "Arrange letterhead").
 
 export type ImageIds = Template['imageIds']
 type Field = keyof ImageIds
@@ -33,6 +36,7 @@ export function LetterheadImages({
   imageIds,
   canChange,
   onPick,
+  onChanged,
   optional = false,
   companyHeader = false,
 }: {
@@ -40,6 +44,8 @@ export function LetterheadImages({
   imageIds: ImageIds
   canChange: boolean
   onPick?: (field: Field, imageId: number | null) => void
+  // a saved template got another image (uploaded, cropped, chosen or removed): the template as it is now
+  onChanged?: (template: Template) => void
   // a payslip: none of the images is needed (payroll stage 6)
   optional?: boolean
   companyHeader?: boolean
@@ -61,7 +67,7 @@ export function LetterheadImages({
       )}
       {!optional && <p className="text-xs text-muted-foreground">Without a custom header, the company logo, name and address are used.</p>}
       {PARTS.map((p) => (
-        <LetterheadImage key={p.part} templateId={templateId} imageId={imageIds[p.field] ?? null} canChange={canChange} onPick={onPick} imageIds={imageIds} {...p} />
+        <LetterheadImage key={p.part} templateId={templateId} imageId={imageIds[p.field] ?? null} canChange={canChange} onPick={onPick} onChanged={onChanged} imageIds={imageIds} {...p} />
       ))}
       <p className="text-xs text-muted-foreground">PNG or JPG, up to 2 MB each. Replaced images are kept.</p>
     </div>
@@ -73,20 +79,30 @@ function LetterheadImage({
   imageId,
   canChange,
   onPick,
+  onChanged,
   part,
   field,
   label,
   hint,
   height,
   imageIds,
-}: (typeof PARTS)[number] & { templateId: number | null; imageId: number | null; canChange: boolean; onPick?: (field: Field, imageId: number | null) => void; imageIds: ImageIds }) {
+}: (typeof PARTS)[number] & { templateId: number | null; imageId: number | null; canChange: boolean; onPick?: (field: Field, imageId: number | null) => void; onChanged?: ((template: Template) => void) | undefined; imageIds: ImageIds }) {
   const queryClient = useQueryClient()
   const url = useLetterheadImage(imageId)
   const [choosing, setChoosing] = useState(false)
+  const [cropping, setCropping] = useState(false)
   const refresh = () => queryClient.invalidateQueries({ queryKey: orpc.letterTemplates.key() })
-  const upload = useMutation(orpc.letterTemplates.uploadImage.mutationOptions({ onSuccess: () => void refresh() }))
-  const setImage = useMutation(orpc.letterTemplates.setImage.mutationOptions({ onSuccess: () => { setChoosing(false); void refresh() } }))
+  const changed = (template: Template) => {
+    setChoosing(false)
+    setCropping(false)
+    onChanged?.(template)
+    void refresh()
+  }
+  const upload = useMutation(orpc.letterTemplates.uploadImage.mutationOptions({ onSuccess: changed }))
+  const setImage = useMutation(orpc.letterTemplates.setImage.mutationOptions({ onSuccess: changed }))
   const inputId = `template-image-${part}`
+  // the header and footer of a saved template can be cropped (the crop is uploaded as its new image)
+  const canCrop = canChange && templateId !== null && imageId !== null && (part === 'HEADER' || part === 'FOOTER')
 
   function pick(picked: number | null) {
     if (templateId === null) {
@@ -134,8 +150,28 @@ function LetterheadImage({
           <Skeleton role="status" aria-label={`Loading the ${label.toLowerCase()}`} className="size-full rounded-lg" />
         )}
       </div>
-      {canChange && imageId !== null && <Button variant="ghost" size="sm" className="max-sm:h-9" disabled={setImage.isPending || upload.isPending} onClick={() => pick(null)}>{part === 'HEADER' && !imageIds.background ? 'Use company default' : 'Remove image'}</Button>}
-      <FormError error={upload.error ?? setImage.error} />
+      {canChange && imageId !== null && (
+        <div className="flex flex-wrap gap-0.5">
+          {canCrop && (
+            <Button variant="ghost" size="sm" className="max-sm:h-9" disabled={setImage.isPending || upload.isPending} onClick={() => { upload.reset(); setCropping(true) }}>
+              <Crop /> Crop
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" className="max-sm:h-9" disabled={setImage.isPending || upload.isPending} onClick={() => pick(null)}>{part === 'HEADER' && !imageIds.background ? 'Use company default' : 'Remove image'}</Button>
+        </div>
+      )}
+      {!cropping && <FormError error={upload.error ?? setImage.error} />}
+      {cropping && canCrop && (
+        <CropImageDialog
+          imageId={imageId}
+          part={part}
+          label={label}
+          pending={upload.isPending}
+          error={upload.error}
+          onSave={(file) => upload.mutate({ id: templateId, part, file })}
+          onClose={() => setCropping(false)}
+        />
+      )}
       {choosing && (
         <ImagePicker
           part={part}

@@ -1278,6 +1278,15 @@ whole-company Letter templates View validation. Shared templates resolve identit
 
 The header image control offers **Use company default** to clear an override; other selected parts offer **Remove image**. Assets stay in the catalogue for reuse. These controls use the existing scoped `letterTemplates.setImage` API with nullable imageId.
 
+**Placing and cropping the header / footer (2026-12-23):** on a letter template's page, **Arrange letterhead** (the
+toolbar's move icon) puts a frame on the header and the footer of the first page: drag it to move the image, pull a
+corner to resize it (proportions kept, edge to edge too), arrow keys and + / − for small steps, **Reset** on its label
+for the standard place. Every page follows and the letter's text starts just below the header and ends just above the
+footer, in the editor and in every PDF; saved with the template (**Save changes**). **Crop** under the header / footer in
+the Letterhead card cuts the image in the browser and saves the cut as a new image - the original stays under Choose.
+Limits (one rule, `placementProblem` in `backend/src/core/pdf/letter-pdf.ts`, mirrored in the editor's `letter-pages.ts`):
+on the page, at least 40 pt wide, the header ending in the top 300 pt, the footer starting below 540 pt.
+
 **Guest house:** Create an active monthly deduction named **Guest House Deduction** with code
 `GUEST_HOUSE_DEDUCTION` in **Salaries › Salary components**. Grant the Administration provider role **Guest house
 Edit** for each company or plant it serves in **Roles & access**. In **More → Guest house**, record a completed stay

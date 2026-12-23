@@ -19,6 +19,13 @@ const templateSummarySelect = {
   footerImage: { select: { storageKey: true } },
   signatureImage: { select: { storageKey: true } },
   backgroundImage: { select: { storageKey: true } },
+  // where the header / footer image sits (empty = the standard place)
+  headerX: true,
+  headerY: true,
+  headerWidth: true,
+  footerX: true,
+  footerY: true,
+  footerWidth: true,
   isActive: true,
   updatedAt: true,
   updatedById: true,

@@ -16,6 +16,7 @@ import { client, orpc } from '@/lib/orpc'
 import { errorMessage, formatDoneBy } from '@/lib/utils'
 import { NEW_PAYSLIP, payslipName, isLetterKind, JOINING_TYPE, type JoiningType, KIND, type LetterDocument, type LetterKind, type Template, type TemplateRow } from './components/labels'
 import { LetterEditor } from './components/LetterEditor'
+import type { ImagePlacement } from './components/letter-pages'
 import { type ImageIds, LetterheadImages } from './components/LetterheadImages'
 import { useLetterheadImage } from './components/useLetterheadImage'
 
@@ -43,6 +44,11 @@ const NEW_LETTER: LetterDocument = {
 }
 
 type Lists = Pick<TemplateRow, 'placeholders' | 'blocks'>
+
+// Where the header / footer image sits when it was moved on the paper (null = the standard place)
+type Placements = { header: ImagePlacement | null; footer: ImagePlacement | null }
+const STANDARD_PLACES: Placements = { header: null, footer: null }
+const samePlace = (a: ImagePlacement | null, b: ImagePlacement | null) => a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width)
 
 export function LetterTemplatePage() {
   const queryClient = useQueryClient()
@@ -114,7 +120,25 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
   // a new template: the letterhead images picked from the ones uploaded before (saved with the template)
   const [picked, setPicked] = useState<ImageIds>({ header: null, footer: null, signature: null, background: null })
   const imageIds = isNew ? picked : template.imageIds
+  // where the header / footer image sits: moved on the paper ("Arrange letterhead"), saved with the template
+  const [startPlaces, setStartPlaces] = useState<Placements>(() => (isNew ? STANDARD_PLACES : template.placement))
+  const [places, setPlaces] = useState(startPlaces)
+  // a saved template got another image: the place the server kept for it, or - when the new image does not fit there -
+  // the standard place again, said once
+  const [placeNote, setPlaceNote] = useState<string | null>(null)
+  function imagesChanged(updated: Template) {
+    const lost = (['header', 'footer'] as const).filter((part) => updated.imageIds[part] !== null && startPlaces[part] !== null && updated.placement[part] === null)
+    setPlaceNote(lost.length ? `The new ${lost.join(' and ')} image does not fit where the old one was placed - it is back in its standard place.` : null)
+    // a place moved here and not saved yet stays, unless its image is gone or no longer fits there
+    setPlaces((current) => ({
+      header: samePlace(current.header, startPlaces.header) || lost.includes('header') || updated.imageIds.header === null ? updated.placement.header : current.header,
+      footer: samePlace(current.footer, startPlaces.footer) || lost.includes('footer') || updated.imageIds.footer === null ? updated.placement.footer : current.footer,
+    }))
+    setStartPlaces(updated.placement)
+  }
   const dirty =
+    !samePlace(places.header, startPlaces.header) ||
+    !samePlace(places.footer, startPlaces.footer) ||
     values.companyId !== start.companyId ||
     values.name !== start.name ||
     values.joiningType !== start.joiningType ||
@@ -163,6 +187,8 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
         const now = { name: updated.name, joiningType: updated.joiningType ?? '', companyId: String(updated.companyId ?? '') }
         setStart(now)
         setValues(now)
+        setStartPlaces(updated.placement)
+        setPlaces(updated.placement)
         setStartDoc(JSON.stringify(doc))
         setSaved(true)
         void refresh()
@@ -175,8 +201,10 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
     const joiningType = (values.joiningType || null) as JoiningType | null
     const body = doc as LetterDocument
     setSaved(false)
-    if (isNew) create.mutate({ kind, companyId: values.companyId ? Number(values.companyId) : null, name: values.name, body, imageIds: pickedIds, ...(joiningType && { joiningType }) })
-    else update.mutate({ id: template.id, companyId: values.companyId ? Number(values.companyId) : null, name: values.name, body, joiningType })
+    setPlaceNote(null)
+    const placed = { headerPlacement: places.header, footerPlacement: places.footer }
+    if (isNew) create.mutate({ kind, companyId: values.companyId ? Number(values.companyId) : null, name: values.name, body, imageIds: pickedIds, ...placed, ...(joiningType && { joiningType }) })
+    else update.mutate({ id: template.id, companyId: values.companyId ? Number(values.companyId) : null, name: values.name, body, joiningType, ...placed })
   }
 
   async function preview() {
@@ -188,6 +216,9 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
         companyId: values.companyId ? Number(values.companyId) : null,
         body: doc as LetterDocument,
         ...(isNew ? { imageIds: pickedIds } : { id: template.id }),
+        // as arranged on the paper just now, saved or not
+        headerPlacement: places.header,
+        footerPlacement: places.footer,
       })
       window.open(URL.createObjectURL(blob), '_blank', 'noopener')
     } catch (error) {
@@ -250,6 +281,11 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
       {saved && !dirty && (
         <p className="rounded-2xl bg-positive/10 px-4 py-2 text-sm text-positive-ink">Saved. Letters written from now on use this wording.</p>
       )}
+      {placeNote && (
+        <p role="status" className="rounded-2xl bg-gold-soft px-4 py-2 text-sm">
+          {placeNote}
+        </p>
+      )}
       <FormError error={create.error ?? update.error} />
       {previewError && (
         <p role="alert" className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm font-medium text-negative-ink">
@@ -274,6 +310,8 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
         header={headerImage}
         footer={footerImage}
         background={backgroundImage}
+        placement={places}
+        onPlacement={canChange ? (part, placement) => setPlaces((current) => ({ ...current, [part === 'HEADER' ? 'header' : 'footer']: placement })) : undefined}
         signature={signatureImage}
         candidateSigns={kind === 'LETTER_OF_INTENT' || kind === 'OFFER_LETTER'}
         // the template's settings, level with the paper (stays in view, below the toolbar, while scrolling the letter)
@@ -334,7 +372,12 @@ function TemplateForm({ template, kind, lists, companies, back }: { template: Te
                 optional={kind === 'PAYSLIP'}
                 companyHeader={!!company?.hasLogo}
                 canChange={canChange}
-                onPick={(field, imageId) => setPicked((current) => ({ ...current, [field]: imageId }))}
+                onPick={(field, imageId) => {
+                  setPicked((current) => ({ ...current, [field]: imageId }))
+                  // (a new template: an image taken away has no place any more)
+                  if (imageId === null && (field === 'header' || field === 'footer')) setPlaces((current) => ({ ...current, [field]: null }))
+                }}
+                onChanged={imagesChanged}
               />
             </div>
             {canChange && (

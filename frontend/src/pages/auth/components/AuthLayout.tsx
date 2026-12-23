@@ -8,10 +8,10 @@ export function AuthLayout({ eyebrow, title, children }: { eyebrow: string; titl
       <aside className="u-grain relative hidden flex-col justify-between overflow-hidden bg-hero px-12 py-14 text-hero-foreground lg:flex">
         <BrandMark onDark />
         <div className="max-w-lg">
-          <p className="text-sm font-medium text-hero-muted">People · onboarding · attendance</p>
+          <p className="text-sm font-medium text-hero-muted">Rashmi Group HR</p>
           <p className="mt-5 text-5xl leading-[1.12] font-light tracking-tight">
-            <span className="block">From offer letter</span>
-            <span className="block">to first day,</span>
+            <span className="block">Everything about</span>
+            <span className="block">your work,</span>
             <span className="relative mt-2 inline-block pb-1">
               in one place.
               <span aria-hidden className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-gold" />

@@ -18,6 +18,62 @@ export const PAGE = { width: 595.28, height: 841.89, side: 50 }
 // a full-page letterhead (background) leaves 126 pt above and 98 pt below the text - keep in step with letter-pdf.ts
 export const pageTop = (header: boolean, background = false) => (background ? 126 : header ? 118 : 50)
 export const pageBottom = (footer: boolean, background = false) => (background ? 98 : footer ? 70 : 50)
+
+// ---- A header / footer image placed by hand (the user, 2026-12-23) -------------------------------------------------
+// The template's creator drags and resizes the image on the first page; every page follows. Kept as its top-left
+// corner and width in points from the page's top-left corner - the height follows the image's proportions. None = the
+// standard place: fitted into 495 x 78 pt, 18 pt from the top (header) / 495 x 34 pt at the bottom margin (footer).
+// Keep the numbers in step with letter-pdf.ts (PLACED_*, placementProblem) - the server refuses what these let through.
+export type ImagePlacement = { x: number; y: number; width: number }
+export type PlacedPart = 'HEADER' | 'FOOTER'
+export type ImageSize = { width: number; height: number }
+// where an image is drawn on every page; `placed`: by hand (else the standard place)
+export type ImageBox = ImagePlacement & { height: number; placed: boolean }
+export const PLACED = { minWidth: 40, headerBottomMax: 300, footerTopMin: 540, headerGap: 22, footerGap: 8 }
+const STANDARD = { HEADER: { top: 18, height: 78 }, FOOTER: { top: PAGE.height - 70, height: 34 } }
+// places are kept to 1/100 pt
+const round = (n: number) => Math.round(n * 100) / 100
+
+export function imageBox(part: PlacedPart, placement: ImagePlacement | null, size: ImageSize): ImageBox {
+  const ratio = size.height / size.width
+  if (placement) return { ...placement, height: placement.width * ratio, placed: true }
+  const area = PAGE.width - 2 * PAGE.side
+  const width = Math.min(area, STANDARD[part].height / ratio)
+  return { x: PAGE.side + (area - width) / 2, y: STANDARD[part].top, width, height: width * ratio, placed: false }
+}
+
+// The part of the page an image of `part` may lie in: the header ends in the top 300 pt and the footer starts below
+// 540 pt, so every page keeps room for the letter
+const band = (part: PlacedPart) => (part === 'HEADER' ? { top: 0, bottom: PLACED.headerBottomMax } : { top: PLACED.footerTopMin, bottom: PAGE.height })
+// the widest the image can be there (by the page's width and by its own height in the band)
+const widest = (part: PlacedPart, size: ImageSize) => Math.min(PAGE.width, ((band(part).bottom - band(part).top) * size.width) / size.height)
+// (an image far taller than wide cannot be 40 pt wide there - it stays in the standard place)
+export const canPlace = (part: PlacedPart, size: ImageSize) => widest(part, size) >= PLACED.minWidth
+
+// The nearest place the image may have: on the page, inside its band, at least 40 pt wide. `pulled`: a corner is being
+// pulled - the edges it names (the right and / or the bottom) stay where they are while the width changes, the others
+// follow; without it the image is being moved, and keeps its width.
+export function fitPlacement(part: PlacedPart, asked: ImagePlacement, size: ImageSize, pulled?: { rightStays: boolean; bottomStays: boolean }): ImagePlacement {
+  const ratio = size.height / size.width
+  const { top, bottom } = band(part)
+  const right = asked.x + asked.width
+  const foot = asked.y + asked.width * ratio
+  // the room the width has from the edges that stay
+  const room = pulled ? Math.min(pulled.rightStays ? right : PAGE.width - asked.x, (pulled.bottomStays ? foot - top : bottom - asked.y) / ratio) : Infinity
+  const width = Math.max(Math.min(asked.width, room, widest(part, size)), Math.min(PLACED.minWidth, widest(part, size)))
+  const height = width * ratio
+  const x = pulled?.rightStays ? right - width : asked.x
+  const y = pulled?.bottomStays ? foot - height : asked.y
+  return { x: round(Math.min(Math.max(0, x), PAGE.width - width)), y: round(Math.min(Math.max(top, y), bottom - height)), width: round(width) }
+}
+
+// How much of every page the letterhead takes from the text, in points: a placed header pushes the text down to just
+// below it, a placed footer ends it just above - never inside the plain 50 pt margin
+export const textTop = (box: ImageBox | null, header: boolean, background = false) =>
+  !background && box?.placed ? Math.max(PAGE.side, box.y + box.height + PLACED.headerGap) : pageTop(header, background)
+export const textBottom = (box: ImageBox | null, footer: boolean, background = false) =>
+  !background && box?.placed ? Math.max(PAGE.side, PAGE.height - box.y + PLACED.footerGap) : pageBottom(footer, background)
+
 // CSS pixels per point, and the grey space between two sheets on screen
 export const PX = 96 / 72
 export const SHEET_GAP = 28
@@ -30,14 +86,15 @@ type PageBreak = {
   // inside a paragraph (an inline spacer before a line) or before a whole block
   inline: boolean
 }
-type PagesState = { breaks: PageBreak[]; pages: number; header: boolean; footer: boolean; background: boolean; runs: DecorationSet }
-type PagesMeta = Partial<Pick<PagesState, 'breaks' | 'pages' | 'header' | 'footer' | 'background'>>
+// `top` / `bottom`: what the letterhead takes from every page's text, in points (textTop / textBottom)
+type PagesState = { breaks: PageBreak[]; pages: number; top: number; bottom: number; runs: DecorationSet }
+type PagesMeta = Partial<Pick<PagesState, 'breaks' | 'pages' | 'top' | 'bottom'>>
 
 export const letterPagesKey = new PluginKey<PagesState>('letterPages')
 export const pageCount = (state: EditorState) => letterPagesKey.getState(state)?.pages ?? 1
-// Tell the editor whether the letter has a header / footer image (they change the text area of every page). Not a
-// step to undo - nor is what other parts add in reply (the empty line StarterKit keeps after a final block).
-export const setLetterhead = (view: EditorView, letterhead: { header: boolean; footer: boolean; background?: boolean }) =>
+// Tell the editor how much room the letterhead takes at the top and bottom of every page (it changes the text area).
+// Not a step to undo - nor is what other parts add in reply (the empty line StarterKit keeps after a final block).
+export const setLetterhead = (view: EditorView, letterhead: { top: number; bottom: number }) =>
   view.dispatch(view.state.tr.setMeta(letterPagesKey, letterhead satisfies PagesMeta).setMeta('addToHistory', false))
 
 // Every piece of text in a span (class letter-run): its line height is set there, from its own font (index.css)
@@ -58,7 +115,7 @@ export const LetterPages = Extension.create({
       new Plugin<PagesState>({
         key: letterPagesKey,
         state: {
-          init: (_, state) => ({ breaks: [], pages: 1, header: false, footer: false, background: false, runs: textRuns(state.doc) }),
+          init: (_, state) => ({ breaks: [], pages: 1, top: PAGE.side, bottom: PAGE.side, runs: textRuns(state.doc) }),
           apply: (tr, value) => {
             const meta = tr.getMeta(letterPagesKey) as PagesMeta | undefined
             let next = value
@@ -102,7 +159,7 @@ export const LetterPages = Extension.create({
             update: (view, previous) => {
               const now = letterPagesKey.getState(view.state)!
               const before = letterPagesKey.getState(previous)!
-              if (view.state.doc !== previous.doc || now.header !== before.header || now.footer !== before.footer || now.background !== before.background) schedule()
+              if (view.state.doc !== previous.doc || now.top !== before.top || now.bottom !== before.bottom) schedule()
             },
             destroy: () => {
               cancelAnimationFrame(frame)
@@ -189,7 +246,7 @@ function lineStart(view: EditorView, pieces: { node: Text; rects: DOMRect[] }[],
 // Measure the letter without pages and work out the page breaks; store them when they changed
 function measure(view: EditorView) {
   const state = letterPagesKey.getState(view.state)!
-  const height = (PAGE.height - pageTop(state.header, state.background) - pageBottom(state.footer, state.background)) * PX
+  const height = (PAGE.height - state.top - state.bottom) * PX
   const spacers = view.dom.querySelectorAll<HTMLElement>('.letter-page-spacer')
   spacers.forEach((s) => (s.style.display = 'none'))
   const breaks: PageBreak[] = []

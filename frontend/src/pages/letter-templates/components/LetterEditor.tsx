@@ -15,6 +15,7 @@ import {
   Italic,
   List,
   ListOrdered,
+  Move,
   Redo2,
   SeparatorHorizontal,
   Stamp,
@@ -23,14 +24,34 @@ import {
   Undo2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { InfoTip } from '@/components/InfoTip'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { LetterBlockView } from './LetterBlockView'
+import { type ArrangedPart, LetterheadArranger } from './LetterheadArranger'
 import { CandidateSignsContext, SignatureImageContext } from './letter-images-context'
 import { cn } from '@/lib/utils'
 import type { LetterBlockInfo, Placeholder } from './labels'
 import { DEFAULT_SIZE, LETTER_FONT_SIZES as SIZES, LETTER_FONTS as FONTS, parseFontSize } from './letter-fonts'
 import { applyTextStyle, Block, Field, PageBreak, shortLabel, SplitLine, TypingStyle } from './letter-nodes'
-import { LetterPages, PAGE, pageBottom, pageCount, pageTop, PX, setLetterhead, SHEET_GAP, SHEET_PITCH } from './letter-pages'
+import {
+  canPlace,
+  fitPlacement,
+  type ImageBox,
+  imageBox,
+  type ImagePlacement,
+  type ImageSize,
+  LetterPages,
+  PAGE,
+  pageBottom,
+  pageCount,
+  type PlacedPart,
+  PX,
+  setLetterhead,
+  SHEET_GAP,
+  SHEET_PITCH,
+  textBottom,
+  textTop,
+} from './letter-pages'
 
 // The letter template editor: A4 pages with the letterhead, edited like a Word document. Candidate details are
 // inserted as tags ([Candidate name]) from "Insert field"; the salary table and the stamp + signature are filled in when
@@ -55,6 +76,10 @@ type Props = {
   footer?: string | null
   // a full-page A4 letterhead drawn behind every page (instead of the header / footer)
   background?: string | null
+  // where the header / footer image sits when it was moved by hand (null = the standard place), and - for those who
+  // may change the template - what to do when it is moved ("Arrange letterhead"; null = back to the standard place)
+  placement?: { header: ImagePlacement | null; footer: ImagePlacement | null }
+  onPlacement?: ((part: PlacedPart, placement: ImagePlacement | null) => void) | undefined
   // the stamp + signature image, shown in the letter's signature block
   signature?: string | null
   // the candidate signs this kind of letter, beside the stamp
@@ -74,6 +99,8 @@ export function LetterEditor({
   header,
   footer,
   background = null,
+  placement = NOT_PLACED,
+  onPlacement,
   signature = null,
   candidateSigns = false,
   companyIdentity,
@@ -142,7 +169,32 @@ export function LetterEditor({
   const pages = useEditorState({ editor, selector: ({ editor: e }) => pageCount(e.state) })
   // the letterhead decides how much of each page the text has
   const { header: hasHeader, footer: hasFooter, background: hasBackground = false } = letterhead
-  useEffect(() => setLetterhead(editor.view, { header: hasHeader, footer: hasFooter, background: hasBackground }), [editor, hasHeader, hasFooter, hasBackground])
+  // where the header / footer image is drawn on every page - known once the image has loaded (its proportions)
+  const headerSize = useImageSize(hasBackground ? null : (header ?? null))
+  const footerSize = useImageSize(hasBackground ? null : (footer ?? null))
+  const headerBox = headerSize && imageBox('HEADER', placement.header, headerSize)
+  const footerBox = footerSize && imageBox('FOOTER', placement.footer, footerSize)
+  const top = textTop(headerBox, hasHeader, hasBackground)
+  const bottom = textBottom(footerBox, hasFooter, hasBackground)
+  useEffect(() => setLetterhead(editor.view, { top, bottom }), [editor, top, bottom])
+  // A place that the image it now has cannot take (another image was uploaded, cropped or chosen since it was moved -
+  // its proportions differ): the nearest place it can, or the standard one for an image that cannot be placed at all.
+  // Never a place that only differs by rounding - that would be a change nobody made.
+  useEffect(() => {
+    if (!onPlacement || hasBackground) return
+    for (const [part, placed, size] of [['HEADER', placement.header, headerSize], ['FOOTER', placement.footer, footerSize]] as const) {
+      if (!placed || !size) continue
+      const fitted = canPlace(part, size) ? fitPlacement(part, placed, size) : null
+      if (!fitted || Math.abs(fitted.x - placed.x) > 0.1 || Math.abs(fitted.y - placed.y) > 0.1 || Math.abs(fitted.width - placed.width) > 0.1) onPlacement(part, fitted)
+    }
+  }, [onPlacement, hasBackground, placement.header, placement.footer, headerSize, footerSize])
+  // "Arrange letterhead": the header / footer image on the first page can be dragged and resized
+  const [arranging, setArranging] = useState(false)
+  const arranged: Partial<Record<PlacedPart, ArrangedPart>> = {
+    ...(headerBox && headerSize && canPlace('HEADER', headerSize) && { HEADER: { box: headerBox, size: headerSize } }),
+    ...(footerBox && footerSize && canPlace('FOOTER', footerSize) && { FOOTER: { box: footerBox, size: footerSize } }),
+  }
+  const canArrange = editable && !!onPlacement && Object.keys(arranged).length > 0
   // useEditor reads `editable` only once - the access (accounts.me) may answer after the template, so follow it (no update
   // event: it is not a change of the letter)
   useEffect(() => editor.setEditable(editable, false), [editor, editable])
@@ -297,6 +349,27 @@ export function LetterEditor({
           <Divider />
           <Tool label="Undo" disabled={!active.canUndo} onClick={() => chain().undo().run()} icon={<Undo2 />} />
           <Tool label="Redo" disabled={!active.canRedo} onClick={() => chain().redo().run()} icon={<Redo2 />} />
+          {onPlacement && (
+            <>
+              <Divider />
+              <Tool
+                label={!canArrange ? 'Arrange letterhead - add a header or footer image first (not with a full-page letterhead)' : arranging ? 'Done arranging the letterhead' : 'Arrange letterhead - move or resize the header and footer images'}
+                text={arranging && canArrange ? 'Done arranging' : 'Arrange letterhead'}
+                on={arranging && canArrange}
+                disabled={!canArrange}
+                onClick={() => setArranging((now) => !now)}
+                icon={<Move />}
+              />
+              {arranging && canArrange && (
+                <InfoTip label="How arranging the letterhead works">
+                  On the first page, drag the header or footer to move it and pull a corner to resize it - every page follows, and the
+                  letter&apos;s text starts just below the header and ends just above the footer. An edge snaps to the page&apos;s edges, margins and
+                  centre (hold Alt to place it freely). With the keyboard: arrow keys move the selected image, + and − resize it (Shift for
+                  bigger steps). Reset on an image&apos;s label puts it back in its standard place. Save the template to keep the new place.
+                </InfoTip>
+              )}
+            </>
+          )}
         </div>
       )}
 
@@ -313,10 +386,21 @@ export function LetterEditor({
               editor.commands.focus('end')
             }}
           >
-            <Sheets payslip={blocks.some(b => b.name === 'pay_table')} companyIdentity={companyIdentity} pages={pages} letterhead={letterhead} header={header ?? null} footer={footer ?? null} background={background ?? null} />
+            <Sheets
+              payslip={blocks.some(b => b.name === 'pay_table')}
+              companyIdentity={companyIdentity}
+              pages={pages}
+              letterhead={letterhead}
+              header={header ?? null}
+              footer={footer ?? null}
+              background={background ?? null}
+              headerBox={headerBox}
+              footerBox={footerBox}
+              placed={{ header: placement.header !== null, footer: placement.footer !== null }}
+            />
             <div
               className="relative text-[10pt] text-black"
-              style={{ padding: `${pageTop(letterhead.header, letterhead.background)}pt ${PAGE.side}pt 0`, fontFamily: 'Roboto, sans-serif' }}
+              style={{ padding: `${top}pt ${PAGE.side}pt 0`, fontFamily: 'Roboto, sans-serif' }}
             >
               <SignatureImageContext value={signature}>
                 <CandidateSignsContext value={candidateSigns}>
@@ -324,6 +408,7 @@ export function LetterEditor({
                 </CandidateSignsContext>
               </SignatureImageContext>
             </div>
+            {arranging && canArrange && onPlacement && <LetterheadArranger parts={arranged} onPlace={onPlacement} onReset={(part) => onPlacement(part, null)} />}
           </div>
         </div>
         {aside}
@@ -332,9 +417,30 @@ export function LetterEditor({
   )
 }
 
+const NOT_PLACED = { header: null, footer: null }
+
+// An image's size in pixels once it has loaded - null until then, and without an image
+function useImageSize(src: string | null): ImageSize | null {
+  const [loaded, setLoaded] = useState<(ImageSize & { src: string }) | null>(null)
+  useEffect(() => {
+    if (!src) return
+    let current = true
+    const image = new Image()
+    image.onload = () => {
+      if (current && image.naturalWidth && image.naturalHeight) setLoaded({ src, width: image.naturalWidth, height: image.naturalHeight })
+    }
+    image.src = src
+    return () => {
+      current = false
+    }
+  }, [src])
+  return loaded && loaded.src === src ? loaded : null
+}
+
 // The sheets behind the text: white A4 pages with the header (and ":: 2 ::" from page 2) and the footer where the PDF
 // draws them - the header 18 pt from the top, fitted into 495 × 78 pt; the footer at the top of the bottom margin,
-// fitted into 495 × 34 pt.
+// fitted into 495 × 34 pt - or where each was placed by hand (`headerBox` / `footerBox`: where the image is drawn, once
+// its size is known).
 function Sheets({
   payslip,
   companyIdentity,
@@ -343,6 +449,9 @@ function Sheets({
   header,
   footer,
   background,
+  headerBox,
+  footerBox,
+  placed,
 }: {
   payslip: boolean
   companyIdentity?: Props['companyIdentity']
@@ -351,10 +460,13 @@ function Sheets({
   header: string | null
   footer: string | null
   background: string | null
+  headerBox: ImageBox | null
+  footerBox: ImageBox | null
+  // moved by hand: nothing is drawn until the image's size is known (never first in the standard place, then moved)
+  placed: { header: boolean; footer: boolean }
 }) {
   const width = PAGE.width - 2 * PAGE.side
-  // the header image's printed height (the page number goes 4 pt below it)
-  const [headerHeight, setHeaderHeight] = useState(0)
+  const at = (box: ImageBox) => ({ left: `${box.x}pt`, top: `${box.y}pt`, width: `${box.width}pt`, height: `${box.height}pt` })
   return Array.from({ length: pages }, (_, i) => (
     <div
       key={i}
@@ -367,34 +479,24 @@ function Sheets({
         {companyIdentity.hasLogo && <span className={cn('shrink-0', payslip ? 'h-[68pt] w-[132pt]' : 'h-[48pt] w-[80pt]')}>{companyIdentity.logo && <img src={companyIdentity.logo} alt="" className={cn('object-contain object-left-top', payslip ? 'h-[68pt] w-[126pt]' : 'h-[48pt] w-[70pt]')} />}</span>}
         <div className={cn('min-w-0 flex-1', payslip && companyIdentity.hasLogo && 'pt-[12pt]')}><p className={cn('mb-[4pt] font-bold', payslip ? 'text-[13pt]' : 'text-[11pt]')}>{companyIdentity.name}</p><p className={cn('leading-[1.1]', payslip ? 'text-[9pt]' : 'text-[8pt]')}>{companyIdentity.address}</p></div>
       </div>}
-      {!letterhead.background && letterhead.header && header && (
-        <img
-          src={header}
-          alt=""
-          className="absolute object-contain object-top"
-          style={{ top: '18pt', left: `${PAGE.side}pt`, width: `${width}pt`, height: '78pt' }}
-          onLoad={(e) => {
-            const img = e.currentTarget
-            if (i === 0 && img.naturalWidth) setHeaderHeight(Math.min(78, (width * img.naturalHeight) / img.naturalWidth))
-          }}
-        />
-      )}
+      {!letterhead.background && letterhead.header && header && (headerBox ? (
+        <img src={header} alt="" className="absolute" style={at(headerBox)} />
+      ) : !placed.header && (
+        <img src={header} alt="" className="absolute object-contain object-top" style={{ top: '18pt', left: `${PAGE.side}pt`, width: `${width}pt`, height: '78pt' }} />
+      ))}
       {i > 0 && (
         <p
           className="absolute inset-x-0 text-center text-[9pt] leading-none text-black"
-          style={{ top: `${letterhead.background ? 113 : 18 + (letterhead.header ? headerHeight + 4 : 0)}pt`, fontFamily: 'Roboto, sans-serif' }}
+          style={{ top: `${letterhead.background ? 113 : headerBox ? headerBox.y + headerBox.height + 4 : 18 + (letterhead.header ? 4 : 0)}pt`, fontFamily: 'Roboto, sans-serif' }}
         >
           :: {i + 1} ::
         </p>
       )}
-      {!letterhead.background && letterhead.footer && footer && (
-        <img
-          src={footer}
-          alt=""
-          className="absolute object-contain object-top"
-          style={{ top: `${PAGE.height - pageBottom(true)}pt`, left: `${PAGE.side}pt`, width: `${width}pt`, height: '34pt' }}
-        />
-      )}
+      {!letterhead.background && letterhead.footer && footer && (footerBox ? (
+        <img src={footer} alt="" className="absolute" style={at(footerBox)} />
+      ) : !placed.footer && (
+        <img src={footer} alt="" className="absolute object-contain object-top" style={{ top: `${PAGE.height - pageBottom(true)}pt`, left: `${PAGE.side}pt`, width: `${width}pt`, height: '34pt' }} />
+      ))}
     </div>
   ))
 }

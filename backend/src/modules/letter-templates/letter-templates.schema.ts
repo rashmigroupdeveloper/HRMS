@@ -71,6 +71,13 @@ export const templateImageInput = z.object({ id: idSchema, part: z.enum(TEMPLATE
 // Letterhead images already uploaded, picked by id (e.g. for a new template); each must be of its part
 export const templateImageIdsSchema = z.object({ header: idSchema.optional(), footer: idSchema.optional(), signature: idSchema.optional(), background: idSchema.optional() })
 
+// Where a header / footer image sits on the page (the user, 2026-12-23): its top-left corner and width in points from
+// the page's top-left corner (A4 = 595.28 x 841.89); the height follows the image. null = the standard place. Whether it
+// fits the page with its image is checked in the service (placementProblem, core/pdf/letter-pdf.ts).
+const pagePoint = z.number().min(0).max(842)
+export const imagePlacementSchema = z.object({ x: pagePoint, y: pagePoint, width: z.number().min(1).max(596) })
+const placementInputs = { headerPlacement: imagePlacementSchema.nullable().optional(), footerPlacement: imagePlacementSchema.nullable().optional() }
+
 // One uploaded letterhead image (a thumbnail when picking, or the template page)
 export const letterheadImageInput = z.object({ imageId: idSchema })
 
@@ -94,6 +101,8 @@ export const createTemplateInput = z.object({
   body: letterDocumentSchema,
   // letterhead images picked from the ones already uploaded (more can be uploaded once it is created)
   imageIds: templateImageIdsSchema.optional(),
+  // where the picked header / footer image sits (left out or null = the standard place)
+  ...placementInputs,
 })
 
 // Only the fields sent change; `joiningType: null` makes it the template for every joining type
@@ -104,6 +113,8 @@ export const updateTemplateInput = z.object({
   name: templateNameSchema.optional(),
   body: letterDocumentSchema.optional(),
   isActive: z.boolean().optional(),
+  // where the header / footer image sits: left out = as it is, null = back to the standard place
+  ...placementInputs,
 })
 
 // A PDF of the given (possibly unsaved) letter filled with example values; with the letterhead of template `id` if
@@ -115,4 +126,6 @@ export const previewTemplateInput = z.object({
   id: idSchema.optional(),
   // a template not created yet: the letterhead images picked for it
   imageIds: templateImageIdsSchema.optional(),
+  // the (possibly unsaved) place of the header / footer image: left out = the saved template's own, null = the standard place
+  ...placementInputs,
 })

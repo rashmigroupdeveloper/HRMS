@@ -4126,6 +4126,20 @@ needs: ...". Templates saved before the editor existed held text with `{{placeho
 and stored as a document when saved again. A table (the salary table) is kept on one page - if it does not fit below
 the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts`.
 
+**Placing and cropping the header / footer image (the user, 2026-12-23).** Without a place the header is fitted into
+495 × 78 pt, 18 pt from the top, and the footer into 495 × 34 pt at the bottom margin - as every template was before.
+The template's creator may move and resize either on the template page ("Arrange letterhead"): `placement { header,
+footer }`, each `{ x, y, width }` - the image's top-left corner and width in points from the page's top-left corner (A4
+= 595.28 × 841.89) - or `null` = the standard place. The height is not kept: it follows the image's proportions. It must
+fit (`placementProblem`, `core/pdf/letter-pdf.ts` - the editor follows the same limits, nothing is moved silently): on
+the page, at least 40 pt wide, the header ending in the top 300 pt and the footer starting below 540 pt, so every page
+keeps room for the letter. Every page then draws the image there; the text starts 22 pt below the header and ends 8 pt
+above the footer (never inside the plain 50 pt margin), and ":: 2 ::" sits 4 pt below the header. Kept per template (one
+image serves several templates), saved through `create` / `update`; used only with the template's own header / footer
+image - not with the company logo header or a full-page letterhead. Letters already written never change. **Cropping**
+needs no API of its own: the browser cuts the image and uploads the cut as a new image (`uploadImage`, named
+"<original> (cropped)"); the original stays in `letterTemplates.images`.
+
 ### `letterTemplates.list`
 - **HTTP:** `POST /api/rpc/letterTemplates/list` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: View.
@@ -4138,6 +4152,8 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
   (booleans), `imageIds` which ones (`null` = none; show one with `letterTemplates.image`); `missing` (2026-12-14):
   `('HEADER' | 'SIGNATURE')[]`, what keeps it from being ready - the page's badge names it ("Stamp + signature missing"); `ready` = a stamp + signature plus a custom header or the owner company logo (offers
   can be sent with it; the footer is optional - the user, 2026-12-14, replacing "footer and signature") - always true for a `PAYSLIP` template, which needs no letterhead (payroll stage 6, 2026-11-27). This flag describes letterhead readiness; payslip preview/release separately require an Earnings and deductions block and Net pay field.
+  `placement { header, footer }` (2026-12-23): where the header / footer image was placed by hand - each `{ x, y, width }` in
+  points or `null` = the standard place ("Placing and cropping", above).
   `example` is, for a table block (`ctc_table`; a payslip's `employee_details`, `pay_table`, `leave_table`), the example table the preview PDF prints -
   `{ kind: 'table', widths: (points | '*')[], rows: [[{ text, bold?, align?, colSpan?, shaded? }]] }` - so the editor
   can show it on the page; `null` for other blocks.
@@ -4169,8 +4185,8 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **Scope:** shared templates are visible with Letter templates View; company-bound templates need that area covering the whole owner company. Outside-company details return `404`.
 - **Input:** `{ id: number }`
 - **What it does:** returns `companyId` and `company { id, code, name }` (null for shared) alongside the fields below; filters company-owned templates by active-role access.
-- **Returns:** `{ id, kind, joiningType, name, body (the letter document), images, imageIds, ready, isActive, createdAt,
-  createdBy, updatedAt, updatedBy, placeholders, blocks }` (`images` / `imageIds` and `blocks` with their `example`, as
+- **Returns:** `{ id, kind, joiningType, name, body (the letter document), images, imageIds, placement, ready, isActive, createdAt,
+  createdBy, updatedAt, updatedBy, placeholders, blocks }` (`images` / `imageIds` / `placement` and `blocks` with their `example`, as
   in `list`)
 - **Errors:** `400` invalid input · `404 NOT_FOUND`.
 
@@ -4181,10 +4197,12 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **Input:** `{ kind: LetterKind, joiningType?: JoiningType, name: string (1-100, unique), body: letter document
   (not empty), imageIds?: { header?: number, footer?: number, signature?: number } }` - letterhead images picked from
   the ones uploaded before (`letterTemplates.images`); each must be of its part and pass the retained-artwork
-  structure/pixel-stream checks before selection.
+  structure/pixel-stream checks before selection. `headerPlacement?` / `footerPlacement?: { x, y, width } | null`
+  (2026-12-23): where the picked header / footer sits (left out or null = the standard place), checked against that image.
 - **Returns:** the template (shape of `get`), active.
 - **Errors:** `400` invalid input (an unknown node / mark, an empty letter), a field / block the letter kind does not
-  have ("Unknown fields in the letter: ..."), a picked image of another part, or damaged/unsupported picked artwork · `404 NOT_FOUND` unknown image ·
+  have ("Unknown fields in the letter: ..."), a picked image of another part, damaged/unsupported picked artwork, or a place
+  without its image / that does not fit the page (it says which way: too small, off the page, too far down / up) · `404 NOT_FOUND` unknown image ·
   `409 CONFLICT` name already used.
 
 - **Company ownership (2026-12-01):** optional nullable `companyId`; null is shared, omitted on update preserves the current owner. Changing ownership after creation returns `409`, even before use, so concurrent document issuance cannot race a reassignment; create a separate template instead.
@@ -4193,10 +4211,12 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **HTTP:** `POST /api/rpc/letterTemplates/update` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: Edit.
 - **Scope:** shared templates need group-wide Letter templates Edit; company-bound templates need Edit for the whole company. Ownership is immutable after creation to keep concurrent document issuance in the original company.
-- **Input:** `{ id: number, joiningType?: JoiningType | null, name?, body?, isActive?: boolean }` (rules as `create`;
-  `joiningType: null` = suggested for none)
+- **Input:** `{ id: number, joiningType?: JoiningType | null, name?, body?, isActive?: boolean, headerPlacement?,
+  footerPlacement?: { x, y, width } | null }` (rules as `create`; `joiningType: null` = suggested for none; a placement
+  left out = as it is, `null` = back to the standard place)
 - **Returns:** the template.
-- **What it does:** changes the wording / name / joining type, or retires / re-activates it. Applies to letters sent
+- **What it does:** changes the wording / name / joining type, moves the header / footer image (2026-12-23 - checked
+  against the image the template has; "Placing and cropping", above), or retires / re-activates it. Applies to letters sent
   from now on.
 - **Errors:** as `create` · `404 NOT_FOUND`.
 
@@ -4206,7 +4226,10 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **HTTP:** `POST /api/rpc/letterTemplates/preview` · **Code:** `backend/src/modules/letter-templates/`
 - **Access:** Letter templates: View.
 - **Scope:** shared templates are visible with Letter templates View; company-bound templates need that area covering the whole owner company. Outside-company details return `404`.
-- **Input:** `{ kind: LetterKind, body: letter document, id?: number, imageIds?: { header?, footer?, signature? } }`
+- **Input:** `{ kind: LetterKind, body: letter document, id?: number, imageIds?: { header?, footer?, signature? },
+  headerPlacement?, footerPlacement?: { x, y, width } | null }` - the placements (2026-12-23): the header / footer as
+  arranged on the page just now, saved or not; left out = the saved template's own, `null` = the standard place. Checked
+  like a saved one (`400` when it does not fit); ignored for a part without an image.
 - **Returns:** a PDF file.
 - **What it does:** the given (possibly unsaved) wording filled with example values, on the letterhead of template
   `id` when given - the template being edited - or, for a template not created yet, on the images picked for it
@@ -4232,7 +4255,9 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
   that part; the previous one is **kept** (never erased - decided 2026-11-13) and can be picked again with `setImage`.
   Each upload is a new letterhead image (`letterTemplates.images`), stored as
   `letter-templates/<template id>-<name>/<part>/<date>_<random>.<ext>`. Offers can be sent with the template once all
-  three are there.
+  three are there. Also how a **cropped** header / footer is saved (2026-12-23): the browser cuts the image and uploads
+  the cut. A header / footer placed by hand stays where it is when the new image fits there (its width kept, its height
+  following the new proportions); when it does not, its place goes back to the standard one (`placement` null in the answer).
 - **Errors:** `400` invalid input, empty / too big, not PNG / JPG, or damaged/unsupported image data · `404 NOT_FOUND` unknown template.
 
 ### `letterTemplates.setImage`
@@ -4243,7 +4268,8 @@ the text it starts on the next page. Layout: `backend/src/core/pdf/letter-pdf.ts
 - **Returns:** the template (shape of `get`).
 - **What it does:** uses a letterhead image uploaded before (for this or another template) as the template's image of
   that part. One image can serve several templates; the image it replaces is kept. Retained artwork is validated
-  before selection; damaged images must be uploaded again.
+  before selection; damaged images must be uploaded again. A header / footer placed by hand (2026-12-23) keeps its place
+  when the chosen image fits there, else goes back to the standard place; clearing the part (`imageId: null`) forgets it.
 - **Errors:** `400` invalid input, wrong image part, or damaged/unsupported image data · `404 NOT_FOUND` unknown template or image.
 
 - **Revert/remove (2026-12-01):** `imageId` accepts null to clear the selected part without deleting its retained asset. Clearing HEADER restores company default branding. The same owner-company/shared edit gates apply.

@@ -57,7 +57,8 @@ function checkPng(bytes: Uint8Array) {
   if (offset !== pixels.length) throw new Error('Invalid PNG pixel length')
 }
 
-export async function validateLetterImage(bytes: Uint8Array): Promise<'image/png' | 'image/jpeg'> {
+// The image's type and its size in pixels, once it has passed the checks
+async function readLetterImage(bytes: Uint8Array) {
   try {
     const type = detectFileType(bytes)
     if (type === 'image/png') checkPng(bytes)
@@ -69,8 +70,18 @@ export async function validateLetterImage(bytes: Uint8Array): Promise<'image/png
     const image = type === 'image/png' ? await pdf.embedPng(source) : await pdf.embedJpg(source)
     if (!image.width || !image.height || image.width * image.height > 16_000_000) throw new Error('Invalid image dimensions')
     if (type === 'image/jpeg' && (bytes.at(-2) !== 0xff || bytes.at(-1) !== 0xd9)) throw new Error('Incomplete JPEG')
-    return type
+    return { type, width: image.width, height: image.height }
   } catch (cause) {
     throw new InvalidLetterImageError(cause)
   }
+}
+
+export async function validateLetterImage(bytes: Uint8Array): Promise<'image/png' | 'image/jpeg'> {
+  return (await readLetterImage(bytes)).type
+}
+
+// The image's size in pixels (checked like validateLetterImage) - a placed header / footer's height follows from it
+export async function letterImageSize(bytes: Uint8Array): Promise<{ width: number; height: number }> {
+  const { width, height } = await readLetterImage(bytes)
+  return { width, height }
 }

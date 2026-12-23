@@ -134,18 +134,25 @@ export function FieldInput({
         )
     }
   })()
+  // three rows shared with the other fields of the grid row (subgrid): label, control, notes - so a label that wraps
+  // onto two lines does not push its own box below the boxes beside it; the label sits at the bottom of its row
   return (
-    <div className={cn('min-w-0 space-y-1', field.wide && '@md:col-span-2')}>
-      <div className="flex min-h-4 items-center gap-0.5">
-        <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">
+    <div className={cn('row-span-3 grid min-w-0 grid-rows-subgrid content-start gap-y-1', field.wide && '@md:col-span-2')}>
+      <div className="flex min-h-4 items-end gap-0.5 self-end">
+        {/* block, not flex: the star follows the label's last word when the label wraps */}
+        <Label htmlFor={id} className="block text-xs leading-snug font-medium text-muted-foreground">
           {field.label}
-          {field.required && <span className="text-negative-ink">*</span>}
+          {field.required && <span className="ml-0.5 text-negative-ink">*</span>}
         </Label>
         {field.info && <InfoTip label={`About ${field.label}`} className="-my-1.5 size-6">{field.info}</InfoTip>}
       </div>
       {control}
-      {field.error && <p id={`${id}-error`} className="text-xs leading-snug text-negative-ink">{field.error}</p>}
-      {field.hint && <p className="text-xs leading-snug text-muted-foreground">{field.hint}</p>}
+      {(field.error || field.hint) && (
+        <div className="space-y-1">
+          {field.error && <p id={`${id}-error`} className="text-xs leading-snug text-negative-ink">{field.error}</p>}
+          {field.hint && <p className="text-xs leading-snug text-muted-foreground">{field.hint}</p>}
+        </div>
+      )}
     </div>
   )
 }
@@ -174,7 +181,8 @@ export function FieldsGrid({
   // columns by the room the form has (container queries), not the screen: 1 on a phone, up to 4 in a wide card
   const grid = (list: FieldDef[]) => (
     <div className="@container">
-      <div className="grid gap-x-3 gap-y-2.5 @md:grid-cols-2 @lg:grid-cols-3 @2xl:grid-cols-4">{list.map(input)}</div>
+      {/* gap-y-2: each field's own notes row adds 4px more, so rows stay about as far apart as before */}
+      <div className="grid gap-x-3 gap-y-2 @md:grid-cols-2 @lg:grid-cols-3 @2xl:grid-cols-4">{list.map(input)}</div>
     </div>
   )
 

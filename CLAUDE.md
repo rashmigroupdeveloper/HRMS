@@ -1220,6 +1220,19 @@ stored artwork/PDFs. Readiness metadata still describes configured parts; render
 
 The header image control offers **Use company default** to clear an override; other selected parts offer **Remove image**. Assets stay in the catalogue for reuse. These controls use the existing scoped `letterTemplates.setImage` API with nullable imageId.
 
+**Placing and cropping the header / footer image (the user, 2026-12-23):** the template's creator moves and resizes the
+header and the footer on the editor's first page ("Arrange letterhead": drag, pull a corner, proportions kept, edge to
+edge too) - `LetterTemplate.headerX / headerY / headerWidth` and `footerX / footerY / footerWidth` in points, the height
+following the image; empty = the standard place (495 x 78 pt at the top, 495 x 34 pt at the bottom), as every template
+before. Per template, saved with it (`letterTemplates.create` / `update`; the preview takes the unsaved place). ONE rule
+for what fits, `placementProblem` (`core/pdf/letter-pdf.ts`), mirrored in the editor's `letter-pages.ts` - on the page, at
+least 40 pt wide, the header ending in the top 300 pt, the footer starting below 540 pt; the server refuses anything
+else and never moves an image by itself. The text starts 22 pt below a placed header and ends 8 pt above a placed footer
+on every page, in the editor and the PDF alike. Only with the template's own image: not with the company logo header or
+a full-page letterhead; a new image keeps the place when it fits there, else it is back in the standard place. A **crop**
+is cut in the browser and uploaded as a new image through `letterTemplates.uploadImage` ("<name> (cropped)") - the
+original stays to choose, nothing is cut on the server and no library was added. The stamp is not placed or cropped.
+
 ### Department names (2026-12-12)
 
 Department creation, renaming and the Employee Master importer use `departmentsService.departmentNameKey`.
