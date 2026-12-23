@@ -297,6 +297,59 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect(await prisma.employeeSalary.count({where:{employeeId:row.employeeId!}})).toBe(1)
     await progress('JOINED', 0, row.employeeId)
   })
+  // the user, 2026-12-23: HR hears of the candidate's answer - who added the candidate, who sent the letter, the HR Head
+  it('e-mails HR and the HR Head once each when the candidate accepts or declines, never the pay', async () => {
+    const c = await candidate(true)
+    await storeReviewFile(c.id)
+    const r = await submit(c.id,true)
+    await decideApproval(r.id,1,'APPROVE',undefined,userWith(hod,[]))
+    await hrHeadApproves(r.id,c.id)
+    await decideApproval(r.id,3,'APPROVE',undefined,ceo)
+    const creator = await createEmployee(place), sender = await createEmployee(place)
+    const address = (who: string) => `${who}-${randomUUID()}@example.test`
+    const emails = { creator: address('creator'), sender: address('sender'), hrHead: address('hrhead') }
+    await prisma.employee.update({where:{id:creator.id},data:{workEmail:emails.creator}})
+    await prisma.employee.update({where:{id:sender.id},data:{workEmail:emails.sender}})
+    await prisma.employee.update({where:{id:hrHead.employeeId},data:{workEmail:emails.hrHead}})
+    await prisma.candidate.update({where:{id:c.id},data:{createdById:creator.id}})
+    const code = '731905', name = `QA candidate ${company.code}`, proof = {ip:null,userAgent:null}
+    // the sent letter's token, with a known code and sent by `sentById`
+    const ready = async (link: string, kind: 'LETTER_OF_INTENT' | 'OFFER_LETTER', sentById: number) => {
+      const letter = await prisma.offerLetter.findFirstOrThrow({where:{candidateId:c.id,kind}})
+      await prisma.offerLetter.update({where:{id:letter.id},data:{sentById,otpHash:createHash('sha256').update(`${letter.id}:${code}`).digest('hex'),otpValidUntil:new Date(Date.now()+60000)}})
+      return new URL(link).pathname.split('/').at(-1)!
+    }
+    const mails = vi.spyOn(mailer,'sendMail')
+    const toHr = () => mails.mock.calls.map(([m])=>m).filter(m=>m.kind==='CANDIDATE_ANSWERED')
+    try {
+      const sent = await offerLettersService.sendOffer(c.id,loi,hr)
+      const loiToken = await ready(sent.link,'LETTER_OF_INTENT',sender.id)
+      await expect(offerLettersService.acceptOnline({token:loiToken,code:'000000',name},proof)).rejects.toThrow('Wrong code')
+      await offerLettersService.acceptOnline({token:loiToken,code,name},proof)
+      await vi.waitFor(()=>expect(toHr()).toHaveLength(3))
+      expect(toHr().map(m=>m.to).sort()).toEqual(Object.values(emails).sort())
+      for(const mail of toHr()) {
+        expect(mail.subject).toContain('accepted the Letter of Intent')
+        expect(mail.text).toContain(`/manage/onboarding/${c.id}`)
+        expect(mail.text).not.toMatch(/2,?400,?000|24,00,000|CTC|salary/i)
+        expect(mail.attachments).toBeUndefined()
+      }
+      mails.mockClear()
+      // the creator sends the formal offer too: one e-mail, not two
+      const formal = await offerLettersService.sendOffer(c.id,offer,hr)
+      const offerToken = await ready(formal.link,'OFFER_LETTER',creator.id)
+      await offerLettersService.declineOnline({token:offerToken,code,reason:'Took another role'},proof)
+      await vi.waitFor(()=>expect(toHr()).toHaveLength(2))
+      expect(toHr().map(m=>m.to).sort()).toEqual([emails.creator,emails.hrHead].sort())
+      for(const mail of toHr()) {
+        expect(mail.subject).toContain('declined the offer letter')
+        expect(mail.text).toContain('Took another role')
+      }
+    } finally {
+      mails.mockRestore()
+      await prisma.employee.update({where:{id:hrHead.employeeId},data:{workEmail:null}})
+    }
+  })
   it('requires the correct sequential approver, records return/reject, and locks the approved offer to Master Control', async () => {
     const c = await candidate()
     let r = await submit(c.id,false)

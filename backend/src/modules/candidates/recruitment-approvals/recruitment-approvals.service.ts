@@ -518,6 +518,12 @@ async function mailChange(ids:number[],candidateName:string,candidateId:number,l
   }
 }
 export async function hasRecruitmentApproval(candidateId:number,db:DbClient=prisma) {return !!await recruitmentRepository.findCurrent(candidateId,db)}
+// The HR Head of the candidate's newest review, told of the candidate's answer (2026-12-23): the one it names, or on a
+// review sent before 2026-12-18 (no name) whoever decided the HR Head step; null without a review
+export async function reviewHrHeadOf(candidateId:number,db:DbClient=prisma) {
+  const row=await recruitmentRepository.findCurrent(candidateId,db)
+  return row?.hrHeadId??row?.request.steps.find(s=>s.stepNo===3)?.decidedById??null
+}
 export function hasOnlineLoi(c:Candidate,tx:DbClient) {return !!c.loiAcceptedAt&&c.loiAcceptedById===0?hasOnlineLetter(c.id,'LETTER_OF_INTENT',tx):Promise.resolve(false)}
 export function hasOnlineOffer(c:Candidate,tx:DbClient) {return !!c.acceptedAt&&c.acceptedById===0?hasOnlineLetter(c.id,'OFFER_LETTER',tx):Promise.resolve(false)}
 async function hasOnlineLetter(id:number,kind:'LETTER_OF_INTENT'|'OFFER_LETTER',tx:DbClient) {

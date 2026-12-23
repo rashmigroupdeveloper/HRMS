@@ -2940,6 +2940,10 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   and the e-mail carries its link (`APP_URL/joining-form/<token>`, the same token); without it, the e-mail says HR will
   send the link (2026-11-20). The e-mail is
   started in the background (the answer does not wait for it); a failure is only logged on the server.
+  HR is told too (the user, 2026-12-23, e-mail kind `CANDIDATE_ANSWERED`): the HR person who added the candidate, the one
+  who sent this letter and the HR Head of the newest hiring review - one e-mail each, still employed, work e-mail (else
+  personal) - with the position, company, joining date, time, next step and a link to the candidate; never the pay. Also
+  in the background. An acceptance on paper (`candidates.accept`) tells nobody: HR records it.
 - **Errors:** `400` invalid input, code expired / not requested / wrong ("N tries left"), or the name does not match
   · `404 NOT_FOUND` · `409 CONFLICT` not `OPEN`. Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
 
@@ -2950,7 +2954,8 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Input:** `{ token: string, code: string (6 digits), reason?: string (1-500) }`
 - **Returns:** the page view, `state: DECLINED`.
 - **What it does:** the candidate declines online; the letter keeps the proof and the reason, and the candidate becomes
-  `DECLINED` by System with `closeReason` "Declined online: <reason>".
+  `DECLINED` by System with `closeReason` "Declined online: <reason>". The same HR people as for `accept` are e-mailed, with
+  the reason (2026-12-23).
 - **Errors:** as `accept` (without the name check). Â· `409` "This offer was changed a moment ago" - the status changed since it was read (a candidate's answer and HR's change at the same moment - 2026-11-23)
 
 ### `candidates.portal.signIn`

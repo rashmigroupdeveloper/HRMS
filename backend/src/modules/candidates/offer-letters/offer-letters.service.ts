@@ -1,6 +1,6 @@
 import { serializeAuditedDecision } from '#core/audit/capture'
 import { assertCapacity } from '../approved-positions/approved-positions.service.js'
-import { approvedLoiTemplate, hasRecruitmentApproval, hasOnlineLoi, requireApprovedOffer, reviewLoiFor } from '../recruitment-approvals/recruitment-approvals.service.js'
+import { approvedLoiTemplate, hasRecruitmentApproval, hasOnlineLoi, requireApprovedOffer, reviewHrHeadOf, reviewLoiFor } from '../recruitment-approvals/recruitment-approvals.service.js'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { env } from '#core/config/env'
@@ -803,7 +803,67 @@ export async function acceptOnline({ token, code, name }: z.infer<typeof acceptO
   void emailAcceptance(candidate, letter, token, { acceptedAt, name: name.trim(), ip: proof.ip }).catch((error: unknown) =>
     console.error(`[mail] the acceptance e-mail for offer letter ${letter.id} failed:`, error),
   )
+  tellHr(candidate, letter, { accepted: true, at: acceptedAt })
   return viewByToken(token)
+}
+
+type Answer = { accepted: boolean; at: Date; reason?: string | undefined }
+
+// Started in the background, apart from the candidate's own e-mail: neither can stop the other or the answer
+function tellHr(candidate: Candidate, letter: LetterRow, answer: Answer) {
+  void emailHrAnswer(candidate, letter, answer).catch((error: unknown) =>
+    console.error(`[mail] the e-mail to HR about the answer to offer letter ${letter.id} failed:`, error),
+  )
+}
+
+// The candidate answered online (the user, 2026-12-23): told to the HR person who added the candidate, the one who sent
+// this letter and the hiring review's HR Head - each once, while still employed and with an address on record. Never the
+// pay. An acceptance on paper is recorded by HR themselves, so it tells nobody.
+async function emailHrAnswer(candidate: Candidate, letter: LetterRow, { accepted, at, reason }: Answer) {
+  const ids = [candidate.createdById, letter.sentById, await reviewHrHeadOf(candidate.id)]
+  const people = [...new Set(ids.filter((id): id is number => id !== null && id !== SYSTEM_ACTOR))]
+  const contacts = (await employeesService.listMailContacts(people)).filter((c) => c.status === 'ACTIVE' || c.status === 'ON_NOTICE')
+  if (!contacts.length) {
+    console.warn(`[mail] candidate ${candidate.id} answered offer letter ${letter.id}, but nobody in HR has an e-mail address to be told`)
+    return
+  }
+  const word = isLoi(letter) ? 'Letter of Intent' : 'offer letter'
+  const verb = accepted ? 'accepted' : 'declined'
+  const next = !accepted
+    ? null
+    : isLoi(letter)
+      ? 'Next step: send the formal offer, or go straight to the joining form.'
+      : candidate.joiningFormOnAcceptance
+        ? 'Next step: the candidate has the link to the joining form; you review it once it is submitted.'
+        : 'Next step: send the candidate the link to the joining form.'
+  // one e-mail each: one that fails does not stop the others (sendMail keeps it for another try)
+  const results = await Promise.allSettled(
+    contacts.map((contact) =>
+      sendMail({
+        kind: 'CANDIDATE_ANSWERED',
+        to: contact.email,
+        subject: `${fullName(candidate)} ${verb} the ${word} (${numberOf(letter, candidate)})`,
+        text: [
+          `Dear ${contact.name},`,
+          '',
+          `${fullName(candidate)} ${verb} the ${word} online on ${acceptedTime(at)}.`,
+          '',
+          `Position:     ${candidate.designation.name}`,
+          `Company:      ${candidate.company.name}`,
+          `Joining date: ${letterTemplatesService.letterDate(candidate.proposedJoiningDate)}`,
+          ...(accepted ? [] : [`Reason:       ${reason || 'not given'}`]),
+          ...(next ? ['', next] : []),
+          '',
+          `Open the candidate: ${env.APP_URL.replace(/\/$/, '')}/manage/onboarding/${candidate.id}`,
+          '',
+          'RashmiOne',
+        ].join('\n'),
+      }),
+    ),
+  )
+  for (const result of results) {
+    if (result.status === 'rejected') console.error(`[mail] an e-mail to HR about offer letter ${letter.id} failed:`, result.reason)
+  }
 }
 
 const acceptedTime = (date: Date) =>
@@ -860,12 +920,13 @@ export async function declineOnline({ token, code, reason }: z.infer<typeof decl
   const { letter, candidate, state } = await findByToken(token)
   assertOpen(state)
   await checkCode(letter, code)
+  const declinedAt = new Date()
   await prisma.$transaction(async (tx) => {
     await offerLettersRepository.update(
       letter.id,
       {
         response: 'DECLINED',
-        respondedAt: new Date(),
+        respondedAt: declinedAt,
         respondedById: SYSTEM_ACTOR,
         responseIp: proof.ip,
         responseUserAgent: proof.userAgent?.slice(0, 500) ?? null,
@@ -878,5 +939,6 @@ export async function declineOnline({ token, code, reason }: z.infer<typeof decl
     )
     await candidatesService.recordOfferDeclined(candidate.id, reason ? `Declined online: ${reason}` : 'Declined online', SYSTEM_ACTOR, tx)
   })
+  tellHr(candidate, letter, { accepted: false, at: declinedAt, reason })
   return viewByToken(token)
 }
