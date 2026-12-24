@@ -1,7 +1,7 @@
 import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { ExportButton } from '@/components/ExportButton'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, IndianRupee, Layers, Plus, Search, SlidersHorizontal, Upload, UserCog, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckSquare, ChevronLeft, ChevronRight, Columns3, IndianRupee, Layers, Plus, Search, SlidersHorizontal, Upload, UserCog, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { EmployeePicker, type PickedEmployee } from '@/components/EmployeePicker'
@@ -106,6 +106,8 @@ export function EmployeeRecordsView() {
   const [loadingSalaries, setLoadingSalaries] = useState(false)
   const maySalaries = can('SALARY', 'WRITE') && can('EMPLOYEES', 'READ')
   const [ticked, setTicked] = useState<Map<string, BulkPerson>>(() => new Map())
+  const [selecting, setSelecting] = useState(false)
+  const showSelect = canTick && selecting
   const [bulkOpen, setBulkOpen] = useState(false)
   const [hodOpen, setHodOpen] = useState(false)
 
@@ -265,7 +267,7 @@ export function EmployeeRecordsView() {
   // the table's header row - also on the skeleton while the list loads
   const head = (
     <TableRow>
-      {canTick && (
+      {showSelect && (
         <TableHead className="w-10">
           <Checkbox
             aria-label={allPage ? 'Untick employees on this page' : 'Tick eligible employees on this page'}
@@ -378,6 +380,19 @@ export function EmployeeRecordsView() {
           <Button variant="secondary" className="h-10 rounded-full px-4" aria-expanded={columnsOpen} onClick={() => setColumnsOpen((open) => !open)}>
             <Columns3 /> Columns
           </Button>
+          {canTick && (
+            <Button
+              variant={selecting ? 'default' : 'secondary'}
+              className="h-10 rounded-full px-4"
+              aria-pressed={selecting}
+              onClick={() => {
+                if (selecting) setTicked(new Map())
+                setSelecting((on) => !on)
+              }}
+            >
+              <CheckSquare /> {selecting ? 'Done selecting' : 'Select'}
+            </Button>
+          )}
           <SavedViews
             current={params}
             onOpen={(query) => {
@@ -435,7 +450,7 @@ export function EmployeeRecordsView() {
           </div>
         )}
 
-        {canTick && ticked.size > 0 && (
+        {showSelect && ticked.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-gold-soft/60 px-3.5 py-2 text-sm">
             <span className="font-medium tabular-nums">
               {ticked.size} employee{ticked.size === 1 ? '' : 's'} ticked
@@ -459,7 +474,7 @@ export function EmployeeRecordsView() {
         {list.isPending ? (
           <RecordsTableSkeleton
             head={head}
-            selectable={canTick}
+            selectable={showSelect}
             columns={COLUMNS.filter((c) => shownColumns.includes(c.id)).map((c) => ({ className: columnClass(c.id), ...CELL_SHAPE[c.id] }))}
             label="Loading employees"
           />
@@ -491,7 +506,7 @@ export function EmployeeRecordsView() {
                     className="group cursor-pointer"
                     onClick={() => void navigate(`/manage/employees/${e.employeeCode}`)}
                   >
-                    {canTick && (
+                    {showSelect && (
                       <TableCell className="w-10" onClick={(ev) => ev.stopPropagation()}>
                         <Checkbox
                           aria-label={`Tick ${e.name}`}

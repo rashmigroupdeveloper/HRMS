@@ -45,6 +45,7 @@ import { JoiningDialog } from './components/JoiningDialog'
 import { JoiningFormTab } from './components/JoiningFormTab'
 import {
   type Candidate,
+  candidateCode,
   candidatePlace,
   CLOSED_STATUSES,
   EMPLOYMENT_TYPE,
@@ -261,7 +262,7 @@ function CandidatePanel({ id }: { id: number }) {
               {!canChange && <span className="rounded-full bg-hero-foreground/10 px-2.5 py-0.5 text-xs text-hero-foreground">View only</span>}
             </div>
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-hero-foreground/75">
-              <span>#{c.id}</span>
+              <span>{candidateCode(c.id)}</span>
               <span className="flex items-center gap-1">
                 <BriefcaseBusiness className="size-3.5" /> {c.designation.name}
               </span>
