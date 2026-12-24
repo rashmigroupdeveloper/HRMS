@@ -31,7 +31,9 @@ export function Recruiting({rows}:{rows:CandidateRow[]}) {
   return <Insight scene="hills" title="Offers and openings">
     <FormError error={positions.error}/>
     {positions.data && <Stat to="/manage/approved-vacancies" label="Available openings" n={positions.data.reduce((n,p)=>n+p.available,0)}/>}
-    <Stat to="/manage/onboarding?stage=offered" label="LOI or offer sent" n={rows.filter(r=>r.status==='OFFERED'||r.status==='LOI_ACCEPTED').length}/>
+    {/* the same stages as the Onboarding page's strip - each count opens the list it counts */}
+    <Stat to="/manage/onboarding?stage=offered" label="LOI or offer sent" n={rows.filter(r=>r.status==='OFFERED').length}/>
+    <Stat to="/manage/onboarding?stage=loiaccepted" label="LOI accepted" n={rows.filter(r=>r.status==='LOI_ACCEPTED').length}/>
     <Stat to="/manage/onboarding?stage=prejoining" label="Awaiting joining" n={rows.filter(r=>r.status==='ACCEPTED').length}/>
     <Stat to="/manage/onboarding?stage=joined" label="Joined" n={rows.filter(r=>r.status==='JOINED').length}/>
   </Insight>
