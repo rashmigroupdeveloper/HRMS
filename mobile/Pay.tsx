@@ -4,7 +4,7 @@ import { InrLine } from './InrRate'
 import { useWalletSound } from './WalletSound'
 import { Easing, ScrollView, PanResponder, Platform, Animated, Text, View } from 'react-native'
 import { usePersonal } from './Choices'
-import { Volume2, VolumeX, ArrowUpRight, Eye, EyeOff, ShieldCheck } from 'lucide-react-native'
+import { ArrowUpRight, Eye, EyeOff, ShieldCheck } from 'lucide-react-native'
 import Svg, { Circle, G, Path, Defs, Stop, LinearGradient, Rect } from 'react-native-svg'
 import { feedback, useReduced, Rise, PrivateText, Tap, useFloat, Turn, Unfold } from './Motion'
 import { Segments, ui as s } from './Workspace'
@@ -867,7 +867,6 @@ export function Pay({
   live?: LiveData
 }) {
   const [tab, setTab] = useState(0)
-  const { choices, change } = usePersonal()
   const [requested, select] = useState(initial)
   const index = Math.min(requested, Math.max(0, (live ? (live.slips?.length ?? 0) : samplePay.length) - 1))
   const months = useRef<React.ComponentRef<typeof ScrollView>>(null)
@@ -1107,15 +1106,6 @@ export function Pay({
                     )}
                   </Text>
                 </View>
-                <Tap
-                  label={choices.sound ? 'Mute wallet' : 'Enable wallet sound'}
-                  onPress={() => change('sound', !choices.sound)}
-                >
-                  <View style={[s.inline, { gap: 5, minHeight: 38, paddingHorizontal: 8 }]}>
-                    {choices.sound ? <Volume2 size={16} color={ink} /> : <VolumeX size={16} color={ink} />}
-                    <Text style={s.label}>{choices.sound ? 'Sound on' : 'Muted'}</Text>
-                  </View>
-                </Tap>
               </View>
             </View>
           )}

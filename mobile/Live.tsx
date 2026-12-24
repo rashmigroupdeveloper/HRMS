@@ -3,17 +3,16 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Animated,
   AppState,
-  KeyboardAvoidingView, Modal,
   Platform,
-  ScrollView,
+  Modal,
   Text,
-  TextInput,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Location from 'expo-location'
-import { login, openWeb, rpc, configured, type Me } from './hrms'
-import { ink, paper, tints,type Tint } from './theme'
+import { rpc, type Me } from './hrms'
+import { SignIn, restore } from './SignIn'
+import { ink, paper,type Tint } from './theme'
 import { Tap, Rise, feedback } from './Motion'
 import { ui as s } from './Workspace'
 import { Sky } from './Sky'
@@ -29,6 +28,10 @@ function Button({ name, run, color = ink }: { name: string; run: () => void; col
     </Tap>
   )
 }
+const changed = 'Your session changed. Sign in again.'
+// The server no longer accepts this sign-in. Anything else (no connection, maintenance) may pass.
+const ended = (e: unknown) =>
+  (e instanceof Error && e.message === changed) || (!!e && typeof e === 'object' && 'code' in e && e.code === 'UNAUTHORIZED')
 // A failed optional read is unavailable, never a request to open the sample store.
 async function optional<T>(read: Promise<T>) {
   try { return await read }
@@ -41,7 +44,7 @@ async function dashboard(me:Me) {
   const account = await rpc.accounts.me()
   if (!account || account.employeeCode !== me.employeeCode || account.mustChangePassword ||
       account.isFormerEmployee !== me.isFormerEmployee || account.activeRoleId != null)
-    throw Error('Your session changed. Sign in again.')
+    throw Error(changed)
   const employeeCode=account.employeeCode
   const active=!account.isFormerEmployee
   const [work,profile,history,balances,applications,slips,documents,waiting]=await Promise.all([
@@ -71,97 +74,38 @@ export function words(v:string){return v.replaceAll('_',' ').toLowerCase().repla
 export function dateText(v:Date){return v.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}
 type Shared={Home:React.ComponentType<{live?:LiveData;signIn:()=>void}>}
 export function Portal({ preview,Home }: Shared & { preview: () => void }) {
-  useEffect(()=>{clearDeviceUpdates()},[])
-  const [me, setMe] = useState<Me>()
-  const [name, identify] = useState('')
-  const [password, secret] = useState('')
-  const [busy, wait] = useState(false)
-  const [error, fail] = useState('')
-  const [online, connect] = useState('Checking HRMS…')
-  const { top, bottom } = useSafeAreaInsets()
-  const side = useGutter(504, 18, 18)
-  const scroll = useRef(new Animated.Value(0)).current
+  // undefined while the phone's last sign-in is being checked, null when there is none.
+  const [me, setMe] = useState<Me | null>()
+  const [notice, tell] = useState('')
   useEffect(() => {
     let current = true
-    if (configured)
-      rpc.health
-        .check()
-        .then(() => {
-          if (current) connect('HRMS connected')
-        })
-        .catch(() => {
-          if (current) connect('HRMS unavailable')
-        })
-    else connect('Server URL required')
+    restore().then((found) => {
+      if (!current) return
+      setMe(found.me)
+      tell(found.problem)
+    })
     return () => {
       current = false
     }
   }, [])
-  async function enter() {
-    if (busy) return
-    if (!name.trim() || !password) return fail('Enter your employee code or work email and password.')
-    wait(true)
-    fail('')
-    try {
-      setMe(await login(name, password))
-      identify('')
-    } catch (e) {
-      fail(message(e))
-    } finally {
-      secret('')
-      wait(false)
-    }
-  }
   return (
-      <View style={{ flex: 1, backgroundColor: paper, overflow: 'hidden' }}>
-        {me ? (
-          <Preferences key={me.employeeCode} employee={me.employeeCode}><Session Home={Home} me={me} exit={() => setMe(undefined)} /></Preferences>
-        ) : (
-          <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottom + 24 }}>
-              <View style={{ height: top + 277, paddingTop: Math.max(top, 16) + 16, paddingHorizontal: side + 6 }}>
-                <Sky active tint="Marigold" scroll={scroll} />
-                <Text style={s.title}>RashmiOne</Text>
-                <Text style={[s.big, { marginTop: 15 }]}>Welcome back</Text>
-              </View>
-              <View style={[s.card, { marginHorizontal: side, marginTop: -45, padding: 21 }]}>
-                <Text style={s.title}>Employee sign-in</Text>
-                <Text style={s.label}>{online}</Text>
-                <TextInput
-                  editable={!busy}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  accessibilityLabel="Employee code"
-                  autoComplete="username"
-                  style={s.field}
-                  placeholder="Employee code or work email"
-                  value={name}
-                  onChangeText={identify}
-                />
-                <TextInput
-                  editable={!busy}
-                  secureTextEntry
-                  autoComplete="current-password"
-                  accessibilityLabel="Password"
-                  style={s.field}
-                  value={password}
-                  placeholder="Password"
-                  onChangeText={secret}
-                  onSubmitEditing={enter}
-                />
-                {!!error && <Text style={[s.body, { color: '#943B2B' }]}>{error}</Text>}
-                <Tap label="Forgot password" onPress={()=>openWeb('/forgot-password')}><View style={s.button}><Text style={s.body}>Forgot password? ↗</Text></View></Tap>
-                <Button name={busy ? 'Signing in…' : 'Sign in'} run={enter} />
-              </View>
-              {!busy && (
-                <View style={{ paddingVertical: 18, paddingHorizontal: side }}>
-                  <Button name="Explore sample data" color={tints.Marigold[1]} run={preview} />
-                </View>
-              )}
-            </ScrollView>
-          </KeyboardAvoidingView>
-        )}
-      </View>
+    <View style={{ flex: 1, backgroundColor: paper, overflow: 'hidden' }}>
+      {me ? (
+        <Preferences key={me.employeeCode} employee={me.employeeCode}>
+          <Session
+            Home={Home}
+            me={me}
+            exit={(why = '') => {
+              setMe(null)
+              tell(why)
+              clearDeviceUpdates()
+            }}
+          />
+        </Preferences>
+      ) : (
+        <SignIn checking={me === undefined} notice={notice} done={setMe} preview={preview} />
+      )}
+    </View>
   )
 }
 
@@ -223,9 +167,15 @@ export function Loading({ error, retry,screen,tint }: { error?: string; retry: (
   </View>
 }
 
-function Session({ me, exit, Home }: Shared & { me: Me; exit: () => void }) {
+// Coming back after a glance away changes nothing; after a while the records are read again behind the page on screen;
+// after a long time the app starts again from Home, so nothing private is left open.
+const GLANCE = 30_000
+const LONG = 5 * 60_000
+function Session({ me, exit, Home }: Shared & { me: Me; exit: (why?: string) => void }) {
   const {tint}=usePersonal()
-  const [rev, bump] = useState(0)
+  const [{ data, problem }, show] = useState<{ data?: Awaited<ReturnType<typeof dashboard>>; problem?: string }>({})
+  const latest = useRef(0)
+  const left = useRef(0)
   const [active, focus] = useState(true)
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
@@ -235,27 +185,56 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: () => void }) {
   const { bottom } = useSafeAreaInsets()
   const {top}=useHomeLayout()
   const side=useGutter(480,15,15)
+  // `quiet` keeps Home, and the page open on it, on screen while the records are read.
+  function load(quiet: boolean) {
+    const ticket = ++latest.current
+    if (!quiet) show({})
+    dashboard(me)
+      .then((data) => {
+        if (ticket === latest.current) show({ data })
+      })
+      .catch((e) => {
+        if (ticket !== latest.current) return
+        if (ended(e)) return exit('Your sign-in has ended. Sign in again.')
+        show((old) => (old.data ? old : { problem: message(e) }))
+      })
+  }
   const refresh = () => {
-    bump((n) => n + 1)
+    load(false)
     ask(false)
   }
+  useEffect(() => {
+    load(false)
+    return () => {
+      latest.current++
+    }
+  }, [])
   useEffect(() => {
     let generation=0
     const sub = AppState.addEventListener('change', async (state) => {
       const ticket=++generation
-      if(state!=='active'){focus(false);return}
+      if(state!=='active'){
+        left.current ||= Date.now()
+        focus(false)
+        return
+      }
+      // Android also reports leaving and returning around its own questions (a permission), so a return alone must never
+      // reload: the reload could ask again, without end.
+      const away=left.current?Date.now()-left.current:0
       // Keep a joining draft mounted behind the privacy screen only while the
       // same editor can still read and change this candidate.
       const resume=resumeJoining.current
       const keep=resume ? await resume().catch(()=>false) : false
       if(ticket!==generation)return
-      if(!busy&&!keep)refresh()
+      left.current=0
+      if(!busy&&!keep){
+        if(resume||away>=LONG)refresh()
+        else if(away>=GLANCE)load(true)
+      }
       focus(true)
     })
     return () => {generation++;sub.remove()}
   }, [busy])
-  const { data, error: problem } = useRead(String(rev),()=>dashboard(me))
-  useEffect(()=>{if(problem)clearDeviceUpdates()},[problem])
   const o=data?.work?.overview
   const d = o?.today
   const direction =

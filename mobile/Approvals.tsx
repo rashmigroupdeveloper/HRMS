@@ -170,6 +170,42 @@ export function Facts({ value }: { value: unknown }) {
     </>
   )
 }
+// The record behind a request, without what the page already says above it.
+function extra(facts?: Record<string, unknown>) {
+  if (!facts) return
+  const { employee, status, createdAt, reason, teamOff, isCancelRequest, fromSecondHalf, toFirstHalf, leaveType, ...rest } = facts
+  return {
+    ...(isCancelRequest ? { cancelsAnApprovedLeave: true } : {}),
+    ...(leaveType && typeof leaveType === 'object' && 'name' in leaveType ? { leaveType: leaveType.name } : { leaveType }),
+    ...rest,
+    ...(fromSecondHalf ? { firstDay: 'Second half only' } : {}),
+    ...(toFirstHalf ? { lastDay: 'First half only' } : {}),
+  }
+}
+type Away = { employee: { name: string; employeeCode: string }; fromDate: Date; toDate: Date; waiting?: boolean }
+function TeamAway({ rows }: { rows: Away[] }) {
+  const [limit, expand] = useState(6)
+  return (
+    <View style={ui.card}>
+      <View style={ui.row}>
+        <Text accessibilityRole="header" style={ui.title}>Also away</Text>
+        <Text style={ui.label}>{rows.length}</Text>
+      </View>
+      {rows.slice(0, limit).map((row, i) => (
+        <View key={i} style={[ui.rule, ui.row]}>
+          <Text style={[ui.body, { flex: 1 }]}>{row.employee.name}</Text>
+          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+            <Text style={ui.label}>
+              {+row.fromDate === +row.toDate ? dateText(row.fromDate) : dateText(row.fromDate) + ' – ' + dateText(row.toDate)}
+            </Text>
+            <Text style={ui.label}>{row.waiting ? 'Asked' : 'Approved'}</Text>
+          </View>
+        </View>
+      ))}
+      {rows.length > limit && <Button label={'Show more (' + (rows.length - limit) + ' left)'} run={() => expand(limit + 8)} />}
+    </View>
+  )
+}
 function Field({ label, text }: { label: string; text: string }) {
   return (
     <View style={[ui.row, { alignItems: 'flex-start' }]}>
@@ -726,6 +762,67 @@ export function Review({
       wait(false)
     }
   }
+  // What the approver needs first: who asks, for what, why, and who else is away then.
+  const facts = (view?.facts && !view.hiring ? view.facts : undefined) as Record<string, unknown> | undefined
+  const why = live ? facts?.reason : 'Family event'
+  const away = Array.isArray(facts?.teamOff) ? (facts.teamOff as Away[]) : []
+  const who = live ? (r?.employee?.name ?? r?.candidate?.name ?? r?.company?.name) : id === 1 ? demo.employee.name : 'You'
+  // Hiring evidence and a company's figures are read before they are decided; anything else can be decided at once.
+  const readFirst = !!view?.hiring || !!r?.company
+  const decision = allowed && !failure && (
+    <View style={ui.card}>
+      {!choice ? (
+        <>
+          <Text style={ui.title}>Your decision</Text>
+          <Button label="Approve" run={() => pick('Approve')} color={accent} />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {(!live || r?.canSendBack || view?.hiring) && (
+              <View style={{ flex: 1 }}>
+                <Button label="Send back" run={() => pick('Send back')} color={soft} />
+              </View>
+            )}
+            <View style={{ flex: 1 }}>
+              <Button label="Reject" run={() => pick('Reject')} />
+            </View>
+          </View>
+        </>
+      ) : (
+        <>
+          <Text style={ui.title}>{choice} this request?</Text>
+          <Text style={ui.label}>
+            {live ? (role?.name ?? 'Employee self-service') : 'Sample only'} ·{' '}
+            {min ? 'Reason required (' + min + '–500 characters)' : 'Optional comment'}
+          </Text>
+          <TextInput
+            accessibilityLabel="Decision note"
+            style={[ui.field, { minHeight: 86 }]}
+            multiline
+            maxLength={500}
+            placeholder="Add a note"
+            value={note}
+            onChangeText={write}
+            editable={!busy}
+          />
+          {busy ? (
+            <Text style={ui.body}>Saving…</Text>
+          ) : (
+            <>
+              {reason.length >= min && (
+                <Button label={'Confirm ' + choice.toLowerCase()} run={submit} color={accent} />
+              )}
+              <Button
+                label="Cancel"
+                run={() => {
+                  pick(undefined)
+                  write('')
+                }}
+              />
+            </>
+          )}
+        </>
+      )}
+    </View>
+  )
   return (
     <>
       {editor && (
@@ -754,14 +851,25 @@ export function Review({
             <Text style={[ui.label, { color: accent }]}>
               {r ? words(r.status) : 'Sample · Pending'} · {dateText(r ? r.raisedAt : demo.raisedAt)}
             </Text>
-            <Text style={[ui.title, { color: 'white' }]}>{r ? r.label : demo.label}</Text>
-            <Text style={[ui.body, { color: 'white' }]}>{r ? r.summary : demo.summary}</Text>
+            {!!who && (
+              <View style={{ gap: 2 }}>
+                <Text style={[ui.title, { color: 'white' }]}>{who}</Text>
+                {!!r?.employee && <Text style={[ui.label, { color: '#EAE8E3' }]}>{r.employee.employeeCode}</Text>}
+              </View>
+            )}
+            <Text style={[ui.body, { color: 'white' }]}>{r ? r.summary || r.label : demo.label + ' · ' + demo.summary}</Text>
+            {typeof why === 'string' && !!why && <Text style={[ui.label, { color: '#EAE8E3' }]}>“{why}”</Text>}
+            {away.length > 0 && (
+              <Text style={[ui.label, { color: accent }]}>
+                {away.length} {away.length === 1 ? 'other' : 'others'} in the team away or asking for these days
+              </Text>
+            )}
           </View>
-          {r && (
+          {!readFirst && decision}
+          {r && (!!r.candidate || !!r.company || !!r.held || !!r.closedAt || !!r.cancelReason || !!r.decideWith.length || !!role || r.requestedBy?.name !== r.employee?.name) && (
             <View style={ui.card}>
               <Facts
                 value={{
-                  employee: r.employee,
                   candidate: r.candidate,
                   company: r.company,
                   requestedBy: r.requestedBy?.name,
@@ -829,9 +937,8 @@ export function Review({
                 <Facts
                   value={
                     live
-                      ? view?.facts
+                      ? extra(facts)
                       : {
-                          employee: id === 1 ? 'Maya Roy' : 'You',
                           date: '18 Dec 2026',
                           reason: 'Family event',
                           balance: '3 days',
@@ -841,6 +948,7 @@ export function Review({
               )}
             </View>
           )}
+          {away.length > 0 && <TeamAway rows={away} />}
           {!!view && view.pages > 1 && (
             <View style={ui.row}>
               {page > 1 && (
@@ -901,54 +1009,7 @@ export function Review({
               <Text style={ui.body}>Step 1 of 2 · Reporting manager</Text>
             )}
           </View>
-          {allowed && !failure && (
-            <View style={ui.card}>
-              {!choice ? (
-                <>
-                  <Text style={ui.title}>Your decision</Text>
-                  <Button label="Approve" run={() => pick('Approve')} color={accent} />
-                  {(!live || r?.canSendBack || view?.hiring) && (
-                    <Button label="Send back" run={() => pick('Send back')} color={soft} />
-                  )}
-                  <Button label="Reject" run={() => pick('Reject')} />
-                </>
-              ) : (
-                <>
-                  <Text style={ui.title}>{choice} this request?</Text>
-                  <Text style={ui.label}>
-                    {live ? (role?.name ?? 'Employee self-service') : 'Sample only'} ·{' '}
-                    {min ? 'Reason required (' + min + '–500 characters)' : 'Optional comment'}
-                  </Text>
-                  <TextInput
-                    accessibilityLabel="Decision note"
-                    style={[ui.field, { minHeight: 86 }]}
-                    multiline
-                    maxLength={500}
-                    placeholder="Add a note"
-                    value={note}
-                    onChangeText={write}
-                    editable={!busy}
-                  />
-                  {busy ? (
-                    <Text style={ui.body}>Saving…</Text>
-                  ) : (
-                    <>
-                      {reason.length >= min && (
-                        <Button label={'Confirm ' + choice.toLowerCase()} run={submit} color={accent} />
-                      )}
-                      <Button
-                        label="Cancel"
-                        run={() => {
-                          pick(undefined)
-                          write('')
-                        }}
-                      />
-                    </>
-                  )}
-                </>
-              )}
-            </View>
-          )}
+          {readFirst && decision}
         </>
       ) : (
         !error &&

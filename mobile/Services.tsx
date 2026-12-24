@@ -8,6 +8,7 @@ import { type LiveData, dateText, words, useRead } from './Live'
 import { ui as s, Panorama } from './Workspace'
 import { type Tint, tints, ink, paper } from './theme'
 import { Rise, Tap, PrivateText, Unfold } from './Motion'
+import { loadOrg, orgOf } from './Reporting'
 
 import { groups, type Service } from './Shortcuts'
 export type { Service } from './Shortcuts'
@@ -231,6 +232,9 @@ export function Services({
   )
 }
 export type Item = {
+  code?: string
+  joined?: string
+  reports?: number
   serial?: string | null
   condition?: string
   warranty?: string
@@ -266,6 +270,10 @@ async function load(name: Service, year: number, month: number, query: string, p
           unit: p.department?.name,
           email: p.workEmail,
           manager: p.reportingManager?.name,
+          code: p.employeeCode,
+          site: p.workLocation ?? p.plant.name,
+          joined: p.dateOfJoining ? dateText(p.dateOfJoining) : undefined,
+          reports: p.directReports,
           detail: p.employeeCode + ' · ' + p.company.code,
         })),
       }
@@ -279,6 +287,7 @@ async function load(name: Service, year: number, month: number, query: string, p
           site: p.plant.name,
           email: p.workEmail,
           manager: p.reportingManager?.name,
+          code: p.employeeCode,
           detail: [p.employeeCode, p.plant.name, p.company].join(' · '),
         })),
       }
@@ -402,8 +411,22 @@ const colleagues = [
   unit: 'Digital Transformation',
   site: i < 4 ? 'Kolkata' : i < 7 ? 'Kharagpur' : 'Noida',
   manager: i < 3 ? 'Anoop Pratap Singh' : 'Kabir Sen',
+  code: 'DEMO-10' + i,
+  joined: 1 + i * 3 + ' Jun 2025',
+  reports: i === 1 ? 5 : 0,
   detail: 'DEMO-10' + i + ' · ' + (i < 4 ? 'Kolkata' : i < 7 ? 'Kharagpur' : 'Noida'),
 }))
+const sampleOrg = orgOf([
+  { code: 'DEMO-001', name: 'Anoop Pratap Singh', role: 'Head of technology', unit: 'Digital Transformation', company: 'DEMO', parent: null },
+  ...colleagues.map((p, i) => ({
+    code: p.code,
+    name: p.title,
+    role: p.role ?? null,
+    unit: p.unit,
+    company: 'DEMO',
+    parent: i < 3 ? 'DEMO-001' : 'DEMO-101',
+  })),
+])
 const examples: Record<Service, Item[]> = {
   Directory: colleagues,
   'My department': colleagues,
@@ -500,6 +523,14 @@ export function ServicePage({
     month = period.getUTCMonth()
   const key = JSON.stringify([name, year, month, term, page, rev])
   const request = useRead(live ? key : null, () => load(name, year, month, term, page))
+  const [asked, ask] = useState(0)
+  const structure = useRead(live && asked ? 'structure' + asked : null, loadOrg)
+  const org = {
+    data: live ? structure.data : sampleOrg,
+    error: structure.error,
+    ask: () => ask((n) => n || 1),
+    retry: () => ask((n) => n + 1),
+  }
   const result: Result | undefined = live
     ? request.data
     : {
@@ -657,6 +688,7 @@ export function ServicePage({
           items={result.items}
           total={result.total ?? result.items.length}
           department={name === 'My department'}
+          org={org}
           tint={tint}
           active={active}
         />

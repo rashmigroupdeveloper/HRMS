@@ -22,7 +22,7 @@ import { roleClient } from './hrms'
 import { PageSwap, Rise, Tap, type Push, useReduced, Roll, Turn, Unfold } from './Motion'
 import { ink, muted, paper, tints, type Tint } from './theme'
 import { Segments, Stage, chosen, onStage, ui } from './Workspace'
-import { FOLD, useLeaf, useWide } from './layout'
+import { Leaves, useLeaf, useWide, type Spread } from './layout'
 import { Hiring } from './Hiring'
 import { Candidate } from './Candidate'
 
@@ -70,7 +70,6 @@ export function RoleDesk({
   const [role, choose] = useState<Role>()
   const { wide } = useWide()
   const { width } = useWindowDimensions()
-  const { air, leaf, lead } = useLeaf()
   const [entry, select] = useState<Entry>()
   const [wanted, setWanted] = useState<Entry>()
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
@@ -253,7 +252,16 @@ export function RoleDesk({
   const page = rules ? 5 : entry ? 3 : register ? 4 : creating || tasks ? 2 : role ? 1 : 0
   // On a wide screen the candidate opens beside the list, which stays in reach.
   const beside = wide && page === 3
-  const edge = Math.max(16, (width - left - right - maxWidth) / 2 + 16)
+  const leaf = useLeaf([page, entry?.id, tasks].join())
+  const { air } = leaf
+  const spread: Spread = {
+    ...leaf,
+    edge: Math.max(16, (width - left - right - maxWidth) / 2 + 16),
+    end: bottom + 32,
+    maxWidth,
+    main: scroll,
+    note: !live && <Text style={[ui.label, { textAlign: 'center' }]}>Sample workspace · No live HRMS changes</Text>,
+  }
   const finder = (
     <>
                   <View style={[ui.inline, { gap: 8 }]}>
@@ -403,6 +411,39 @@ export function RoleDesk({
                     )}
                   </View>
   )
+  // These two lay out their own leaves, so folding the phone does not rebuild them and lose typed text.
+  const taskPage = tasks && (
+            <JoiningTasks
+              spread={spread}
+              wide={wide}
+              access={access}
+              scope={tasks}
+              tint={tint}
+              guard={guard}
+              demo={sampleWork}
+              setDemo={setSampleWork}
+            />
+  )
+  const vacancyPage = (
+            <Vacancies
+              spread={spread}
+              wide={wide}
+              access={access}
+              live={live}
+              tint={tint}
+              top={topOfPage}
+              guard={guard}
+              sample={positions}
+              update={savePositions}
+              close={() => showRegister(false)}
+              start={(id) => {
+                prefill(id)
+                showRegister(false)
+                create(true)
+                topOfPage()
+              }}
+            />
+  )
   return (
     <Animated.View
       accessibilityViewIsModal
@@ -457,32 +498,12 @@ export function RoleDesk({
         )}
       </View>
       <PageSwap page={page} fill>
-        <View style={{ flex: 1, flexDirection: 'row', gap: beside && air ? 6 : 0 }}>
-        {beside && (
-          <View style={leaf}>
-          <ScrollView
-            style={{ flex: 1 }}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingLeft: edge, paddingRight: FOLD / 2, paddingTop: lead, paddingBottom: bottom + 32, gap: 14 }}
-          >
-            {finder}
-            {results}
-          </ScrollView>
-          </View>
-        )}
-        <View style={leaf}>
-        <ScrollView
-          key={page}
-          style={{ flex: 1 }}
-          ref={scroll}
-          automaticallyAdjustKeyboardInsets
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ width: '100%', maxWidth: beside ? undefined : maxWidth, alignSelf: 'center', paddingLeft: beside ? FOLD / 2 : 16, paddingRight: beside ? edge : 16, paddingTop: lead, paddingBottom: bottom + 32, gap: 14 }}
-        >
-          {!live && (
-            <Text style={[ui.label, { textAlign: 'center' }]}>Sample workspace · No live HRMS changes</Text>
-          )}
+        {role && !rules && tasks ? (
+          taskPage
+        ) : role && !rules && register ? (
+          vacancyPage
+        ) : (
+        <Leaves key={page} spread={spread} left={beside ? <>{finder}{results}</> : undefined}>
           {!role ? (
             <WorkspaceCards
               tint={tint}
@@ -502,32 +523,6 @@ export function RoleDesk({
               tint={tint}
               top={topOfPage}
               close={() => configure(false)}
-            />
-          ) : tasks ? (
-            <JoiningTasks
-              access={access}
-              scope={tasks}
-              tint={tint}
-              guard={guard}
-              demo={sampleWork}
-              setDemo={setSampleWork}
-            />
-          ) : register ? (
-            <Vacancies
-              access={access}
-              live={live}
-              tint={tint}
-              top={topOfPage}
-              guard={guard}
-              sample={positions}
-              update={savePositions}
-              close={() => showRegister(false)}
-              start={(id) => {
-                prefill(id)
-                showRegister(false)
-                create(true)
-                topOfPage()
-              }}
             />
           ) : creating ? (
             <Candidate
@@ -802,9 +797,8 @@ export function RoleDesk({
               )}
             </TaskLayout>
           )}
-        </ScrollView>
-        </View>
-        </View>
+        </Leaves>
+        )}
       </PageSwap>
     </Animated.View>
   )

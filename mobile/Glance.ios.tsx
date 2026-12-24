@@ -6,22 +6,17 @@ import { blank, type Snapshot, type Timer } from './GlanceData'
 function Today(p: Snapshot) {
   'widget'
   return (
-    <VStack
-      alignment="leading"
-      spacing={6}
-      modifiers={[containerBackground('#212220', 'widget'), foregroundStyle('#FFFDF6')]}
-    >
-      <HStack spacing={10}>
-        <Text modifiers={[font({ size: 13, weight: 'bold' }), foregroundStyle('#FFCF49')]}>{p.day}</Text>
-        <Text modifiers={[font({ size: 12 })]}>{p.requests}</Text>
-      </HStack>
-      <Text modifiers={[font({ size: 20, weight: 'bold' })]}>{p.status}</Text>
-      <Text modifiers={[font({ size: 13 })]}>{p.shift}</Text>
-      <HStack spacing={12}>
-        <Text modifiers={[font({ size: 12 })]}>{p.attendance}</Text>
-        <Text modifiers={[font({ size: 12 })]}>{p.leave}</Text>
-      </HStack>
-      <Text modifiers={[font({ size: 12 }), foregroundStyle('#FFCF49')]}>{p.holiday}</Text>
+    <VStack alignment="leading" spacing={5} modifiers={[containerBackground(p.sky, 'widget'), foregroundStyle('#212220')]}>
+      <Text modifiers={[font({ size: 13, weight: 'bold' }), foregroundStyle(p.deep)]}>{p.day}</Text>
+      <Text modifiers={[font({ size: 24, weight: 'bold' })]}>{p.status}</Text>
+      <Text modifiers={[font({ size: 13, weight: 'semibold' })]}>{[p.times, p.shift].filter(Boolean).join('  ·  ')}</Text>
+      {p.leave ? (
+        <HStack spacing={18}>
+          <Text modifiers={[font({ size: 13, weight: 'bold' })]}>{p.leave + ' leave'}</Text>
+          <Text modifiers={[font({ size: 13, weight: 'bold' })]}>{p.need + ' ' + p.needName.toLowerCase()}</Text>
+          <Text modifiers={[font({ size: 13, weight: 'bold' })]}>{p.holiday}</Text>
+        </HStack>
+      ) : null}
     </VStack>
   )
 }
@@ -51,11 +46,12 @@ function ShiftClock(p: Timer) {
   }
 }
 const clock = createLiveActivity('ShiftClock', ShiftClock)
-export const deviceReady = true
 export function publish(value: Snapshot) {
   widget.updateTimeline([
     { date: new Date(), props: value },
-    { date: new Date(Date.now() + 12 * 3600000), props: blank },
+    ...(value.until > Date.now()
+      ? [{ date: new Date(value.until), props: { ...value, status: 'Open to update', times: 'A new day has started', shift: '' } }]
+      : []),
   ])
 }
 export async function track(value?: Timer) {

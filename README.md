@@ -48,11 +48,14 @@ requires an allowed credentialed CORS origin. From the root, type-check with `no
 
 The app fills any screen. From 600 points wide (more with large text; an open iPhone Duo is 669) pages have two columns
 that meet at the centre of the screen, clear of a fold there; `mobile/layout.tsx` holds these measurements. Team, Inbox,
-More and Documents keep their list on the left and open an item on the right. So does the HR candidate list.
-One landscape runs behind both halves with its middle on the fold; the pages lie in front of it.
+More and Documents keep their list on the left and open an item on the right. So do HR candidates, Vacancies and Joining tasks;
+Profile keeps the employee pass and shortcuts on the left. `Leaves` in `mobile/layout.tsx` lays out the two halves, each with its own scroll.
+One landscape runs behind both halves with its middle on the fold; the pages lie in front of it. Scrolling either half raises both
+over the landscape; back at the top it returns. A request shows who, what, why and the decision first; hiring reviews and
+requests about a company put the decision after their details.
 With nothing open, Team shows today's arrivals and who is away, Inbox what you are waiting for, and More break ideas. Inbox
 opens the first request to review, and the next one after a decision; Documents opens the file that needs attention. Add candidate keeps the offer so far beside the form. A document is read in the right half. Leave shows break ideas
-under the applications. Only a phone on its side has its tab bar on the right edge. Folding or unfolding keeps the open item and typed text. Each colour tint is a pop-up landscape: `mobile/Scenery.tsx` draws
+under the applications. Only a phone on its side has its tab bar on the right edge. Folding or unfolding keeps the open item and typed text: a page must keep one component tree for both sizes (`Leaves` with or without `left`). Each colour tint is a pop-up landscape: `mobile/Scenery.tsx` draws
 the eight worlds, `mobile/Sky.tsx` shows and folds them. Moving parts are an `Actor` with one kind of `move`; they use transforms and
 opacity only and stand still with reduced motion. A phone sees only the middle of a world (x 337 to 863). One value (`fold`: 0 closed, 0.5 standing book, 1 panorama)
 drives the opening, the tap and any later hinge. Rotation needs a new native build (`orientation` in `app.json`).
@@ -170,28 +173,41 @@ one or two requested workdays to scheduled days off. They prepare dates only. Ch
 check the HRMS preview. Command search matches keywords and available pay months. Try “my October payslip”,
 “apply leave tomorrow”, “my missing punches” or “find my laptop serial number”.
 
+The app opens with the phone's last sign-in while the server still accepts it (`restore` in `mobile/SignIn.tsx`). Returning
+within 30 seconds reloads nothing; after that the records are read again behind the open page; after 5 minutes the app starts
+again from Home (`Session` in `mobile/Live.tsx`). Never reload only because the app became active: Android reports that after
+its own permission questions too. Only switching the shift-end reminder on asks for the notification permission.
+
 On sign-in the app restores this employee’s preferences for this HRMS origin from local app documents
 (browser storage in the web preview). Saving a preference updates only that local profile. Sign-out
 keeps preferences, including opt-ins, but requests removal of current device updates. Clearing app data
 or browser storage removes preferences. Sample settings stay in memory. No pay, attendance, employee
 records or credentials are stored in the preferences file. Move My Day relative to shortcuts, edit favourites, change appearance,
-reduce motion, disable haptics, hide summaries or choose Hindi for My Day. Device updates start off.
-The expo-widgets plugin in mobile/app.json configures RashmiDay for iOS and Android, with iOS App Group
+reduce motion, disable haptics or hide summaries. The shift-end reminder and the iOS Live Activity start off.
+The home-screen widgets need no switch: whoever wants one adds it from the phone's own widget list.
+The expo-widgets plugin in mobile/app.json configures RashmiDay ("My Day", iOS and Android) and RashmiShift ("My Shift", Android only), with iOS App Group
 `group.in.rashmione.ess` and extension `in.rashmione.ess.ExpoWidgetsTarget`. The Android application id is
 `com.rashmione.ess`: a package segment named `in` is illegal in Kotlin, so the widget source would not compile. A native development client
-with these capabilities and matching signing is required. The combined widget shows schedule, punches,
-attendance status, leave, review count and next known holiday on record refresh. It may be stale until
-the app opens again. The optional iOS Live Activity and local reminder use scheduled shift times after
-an In with no Out. These do not measure worked time. Hiding summaries disables sharing. Sign-out requests
+with these capabilities and matching signing is required. My Day shows today's status, punches, shift, leave left,
+what needs the person (requests to review, else missed punches, else "All clear") and the next holiday; My Shift the status,
+punches and a bar of how far the shift is. A tap opens the part tapped (`mobile/Links.ts`, `rashmione://open?to=leave`). On Android both lie on the landscape of the
+chosen colour (`mobile/widgets/`). They show the time of their last update. With the app closed, `mobile/Background.ts`
+(`expo-background-task`, approved by the user 2026-12-24) reads today's attendance only, about every 15 to 30 minutes when the phone
+allows it, with the session of the last sign-in; leave, requests and the holiday change when the app is opened. No connection
+keeps the last update; an ended session shows "Sign in to update"; signing out or hiding summaries stops it. What the widgets show
+is kept in `rashmione-widget.json` on the phone until then. Android also
+redraws them every 30 minutes (`mobile/widget-refresh.js`): the bar moves, and after the day ends they say "Open to update".
+The layouts are `Glance.android.tsx` and `Glance.ios.tsx`; the browser's empty stand-in must stay `Glance.tsx` - as
+`Glance.ts` it was picked over the Android file, and the widget never worked. The optional iOS Live Activity and local reminder use scheduled shift times after
+an In with no Out. These do not measure worked time. Hiding summaries hides them on the widgets too. Sign-out requests
 widget clearing, activity termination and reminder cancellation. Neither credentials nor pay go into the widget.
 
 Swipe the front card or choose a month on the rail. The next masked card moves into place beneath
 the outgoing one. The month indicator follows the drag and returns on cancellation. The incoming
 card stays in place when selected and Pay insights keeps its current tab. Starting a drag or switching tabs hides the
 amounts immediately. The eye control and Pay insights reveal figures for 15 seconds.
-The sound control below the wallet and Preferences → Wallet sound share one employee preference on
-this device. Card landings, manual reveals and manual hides use separate local cues. Automatic masking
-and cancelled gestures stay silent. Sound starts enabled on devices with Expo Audio and works
+Wallet sounds are always on and have no setting; the phone's volume decides. Card landings, manual reveals and manual hides use separate local cues. Automatic masking
+and cancelled gestures stay silent. The three sounds are original, made for the app. They work
 independently of haptics. No microphone or background audio is needed. Slips without a breakdown
 still allow navigation.
 Salary structure shows the recorded annual fixed CTC and performance pay separately, with their
@@ -224,7 +240,9 @@ need a reason. Hiring decisions use the recruitment workflow. Employee documents
 
 More → Find a service opens the directory, department, team leave, holidays, overtime, encashment,
 loans, statutory deposits, equipment and sessions. Team and department entries depend on the overview.
-Tap a colleague to expand their details or email them when a work address is available.
+Tap a colleague to expand their details or email them when a work address is available. Reporting structure shows the managers
+above them and their direct reports (`employees.orgChart`, read only when asked); tap anyone in it to move there.
+My profile → Records shows identity, UAN, PF, ESIC and bank account numbers masked. The eye shows the full number for 30 seconds.
 My department filters by work location. Holidays shows the next holiday and filters by upcoming
 or optional dates. In Equipment, swipe the device or select its tab to see its receipt. Tap the device to zoom.
 For active assignments, reveal the serial for 12 seconds and check recorded condition and warranty.
@@ -250,7 +268,7 @@ Attendance → Week charts recorded minutes for the selected week within the att
 missing punches, absences, half days, late arrivals, early departures and pending corrections. Open a day
 to see its records and any available actions. Team calendars stay read-only.
 Standalone iOS builds opt into higher frame rates on supported ProMotion devices. iOS selects the actual refresh rate.
-**Explore sample data** opens the same screens without a session. Use Attendance → 10 Dec → Regularise time to try 09:00–09:31 against the recorded 09:30
+**Try sample data** opens the same screens without a session. Use Attendance → 10 Dec → Regularise time to try 09:00–09:31 against the recorded 09:30
 arrival. More → Employee sign-in returns to the server login, and More → Sign out ends the session.
 No sample records are uploaded.
 

@@ -5,11 +5,8 @@ import { createContext, useContext } from 'react'
 export const defaults = {
   quiet: false,
   haptics: true,
-  sound: true,
   private: false,
-  hindi: false,
   brief: true,
-  widget: false,
   activity: false,
   reminder: false,
 }

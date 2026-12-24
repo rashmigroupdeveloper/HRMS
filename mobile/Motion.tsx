@@ -533,7 +533,14 @@ export function Unfold({
         }
       }
     >
-      <View onLayout={(e) => measure(e.nativeEvent.layout.height)}>{shown.current}</View>
+      {/* Out of the flow while moving: a phone lays out a child of a zero-height box at zero height (a browser does
+          not), so the panel would never learn its height and never open. */}
+      <View
+        style={moving && { position: 'absolute', top: 0, left: 0, right: 0 }}
+        onLayout={(e) => measure(e.nativeEvent.layout.height)}
+      >
+        {shown.current}
+      </View>
     </Animated.View>
   )
 }

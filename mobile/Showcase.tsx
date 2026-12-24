@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, Animated, PanResponder, Linking, ScrollView, Text, View } from 'react-native'
-import { ArrowUpRight, Headphones, Laptop, Mail, MapPin, Monitor, Package, Smartphone, Users, Sun, TrainFront, Flower2, MoonStar, Plane, Sailboat, Trees, Wind } from 'lucide-react-native'
+import { ArrowUpRight, Headphones, Laptop, Mail, MapPin, Monitor, Network, Package, Smartphone, Users, Sun, TrainFront, Flower2, MoonStar, Plane, Sailboat, Trees, Wind } from 'lucide-react-native'
 import { Rise, Tap, useFloat, PageSwap, useReduced, Turn, Unfold } from './Motion'
 import { ui as s } from './Workspace'
 import { Celebration, Emblem } from './Festival'
@@ -8,6 +8,7 @@ import { Celebration, Emblem } from './Festival'
 import { Hardware, Panorama } from './Artwork'
 import { fonts, ink, muted, paper, tints, type Tint } from './theme'
 import type { Item } from './Services'
+import { Reporting, type OrgRead } from './Reporting'
 
 const marks = {
   Marigold: Sun,
@@ -64,8 +65,14 @@ export function People({
   active,
   department,
   total,
-}: { department: boolean; total: number } & Props) {
-  const [selected, pick] = useState(-1)
+  org,
+}: { department: boolean; total: number; org: OrgRead } & Props) {
+  const [selected, choose] = useState(-1)
+  const [structure, show] = useState(false)
+  const pick = (i: number) => {
+    choose(i)
+    show(false)
+  }
   const [place, filter] = useState('')
   const [accent, soft, , , deep] = tints[tint]
   const sites = new Map<string, number>()
@@ -185,7 +192,7 @@ export function People({
             return (
               <Rise key={r.detail + i} delay={Math.min(i, 5) * 45}>
                 <View style={[s.card, { padding: 14, backgroundColor: expanded ? soft : 'white' }]}>
-                  <Tap label={r.title} onPress={() => pick(expanded ? -1 : i)}>
+                  <Tap label={r.title} expanded={expanded} onPress={() => pick(expanded ? -1 : i)}>
                     <View style={[s.inline, { gap: 13 }]}>
                       <Badge item={r} tint={tint} />
                       <View style={{ flex: 1, gap: 4 }}>
@@ -206,6 +213,19 @@ export function People({
                             <Text style={[s.label, { flex: 1 }]}>Reports to {r.manager}</Text>
                           </View>
                         )}
+                        {!department && r.site && (
+                          <View style={s.inline}>
+                            <MapPin size={16} color={ink} />
+                            <Text style={[s.label, { flex: 1 }]}>Works at {r.site}</Text>
+                          </View>
+                        )}
+                        {(r.joined || !!r.reports) && (
+                          <Text style={s.label}>
+                            {[r.joined && 'Joined ' + r.joined, r.reports && r.reports + (r.reports === 1 ? ' direct report' : ' direct reports')]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Text>
+                        )}
                         {r.email && (
                           <Tap
                             label={'Email ' + r.title}
@@ -224,6 +244,23 @@ export function People({
                             </View>
                           </Tap>
                         )}
+                        {r.code &&
+                          (structure && expanded ? (
+                            <Reporting start={r.code} org={org} tint={tint} />
+                          ) : (
+                            <Tap
+                              label={'Reporting structure of ' + r.title}
+                              onPress={() => {
+                                org.ask()
+                                show(true)
+                              }}
+                            >
+                              <View style={[s.button, { backgroundColor: 'white' }]}>
+                                <Network size={16} color={ink} />
+                                <Text style={s.body}>Reporting structure</Text>
+                              </View>
+                            </Tap>
+                          ))}
                       </View>
                   </Unfold>
                 </View>

@@ -132,3 +132,94 @@ dark on a dark card.
 
 Type-check: no errors in `mobile/`. Errors in `backend/` (`chosenHodId`, `headerX`) come from a generated Prisma client older
 than the schema.
+
+## Ninth run: signed in, with real volume (2026-12-24)
+
+Dev web bundle in desktop Chrome against the API, on a throwaway copy of the local database (dropped afterwards; `hrms_new` was
+not changed). In the copy: 50 leave and on-duty requests for one manager raised through the services, 40 joining tasks, 39
+vacancies, a four-page made-up PDF.
+
+| Checked | Result |
+|---|---|
+| 951 x 669: Approvals with 50 requests | All listed; after a decision the next request opens by itself |
+| 390 x 844: Approvals | A decision returns to the list, count updated |
+| 951 x 669, 669 x 951: PDF | Reads inside the right half; on 390 x 844 it opens over the page |
+| Same wide sizes: Vacancies, Joining tasks | List on the left, the first item open on the right |
+| 951 x 669: a task marked done | The next task opens |
+| 669 x 951: unsaved task note, then another task tapped | Asks "Discard task changes?" |
+| 951 x 669: scrolling either half | Both rise together over the landscape |
+| Profile, and long titles and names | Fit at 951, 669 and 390 |
+| Sample data at 951, 669, 390, 1280 and 844 wide | Every changed page opens, no page errors |
+
+Found and fixed: Approve was 2,665 px down on 951 x 669 and 3,680 px on 390 x 844, below raw record fields and nine lines for
+each colleague away. It is now at 446 and 417 px. The page also did not say at the top who was asking.
+
+Not checked: any real device, a hiring review or pay run signed in, send back and reject signed in, reduced motion for the
+new scroll movement.
+
+## Tenth run: Directory, widgets, sounds, full numbers (2026-12-24)
+
+Reported from the installed APK. Checked in desktop Chrome with sample data, and in the exported Android bundle.
+
+| Checked | Result |
+|---|---|
+| Directory at 390, 669, 951 wide: open a colleague, reporting structure, move to another person, back | Works; no button under 44 px |
+| Records: PAN, UAN, bank account | The full number shows and hides again |
+| Preferences | No Hindi, sound or widget switch |
+| Payslips: reveal and hide | Both sounds play; no mute button |
+| Android bundle | Has both widgets and all eight landscapes |
+| Widget layouts in the widget engine of the APK | Render with supported elements only; the picture is an approximation |
+| Vacancy form and joining-task note half typed, then folded and unfolded (390, 669, 951) | Text kept |
+
+| Bug | Cause | Fixed in |
+|---|---|---|
+| Directory's arrow did nothing | A phone gives a child of a zero-height box no height, so `Unfold` never opened | `Motion.tsx` |
+| The widget never showed anything | The browser stand-in `Glance.ts` was bundled instead of `Glance.android.tsx` | renamed `Glance.tsx` |
+| Only the last 4 digits were shown | The app never asked the server for the full number | `Profile.tsx` |
+| Folding lost a half-typed vacancy (since the ninth run) | The wide and phone pages were separate trees | `Vacancies.tsx`, `JoiningTasks.tsx`, `Roles.tsx` |
+
+Not checked: any real phone or home screen, how the sounds sound, a full number read from the live server, iOS.
+
+## Eleventh run: the widgets, second look (2026-12-24)
+
+| Checked | Result |
+|---|---|
+| Each tap address (attendance, missed punches, leave, inbox, holidays) in desktop Chrome, sample data | Opens its page; an unknown name does nothing |
+| Generated Android files | Both widgets redraw every 30 minutes (before: never) |
+| Layouts at 14:30, after the shift, the next morning, signed out | Shift bar right; the next morning they say "Open to update" instead of the old status |
+
+Not checked: a real home screen, and a tap while the app is closed or signed out on a phone.
+
+## Twelfth run: new punches in the background (2026-12-24)
+
+The job run in Node with a stand-in server and phone storage; not on a phone.
+
+| Case | Result |
+|---|---|
+| A new punch, then a punch out | Widget status and times change; leave, requests and holiday stay |
+| No connection | The last update stays |
+| Session ended, or another employee's session | "Sign in to update" once; no attendance shown |
+| Signed out, or the app opened, while the job was reading | Its older answer is dropped |
+| Android bundle and generated files | The job is in the bundle; both widgets redraw every 30 minutes |
+
+Not checked: a real punch on a real phone, how often Android really runs it, iOS.
+
+## Thirteenth run: the reload loop and the sign-in screen (2026-12-24)
+
+Desktop Chrome with a stand-in server; not on a phone.
+
+| Case | Result |
+|---|---|
+| Signed in and left alone; ten short pauses | No reload; Home stays |
+| Away 1 minute, with and without a connection | Read again once behind Home; Home stays |
+| Away 6 minutes | Starts again from Home |
+| App closed and opened | Still signed in |
+| Session ended | Sign-in screen, saying so |
+| Opened with no connection | Sign-in screen, saying so |
+| Sign-in at 390, 669 and 951 wide, and 360 x 430 (keyboard open) | Both fields and Sign in visible |
+
+| Bug | Likely cause | Fixed in |
+|---|---|---|
+| Endless reload after sign-in | Every return to the app rebuilt Home, and with the shift-end reminder on, Home asked Android for the notification permission, which itself pauses and resumes the app | `Live.tsx`, `Personal.tsx` |
+
+Not checked: the loop on a real phone before or after, a real keyboard, iOS.

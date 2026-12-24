@@ -2,14 +2,15 @@ import { IntakeDraftAction, useIntakeDraft } from './IntakeDraft'
 import { Journey, DayField, Counter } from './Journey'
 import { useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
-import { Check, Clock3, UserRound } from 'lucide-react-native'
+import { Check, ChevronRight, Clock3, UserRound } from 'lucide-react-native'
 import { type Desk, TaskLayout, Banner, Field, Picker, type PickItem, Placeholder, covers, useEditor } from './HrControls'
 import { type Access, Action, Problem, verify } from './RoleAccess'
 import { Options } from './Candidate'
 import { dateText, useRead } from './Live'
 import { Done, PageSwap, Pop, Rise, Roll, Tap, Turn, Unfold } from './Motion'
-import { ui } from './Workspace'
-import { ink, paper, tints, type Tint } from './theme'
+import { chosen, ui } from './Workspace'
+import { Leaves, type Spread } from './layout'
+import { ink, muted, paper, tints, type Tint } from './theme'
 type Api = Access['client']['candidates']['approvedPositions']
 type Input = Parameters<Api['create']>[0]
 type Vacancy = Input & {
@@ -63,12 +64,12 @@ export const initialVacancies: Vacancy[] = [
     createdBy: { employeeCode: 'DEMO01', name: 'Ira Shah' },
   },
 ]
-type Props = Desk & { sample: Vacancy[]; update: (rows: Vacancy[]) => void; start: (id: number) => void }
+type Props = Desk & { sample: Vacancy[]; update: (rows: Vacancy[]) => void; start: (id: number) => void; spread: Spread; wide: boolean }
 const band = (v: Input) =>
   v.currency + ' ' + v.annualCtcMin.toLocaleString('en-IN') + ' – ' + v.annualCtcMax.toLocaleString('en-IN')
 export function Vacancies(props: Props) {
-  const { access, tint, sample, top } = props,
-    [accent] = tints[tint]
+  const { access, tint, sample, top, spread, wide } = props,
+    [accent, soft] = tints[tint]
   const [recent, last] = useState<{ id: number; text: string }>()
   const [rev, bump] = useState(0),
     [expanded, expand] = useState<number>(),
@@ -105,14 +106,21 @@ export function Vacancies(props: Props) {
       more(16)
     }
   }
-  if (editing !== undefined) return <VacancyEditor {...props} row={editing} done={done} />
-  if (error) return <Problem message={error} retry={() => bump(rev + 1)} />
-  if (access && !data) return <Placeholder />
+  // One tree for a closed and an open screen: folding must not rebuild the page and lose what was typed.
+  const whole = (page: React.ReactNode) => <Leaves spread={spread}>{page}</Leaves>
+  // Beside the list one vacancy is always open: the first until another is chosen. Folding keeps it open.
+  const shown = list.find((v) => v.id === expanded) ?? list[0]
+  const first = wide ? shown?.id : undefined
+  useEffect(() => {
+    if (first !== undefined) expand(first)
+  }, [first])
+  if (editing !== undefined) return whole(<VacancyEditor {...props} row={editing} done={done} />)
+  if (error) return whole(<Problem message={error} retry={() => bump(rev + 1)} />)
+  if (access && !data) return whole(<Placeholder />)
   const active = rows.filter((x) => !x.closedAt).length
   const seats = rows.reduce((n, r) => n + (r.closedAt ? 0 : r.available), 0)
-  return (
-    <Rise>
-      <TaskLayout context={<>
+  const context = (
+    <>
         <Banner
           kind="vacancy"
           label="Approved headcount"
@@ -134,41 +142,96 @@ export function Vacancies(props: Props) {
           <Field label="Find a vacancy" value={query} change={search} hint="Title, ref, site or manager" />
           <Options items={['OPEN', 'FULL', 'CLOSED', 'ALL']} value={filter} set={select} tint={tint} />
         </View>
-        </>}>
-          <View style={{ gap: 10 }}>
-            {!!recent && <Done key={recent.id + recent.text} text={recent.text} tint={tint} />}
-            <Text accessibilityLiveRegion="polite" style={ui.body}>
-              {list.length} {list.length === 1 ? 'vacancy' : 'vacancies'} · {filter === 'FULL' ? 'No available seats' : filter === 'OPEN' ? 'Accepting candidates' : filter === 'ALL' ? 'All statuses' : 'Closed'}
-            </Text>
-            {!list.length && <Text style={ui.body}>No matching vacancies.</Text>}
-            {list.slice(0, limit).map((v, i) => (
-              <Rise key={v.id} delay={Math.min(i, 6) * 45}>
-              <VacancyCard
-                {...props}
-                v={v}
-                write={!access || (!!data && covers(data.me, 'ONBOARDING', 'WRITE', v))}
-                override={!!data && (data.me.isSuperAdmin || data.me.canMasterControl)}
-                open={expanded === v.id}
-                toggle={() => expand(expanded === v.id ? undefined : v.id)}
-                edit={() => {
-                  top()
-                  edit(v)
-                }}
-                done={done}
-              />
-              </Rise>
-            ))}
-            {list.length > limit && <Action label="More vacancies" run={() => more(limit + 16)} />}
-          </View>
-      </TaskLayout>
-    </Rise>
+    </>
+  )
+  const count = (
+    <Text accessibilityLiveRegion="polite" style={ui.body}>
+      {list.length} {list.length === 1 ? 'vacancy' : 'vacancies'} · {filter === 'FULL' ? 'No available seats' : filter === 'OPEN' ? 'Accepting candidates' : filter === 'ALL' ? 'All statuses' : 'Closed'}
+    </Text>
+  )
+  const saved = !!recent && <Done key={recent.id + recent.text} text={recent.text} tint={tint} />
+  const further = list.length > limit && <Action label="More vacancies" run={() => more(limit + 16)} />
+  const card = (v: Vacancy) => (
+    <VacancyCard
+      {...props}
+      v={v}
+      write={!access || (!!data && covers(data.me, 'ONBOARDING', 'WRITE', v))}
+      override={!!data && (data.me.isSuperAdmin || data.me.canMasterControl)}
+      open={wide || expanded === v.id}
+      toggle={wide ? undefined : () => expand(expanded === v.id ? undefined : v.id)}
+      edit={() => {
+        top()
+        edit(v)
+      }}
+      done={done}
+    />
+  )
+  return (
+    <Leaves
+        spread={spread}
+        turn={recent && recent.id + recent.text}
+        left={
+          wide ? (
+          <>
+            {context}
+            <View style={ui.card}>
+              {count}
+              {list.slice(0, limit).map((v) => {
+                const on = v.id === shown?.id
+                return (
+                  <Tap
+                    key={v.id}
+                    label={[v.title, v.company.code, v.plant.name, v.closedAt ? 'Closed' : v.available + ' seats available'].join(', ')}
+                    selected={on}
+                    onPress={() => {
+                      expand(v.id)
+                      top()
+                    }}
+                  >
+                    <View style={[ui.rule, ui.inline, on && chosen(soft)]}>
+                      <View style={[ui.round, { backgroundColor: on ? accent : soft }]}>
+                        <Text style={[ui.body, { fontVariant: ['tabular-nums'] }]}>{v.closedAt ? '–' : v.available}</Text>
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                        <Text style={ui.body}>{v.title}</Text>
+                        <Text style={ui.label}>
+                          {v.company.code} · {v.plant.name}
+                        </Text>
+                        <Text style={ui.label}>
+                          {v.closedAt ? 'Closed' : v.available + ' of ' + v.openings + ' open'} · {v.department.name}
+                        </Text>
+                      </View>
+                      <ChevronRight size={18} color={muted} />
+                    </View>
+                  </Tap>
+                )
+              })}
+              {further}
+            </View>
+          </>
+          ) : undefined
+        }
+      >
+        {!wide && context}
+        {saved}
+        <View style={{ gap: 10 }}>
+          {!wide && count}
+          {!list.length && <Text style={ui.body}>No matching vacancies.</Text>}
+          {(wide ? list.filter((v) => v === shown) : list.slice(0, limit)).map((v, i) => (
+            <Rise key={v.id} delay={Math.min(i, 6) * 45}>
+              {card(v)}
+            </Rise>
+          ))}
+          {!wide && further}
+        </View>
+    </Leaves>
   )
 }
 function VacancyCard(
   props: Props & {
     v: Vacancy
     open: boolean
-    toggle: () => void
+    toggle?: () => void
     write: boolean
     override: boolean
     edit: () => void
@@ -177,15 +240,13 @@ function VacancyCard(
 ) {
   const { v, open, toggle, write, edit, start, tint } = props,
     [accent, soft] = tints[tint]
-  return (
-    <View style={ui.card}>
-      <Tap label={[v.title, v.approvalReference, v.company.code, v.plant.name, v.closedAt ? 'Closed' : v.available + ' seats available', v.reserved + ' reserved', v.filled + ' filled'].join(', ')} expanded={open} onPress={toggle}>
+  const summary = (
         <View style={{ gap: 8 }}>
           <View style={ui.row}>
             <Text style={[ui.label, { flex: 1 }]}>
               {v.company.code} · {v.plant.name} · {v.approvalReference}
             </Text>
-            <Turn open={open} />
+            {!!toggle && <Turn open={open} />}
           </View>
           <Text style={[ui.title, { fontSize: 22 }]}>{v.title}</Text>
           <Seats counts={[v.available, v.reserved, v.filled]} tint={tint} />
@@ -202,7 +263,16 @@ function VacancyCard(
             ))}
           </View>
         </View>
-      </Tap>
+  )
+  return (
+    <View style={ui.card}>
+      {toggle ? (
+        <Tap label={[v.title, v.approvalReference, v.company.code, v.plant.name, v.closedAt ? 'Closed' : v.available + ' seats available', v.reserved + ' reserved', v.filled + ' filled'].join(', ')} expanded={open} onPress={toggle}>
+          {summary}
+        </Tap>
+      ) : (
+        summary
+      )}
       <Unfold open={open}>
           <View style={[ui.rule, { gap: 9 }]}>
             <Text style={ui.label}>
@@ -293,7 +363,7 @@ function CloseVacancy(props: Props & { v: Vacancy; done: (id: number, text?: str
 }
 const day = (date: Date) => date.toISOString().slice(0, 10)
 const single = (name: string) => [{ id: 1, name }]
-export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | null; done: (id?: number) => void }) {
+export function VacancyEditor(props: Omit<Props, 'start' | 'spread' | 'wide'> & { row: Vacancy | null; done: (id?: number) => void }) {
   const { access, tint, row, done, top, sample, update } = props,
     [accent, soft] = tints[tint]
   const today = day(new Date(Date.now() + 330 * 60000))

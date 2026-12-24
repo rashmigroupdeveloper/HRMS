@@ -1974,10 +1974,18 @@ isolation, stale/replayed/concurrent requests, invalid rows/files, true Excel sc
 - [ ] Home shortcuts, the service library, shared sliding controls, calendar highlights and the leave planner
   are in place. Validate native scroll and selection gestures on compact phones and with larger text.
 - [ ] 2026-12-16 · Verify the wallet, vault, equipment, employee pass, My Day and LOI desk on signed devices.
+  On Android check both widgets on a real home screen (landscape, sizes, each tap, the shift bar moving, "Open to update" the next
+  morning), and listen to the
+  new wallet sounds on a phone speaker.
   Validate App Group signing, widget sizing and refresh, stale data, logout clearing, reminder permission
   changes and iOS Live Activity expiry. Updates depend on app refresh. No background payroll or HR sync.
+  The reload loop after sign-in (fixed 2026-12-24) was found by reading the code, not on a phone: confirm on a real Android
+  phone with the shift-end reminder on and a punch in, and check the sign-in form above a real keyboard.
+  Today's punches are read in the background (`mobile/Background.ts`, 2026-12-24): try it with a real punch on a real phone, app
+  closed and after a restart, and on phones that stop background apps. Instant updates need push messages (a Firebase project,
+  a table of phone tokens).
 - [ ] 2026-12-16 · Preferences are saved per employee on this device. Verify native persistence after restart,
-  account switching and failed storage writes. Hindi covers the briefing only. Full translations,
+  account switching and failed storage writes. Translations (the Hindi briefing was removed 2026-12-24),
   company-wide milestone content and holiday planning beyond the loaded schedule remain open. Validate OT
   component naming against real payroll setups before treating label matching as comprehensive.
 
@@ -2576,9 +2584,10 @@ Built: a switch per kind of e-mail (the approval notices per request type), the 
 
 - [ ] **Try it on real devices:** frame rate, battery and memory of the pop-up landscape (up to about 25 small moving parts), rotation, large text, VoiceOver /
   TalkBack. Checked only in a desktop browser so far, as are the panels
-  that open by height on the HR and self-service pages (`Unfold` runs on the JS thread). Needs a new native build and a phone, a tablet and a foldable.
-- [ ] **Second half still to design (2026-12-23):** Vacancies and Joining tasks as list and detail, Profile's empty left half.
-- [ ] **Read a real document in the right half:** try a PDF and a photo, signed in; the sample has no files.
+  that open by height on the HR and self-service pages (`Unfold` runs on the JS thread). Until 2026-12-24 these never opened on a phone
+  (Directory's arrow): the browser hid it, so try each one. Needs a new native build and a phone, a tablet and a foldable.
+- [ ] **Read a document on a real phone:** a PDF opens in the right half in desktop Chrome, which uses the browser's own viewer
+  (2026-12-24). The app's viewer on iPhone and Android, and photos, are not tried.
 - [ ] **Follow the hinge:** feed the device's hinge angle to `fold` in `mobile/Sky.tsx`. Today the book opens when the
   screen becomes wide, or on a tap. Waits for a native module (the user's approval) and Xcode 27.1 for iPhone Duo.
 - [ ] **Half-folded postures:** laptop (view above the fold, controls below) and tent. Two columns avoid a fold that runs

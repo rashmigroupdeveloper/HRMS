@@ -1,11 +1,12 @@
-import { Confirm, Banner, Field, Picker, TaskLayout, type PickItem } from './HrControls'
-import { feedback, Rise, Done, Unfold } from './Motion'
+import { Confirm, Banner, Field, Picker, type PickItem } from './HrControls'
+import { feedback, Rise, Done, Tap, Unfold } from './Motion'
 import { useState, useEffect, useRef, useLayoutEffect, type RefObject } from 'react'
 import { Text, TextInput, View } from 'react-native'
-import { Check, Clock3 } from 'lucide-react-native'
+import { Check, ChevronRight, Clock3 } from 'lucide-react-native'
 import { Bar, dateText, useRead } from './Live'
 import { Action, Problem, verify, type Access } from './RoleAccess'
-import { Segments, ui } from './Workspace'
+import { chosen, Segments, ui } from './Workspace'
+import { Leaves, type Spread } from './layout'
 import { tints, type Tint, ink, muted } from './theme'
 
 type Scope = 'ALL' | 'MINE'
@@ -62,6 +63,8 @@ export const sampleTasks: TaskRow[] = ['Issue access card', 'Prepare laptop', 'S
   }),
 )
 export function JoiningTasks({
+  spread,
+  wide,
   access,
   tint,
   scope,
@@ -69,6 +72,8 @@ export function JoiningTasks({
   demo,
   setDemo,
 }: {
+  spread: Spread
+  wide: boolean
   access?: Access
   tint: Tint
   scope: Scope
@@ -82,6 +87,7 @@ export function JoiningTasks({
   const [limit, show] = useState(20)
   const [revision, bump] = useState(0)
   const [selected, choose] = useState<number>()
+  const [viewing, look] = useState<number>()
   const [reassign, assign] = useState(false),
     [person, pick] = useState<PickItem>(),
     [note, writeNote] = useState('')
@@ -256,6 +262,9 @@ export function JoiningTasks({
           }),
         )
       }
+      // On a wide screen the next task opens beside the list while the finished one folds away.
+      const at = data.items.findIndex((t) => t.id === id)
+      if (!reassign) look((data.items[at + 1] ?? data.items[at - 1])?.id)
       reset()
       announce(
         (access ? '' : 'Sample · ') +
@@ -277,11 +286,8 @@ export function JoiningTasks({
       wait(false)
     }
   }
-  return (
-    <View style={{ gap: 13 }} pointerEvents={busy ? 'none' : 'auto'}>
-      <TaskLayout
-        context={
-          <>
+  const context = (
+    <>
             <Banner
               kind="checks"
               tint={tint}
@@ -333,27 +339,9 @@ export function JoiningTasks({
               tint={tint}
             />
             {!!notice && <Done text={notice} tint={tint} />}
-          </>
-        }
-      >
-        {problem ? (
-          <Problem message={problem} retry={refresh} />
-        ) : (
-          <View style={{ gap: 12 }}>
-            {!data ? (
-              [1, 2, 3].map((n) => (
-                <View key={n} style={[ui.rule, { gap: 7 }]}>
-                  <Bar width={145} />
-                  <Bar width={195} />
-                  <Bar />
-                </View>
-              ))
-            ) : !data.items.length ? (
-              <Text style={ui.body}>No matching tasks.</Text>
-            ) : (
-              data.items.slice(0, limit).map((task, i) => (
-                <Unfold key={view + task.id} open={gone !== view + task.id} closed={refresh}>
-                <Rise delay={Math.min(i, 6) * 50}>
+    </>
+  )
+  const card = (task: TaskRow) => (
                 <View style={[ui.card, { gap: 8 }]}>
                   <View style={ui.inline}>
                     {status ? <Check color={deep} size={18} /> : <Clock3 size={18} color={ink} />}
@@ -383,7 +371,7 @@ export function JoiningTasks({
                       {task.note}
                     </Text>
                   )}
-                  {data.write && (
+                  {data?.write && (
                       <>
                       <Unfold open={selected === task.id} gap={8}>
                         <View style={{ gap: 9 }}>
@@ -423,7 +411,7 @@ export function JoiningTasks({
                           ) : (
                             <>
                               {issuing &&
-                                (!data.canIssue ? (
+                                (!data?.canIssue ? (
                                   <Text style={ui.body}>
                                     Issuing equipment requires Assets Edit for this team and employee.
                                   </Text>
@@ -557,15 +545,16 @@ export function JoiningTasks({
                       </>
                     )}
                 </View>
-                </Rise>
-                </Unfold>
-              ))
-            )}
-            {!!data && data.items.length > limit && <Action label="Show more" run={() => show(limit + 20)} />}
-          </View>
-        )}
-      </TaskLayout>
-      {pending && (
+  )
+  const waiting = [1, 2, 3].map((n) => (
+    <View key={n} style={[ui.rule, { gap: 7 }]}>
+      <Bar width={145} />
+      <Bar width={195} />
+      <Bar />
+    </View>
+  ))
+  const further = !!data && data.items.length > limit && <Action label="Show more" run={() => show(limit + 20)} />
+  const discard = pending && (
         <Confirm
           title="Discard task changes?"
           detail="Your edits to this task have not been saved."
@@ -575,7 +564,118 @@ export function JoiningTasks({
             pending()
           }}
         />
-      )}
+  )
+  if (wide) {
+    // The list stays in reach on the left; the earliest task is open until another is chosen.
+    const rest = data?.items.filter((t) => gone !== view + t.id)
+    const shown = data?.items.find((t) => t.id === (selected ?? viewing) && gone !== view + t.id) ?? rest?.[0]
+    const others = shown ? rest!.filter((t) => t.id !== shown.id && t.employee.employeeCode === shown.employee.employeeCode) : []
+    const open = (id: number) =>
+      id !== shown?.id &&
+      switchTask(() => {
+        look(id)
+        announce('')
+        spread.main?.current?.scrollTo({ y: 0, animated: false })
+      })
+    const line = (task: TaskRow, title: string, detail: string) => {
+      const on = task.id === shown?.id
+      return (
+        <Tap label={task.name + ' for ' + task.employee.name} selected={on} onPress={() => open(task.id)}>
+          <View style={[ui.rule, ui.inline, on && chosen(soft)]}>
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text style={ui.body}>{title}</Text>
+              <Text style={ui.label}>{detail}</Text>
+              <Text style={[ui.label, { color: task.overdue && !status ? '#9B3C23' : deep }]}>
+                {task.notNeededAt
+                  ? 'Not needed · ' + dateText(task.notNeededAt)
+                  : task.doneAt
+                    ? 'Completed · ' + dateText(task.doneAt)
+                    : (task.overdue ? 'Overdue · ' : 'Due ') + dateText(task.dueDate)}
+              </Text>
+            </View>
+            <ChevronRight size={18} color={muted} />
+          </View>
+        </Tap>
+      )
+    }
+    return (
+      <View style={{ flex: 1 }} pointerEvents={busy ? 'none' : 'auto'}>
+        <Leaves
+          spread={spread}
+          turn={view}
+          left={
+            <>
+              {context}
+              {!problem && (
+                <View style={ui.card}>
+                  {!data
+                    ? waiting
+                    : data.items.slice(0, limit).map((task) => (
+                        <Unfold key={view + task.id} open={gone !== view + task.id} closed={refresh}>
+                          {line(task, task.name, task.employee.name + ' · ' + task.team)}
+                        </Unfold>
+                      ))}
+                  {!!data && !data.items.length && <Text style={ui.body}>No matching tasks.</Text>}
+                  {further}
+                </View>
+              )}
+            </>
+          }
+        >
+          {problem ? (
+            <Problem message={problem} retry={refresh} />
+          ) : !data ? (
+            <View style={ui.card}>{waiting}</View>
+          ) : (
+            !!shown && (
+              <Rise key={shown.id}>
+                <View style={{ gap: 14 }}>
+                  {card(shown)}
+                  {others.length > 0 && (
+                    <View style={ui.card}>
+                      <Text accessibilityRole="header" style={ui.title}>
+                        Also for {shown.employee.name}
+                      </Text>
+                      {others.map((task) => (
+                        <View key={task.id}>
+                          {line(task, task.name, task.team + (task.assignedTo ? ' · ' + task.assignedTo.name : ' · Unassigned'))}
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              </Rise>
+            )
+          )}
+        </Leaves>
+        {discard}
+      </View>
+    )
+  }
+  return (
+    <View style={{ flex: 1 }} pointerEvents={busy ? 'none' : 'auto'}>
+      <Leaves spread={spread}>
+        {context}
+        {problem ? (
+          <Problem message={problem} retry={refresh} />
+        ) : (
+          <View style={{ gap: 12 }}>
+            {!data ? (
+              waiting
+            ) : !data.items.length ? (
+              <Text style={ui.body}>No matching tasks.</Text>
+            ) : (
+              data.items.slice(0, limit).map((task, i) => (
+                <Unfold key={view + task.id} open={gone !== view + task.id} closed={refresh}>
+                  <Rise delay={Math.min(i, 6) * 50}>{card(task)}</Rise>
+                </Unfold>
+              ))
+            )}
+            {further}
+          </View>
+        )}
+      </Leaves>
+      {discard}
     </View>
   )
 }

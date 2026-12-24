@@ -1,4 +1,4 @@
-import { Segments, Panorama } from './Workspace'
+import { onStage, Segments, Panorama, Stage } from './Workspace'
 import { useReduced } from './Motion'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -38,8 +38,9 @@ import {
 } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { fonts, ink, muted, paper, tints, type Tint } from './theme'
-import { Columns, useGutter } from './layout'
-import { feedback, PageSwap, PrivateText, pushX, Rise, Tap, useEdge } from './Motion'
+import { rpc } from './hrms'
+import { Leaves, useGutter, useLeaf, useWide } from './layout'
+import { feedback, PageSwap, pushX, Rise, Tap, useEdge } from './Motion'
 
 const tabs = ['Overview', 'Career', 'Records'] as const
 const sampleEmployee = {
@@ -130,38 +131,98 @@ export function Etching({ tint, active }: { tint: Tint; active: boolean }) {
   )
 }
 
-function PrivateRow({ title, value, active }: { title: string; value: string; active: boolean }) {
-  const [shown, show] = useState(false)
+// `masked` is what the profile already carries. `read` fetches the full number only when it is asked for.
+function PrivateRow({ title, masked, read, active }: { title: string; masked?: string | null; read: () => Promise<string>; active: boolean }) {
+  const [number, set] = useState<string>()
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState('')
+  const ticket = useRef(0)
   useEffect(() => {
-    if (!active) {
-      show(false)
+    if (active) return
+    ticket.current++
+    set(undefined)
+    wait(false)
+    fail('')
+  }, [active])
+  useEffect(() => () => void ticket.current++, [])
+  useEffect(() => {
+    if (!number) return
+    const timer = setTimeout(() => set(undefined), 30000)
+    return () => clearTimeout(timer)
+  }, [number])
+  const toggle = async () => {
+    const mine = ++ticket.current
+    fail('')
+    if (number || busy) {
+      set(undefined)
+      wait(false)
       return
     }
-    if (shown) {
-      const timer = setTimeout(() => show(false), 12000)
-      return () => clearTimeout(timer)
+    wait(true)
+    try {
+      const full = await read()
+      if (mine === ticket.current) set(full)
+    } catch {
+      if (mine === ticket.current) fail('Could not load the full number. Try again.')
+    } finally {
+      if (mine === ticket.current) wait(false)
     }
-  }, [shown, active])
-  const visible = shown && active
+  }
+  const visible = !!number && active
   const Icon = visible ? EyeOff : Eye
   return (
     <View style={s.row}>
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={s.caption}>{title}</Text>
-        <PrivateText visible={visible} value={value} style={s.body} />
+        {masked ? (
+          <Text selectable={visible} style={s.body}>
+            {visible ? number : masked}
+          </Text>
+        ) : (
+          <Text style={s.body}>Not on record</Text>
+        )}
+        {(busy || !!error) && <Text style={s.caption}>{busy ? 'Loading full number…' : error}</Text>}
       </View>
-      <Tap label={(visible ? 'Hide ' : 'Show ') + title} onPress={() => show(!shown)}>
-        <View style={[s.round, { backgroundColor: paper }]}>
-          <Icon size={18} color={ink} />
-        </View>
-      </Tap>
+      {!!masked && (
+        <Tap label={(visible ? 'Hide ' : 'Show full ') + title} onPress={toggle}>
+          <View style={[s.round, { backgroundColor: paper }]}>
+            <Icon size={18} color={ink} />
+          </View>
+        </Tap>
+      )}
     </View>
   )
 }
+const idNames: Record<string, string> = {
+  PAN: 'PAN',
+  AADHAAR: 'Aadhaar',
+  PASSPORT: 'Passport',
+  DRIVING_LICENCE: 'Driving licence',
+  PRAN: 'PRAN (NPS)',
+  FOREIGN_TAX_ID: 'Foreign tax ID',
+}
+const mask = (last4?: string | null) => (last4 ? '•••• ' + last4 : null)
 
 export function Profile({ career, live, tint, active, progress, back, go, covered, stop, claim }: Props) {
   const e = live?.profile
-  const pan = e?.identityDocuments.find((doc) => doc.type === 'PAN')?.numberLast4
+  const full = async (kind: 'IDENTITY' | 'BANK', id: number) =>
+    (await rpc.employees.revealNumber({ employeeCode: live!.me.employeeCode, kind, id })).number
+  const ids: { title: string; masked?: string | null; read: () => Promise<string> }[] = live
+    ? [...(e?.identityDocuments ?? [])]
+        .sort((a, b) => Number(b.type === 'PAN') - Number(a.type === 'PAN'))
+        .map((doc) => ({ title: idNames[doc.type] ?? doc.type, masked: mask(doc.numberLast4), read: () => full('IDENTITY', doc.id) }))
+    : [
+        { title: 'PAN', masked: '•••• 234F', read: async () => 'ABCDE1234F' },
+        { title: 'Aadhaar', masked: '•••• 0000', read: async () => '0000 0000 0000' },
+      ]
+  if (live && !ids.some((id) => id.title === 'PAN')) ids.unshift({ title: 'PAN', read: async () => '' })
+  const statutory = live ? e?.statutory : { uan: '000000000000', pfNumber: null, esicIpNumber: null }
+  for (const [title, value] of [
+    ['UAN', statutory?.uan],
+    ['PF number', statutory?.pfNumber],
+    ['ESIC number', statutory?.esicIpNumber],
+  ] as const)
+    if (value || title === 'UAN') ids.push({ title, masked: mask(value?.slice(-4)), read: async () => value ?? '' })
   const bank = e?.bankAccounts.find((account) => account.isSalaryAccount) ?? e?.bankAccounts[0]
   const employee = live
     ? {
@@ -199,6 +260,8 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
   const edge = useGutter(1110)
   const insets = useSafeAreaInsets()
   const top = Math.max(insets.top, 16)
+  const { wide } = useWide()
+  const leaf = useLeaf(null)
   const [accent, soft, , , deep] = tints[tint]
   const [index, select] = useState(career ? 1 : 0)
   const [event, focus] = useState(0)
@@ -235,39 +298,47 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
     }).start()
   }
   const front = turn.interpolate({ inputRange: [0, 0.495, 0.5, 1], outputRange: [1, 1, 0, 0] })
-  const avatarX = progress.interpolate({ inputRange: [0, 1], outputRange: [width - edge * 2 - 22 - 51, 0] })
+  const avatarX = progress.interpolate({ inputRange: [0, 1], outputRange: [wide ? 0 : width - edge * 2 - 22 - 51, 0] })
   const avatarY = progress.interpolate({ inputRange: [0, 1], outputRange: [-88, 0] })
-  return (
-    <Animated.View
-      accessibilityViewIsModal
-      style={[
-        StyleSheet.absoluteFill,
-        { backgroundColor: paper, opacity: reduced ? progress : 1, transform: [{ translateX: travel }] },
-      ]}
-    >
-      <View style={[s.line, { marginTop: top + 5, paddingHorizontal: edge }]}>
-        <Tap label="Back to Home" onPress={back}>
-          <View style={s.round}>
-            <ArrowLeft size={20} color={ink} />
-          </View>
-        </Tap>
-        <Text style={s.title}>My profile</Text>
-        <Tap label="Change profile appearance" onPress={() => go('Appearance')}>
-          <View style={s.round}>
-            <Palette size={20} color={ink} />
-          </View>
-        </Tap>
+  const tiles = (
+              <View style={{ flexDirection: 'row', gap: 11 }}>
+                <Tap label="Employment history" style={{ flex: 1 }} onPress={() => select(1)}>
+                  <View style={[s.tile, { backgroundColor: soft }]}>
+                    <View style={s.line}>
+                      <CalendarDays size={18} color={deep} />
+                      <ArrowUpRight size={16} color={ink} />
+                    </View>
+                    <Text style={s.metric}>
+                      {live ? (e ? Math.floor(months / 12) + ' yr ' + (months % 12) + ' mo' : '—') : '1 yr 6 mo'}
+                    </Text>
+                    <Text style={s.caption}>Since {employee.joined}</Text>
+                  </View>
+                </Tap>
+                {(!live || !!live.work?.overview.teamSize) && (
+                  <Tap label="Open team summary" style={{ flex: 1 }} onPress={() => go('Team')}>
+                    <View style={s.tile}>
+                      <View style={s.line}>
+                        <Users size={18} color={ink} />
+                        <ArrowUpRight size={16} color={ink} />
+                      </View>
+                      <Text style={s.metric}>{live ? live.work?.overview.teamSize : 11} people</Text>
+                      <Text style={s.caption}>{live ? live.work?.overview.directReports : 4} direct reports</Text>
+                    </View>
+                  </Tap>
+                )}
+              </View>
+  )
+  const link = (to: LinkTarget, label: string, Icon: typeof FileText) => (
+    <Tap label={'Open ' + label.toLowerCase()} onPress={() => go(to)}>
+      <View style={[s.group, s.line, { gap: 12, paddingVertical: 18 }]}>
+        <Icon size={20} color={ink} />
+        <Text style={[s.body, { flex: 1 }]}>{label}</Text>
+        <ArrowUpRight size={18} color={ink} />
       </View>
-      <Animated.ScrollView
-        contentInsetAdjustmentBehavior="never"
-        showsVerticalScrollIndicator={false}
-        scrollEventThrottle={16}
-        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scroll } } }], {
-          useNativeDriver: Platform.OS !== 'web',
-        })}
-        contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: insets.bottom + 30, paddingTop: 15 }}
-      >
-        <Columns left={<>
+    </Tap>
+  )
+  const pass = (
+    <>
         <Animated.View
           style={{
             transform: [
@@ -382,36 +453,13 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
           </Animated.View>
         </Animated.View>
         <Segments tint={tint} items={[...tabs]} index={index} select={select} />
-        </>} right={<>
+    </>
+  )
+  const details = (
         <PageSwap page={index}>
           {index === 0 && (
             <>
-              <View style={{ flexDirection: 'row', gap: 11 }}>
-                <Tap label="Employment history" style={{ flex: 1 }} onPress={() => select(1)}>
-                  <View style={[s.tile, { backgroundColor: soft }]}>
-                    <View style={s.line}>
-                      <CalendarDays size={18} color={deep} />
-                      <ArrowUpRight size={16} color={ink} />
-                    </View>
-                    <Text style={s.metric}>
-                      {live ? (e ? Math.floor(months / 12) + ' yr ' + (months % 12) + ' mo' : '—') : '1 yr 6 mo'}
-                    </Text>
-                    <Text style={s.caption}>Since {employee.joined}</Text>
-                  </View>
-                </Tap>
-                {(!live || !!live.work?.overview.teamSize) && (
-                  <Tap label="Open team summary" style={{ flex: 1 }} onPress={() => go('Team')}>
-                    <View style={s.tile}>
-                      <View style={s.line}>
-                        <Users size={18} color={ink} />
-                        <ArrowUpRight size={16} color={ink} />
-                      </View>
-                      <Text style={s.metric}>{live ? live.work?.overview.teamSize : 11} people</Text>
-                      <Text style={s.caption}>{live ? live.work?.overview.directReports : 4} direct reports</Text>
-                    </View>
-                  </Tap>
-                )}
-              </View>
+              {!wide && tiles}
               <View style={s.group}>
                 <Text style={s.heading}>At work</Text>
                 {(
@@ -434,6 +482,18 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
                   </View>
                 ))}
               </View>
+              {wide && !!history.length && (
+                <Tap label="Open my journey" onPress={() => select(1)}>
+                  <View style={[s.group, { paddingBottom: 18, backgroundColor: soft, overflow: 'hidden', gap: 4 }]}>
+                    <Panorama subject="city" tint={tint} active={active} />
+                    <Text style={[s.caption, { color: deep }]}>Latest role · {history[0][0]}</Text>
+                    <Text style={[s.heading, { width: '65%' }]}>{history[0][1]}</Text>
+                    <Text style={[s.caption, { width: '65%', color: deep }]}>
+                      {history[1] ? 'Previously ' + history[1][1] : history[0][2]}
+                    </Text>
+                  </View>
+                </Tap>
+              )}
             </>
           )}
           {index === 1 && (
@@ -536,16 +596,9 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
                   <ShieldCheck size={20} color={deep} />
                   <Text style={s.heading}>IDs &amp; bank</Text>
                 </View>
-                <PrivateRow
-                  title="PAN"
-                  value={live ? (pan ? '•••• ' + pan : 'Unavailable') : 'SAMPLE PAN'}
-                  active={active}
-                />
-                <PrivateRow
-                  title="UAN"
-                  value={live ? e?.statutory?.uan || 'Unavailable' : '0000 0000 0000'}
-                  active={active}
-                />
+                {ids.map((id) => (
+                  <PrivateRow key={id.title} {...id} active={active} />
+                ))}
                 <View style={s.row}>
                   <Landmark size={19} color={ink} />
                   <Text style={s.body}>
@@ -558,31 +611,82 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
                 </View>
                 <PrivateRow
                   title="Account number"
-                  value={
-                    live
-                      ? bank?.accountNumberLast4
-                        ? '•••• ' + bank.accountNumberLast4
-                        : 'Unavailable'
-                      : '0000 0000 1234'
-                  }
+                  masked={live ? mask(bank?.accountNumberLast4) : '•••• 1234'}
+                  read={() => (live && bank ? full('BANK', bank.id) : Promise.resolve('000000001234'))}
                   active={active}
                 />
               </View>
-              <Tap label="Open documents" onPress={() => go('Documents')}>
-                <View style={[s.group, s.line, { flexDirection: 'row', gap: 12, paddingVertical: 18 }]}>
-                  <FileText size={20} color={ink} />
-                  <Text style={[s.body, { flex: 1 }]}>My documents</Text>
-                  <ArrowUpRight size={18} color={ink} />
-                </View>
-              </Tap>
+              {!wide && link('Documents', 'My documents', FileText)}
             </>
           )}
         </PageSwap>
-        </>} />
-        <Text style={[s.caption, { textAlign: 'center', marginTop: 18 }]}>
-          {live ? employee.code : 'Sample profile · No live employee records'}
-        </Text>
-      </Animated.ScrollView>
+  )
+  const foot = (
+    <Text style={[s.caption, { textAlign: 'center', marginTop: 18 }]}>
+      {live ? employee.code : 'Sample profile · No live employee records'}
+    </Text>
+  )
+  return (
+    <Animated.View
+      accessibilityViewIsModal
+      style={[
+        StyleSheet.absoluteFill,
+        { backgroundColor: leaf.air ? '#DDD7CA' : paper, opacity: reduced ? progress : 1, transform: [{ translateX: travel }] },
+      ]}
+    >
+      {!!leaf.air && <Stage tint={tint} active={active} height={top + 49 + leaf.air + 34} />}
+      <View style={[s.line, { marginTop: top + 5, paddingHorizontal: edge }]}>
+        <Tap label="Back to Home" onPress={back}>
+          <View style={s.round}>
+            <ArrowLeft size={20} color={ink} />
+          </View>
+        </Tap>
+        <View style={!!leaf.air && onStage}>
+          <Text accessibilityRole="header" style={s.title}>My profile</Text>
+        </View>
+        <Tap label="Change profile appearance" onPress={() => go('Appearance')}>
+          <View style={s.round}>
+            <Palette size={20} color={ink} />
+          </View>
+        </Tap>
+      </View>
+      {wide ? (
+        // The pass and its shortcuts stay on the left half while the right half changes.
+        <Leaves
+          spread={{ ...leaf, lead: leaf.air ? 18 : 15, edge, end: insets.bottom + 30 }}
+          left={
+            <>
+              {pass}
+              <View>
+                {tiles}
+                {link('Documents', 'My documents', FileText)}
+                {link('Payslips', 'Salary & payslips', Wallet)}
+              </View>
+            </>
+          }
+        >
+          <View>
+            {details}
+            {foot}
+          </View>
+        </Leaves>
+      ) : (
+        <Animated.ScrollView
+          contentInsetAdjustmentBehavior="never"
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scroll } } }], {
+            useNativeDriver: Platform.OS !== 'web',
+          })}
+          contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: insets.bottom + 30, paddingTop: 15 }}
+        >
+          <View style={{ gap: 13, width: '100%', maxWidth: 600, alignSelf: 'center' }}>
+            {pass}
+            {details}
+          </View>
+          {foot}
+        </Animated.ScrollView>
+      )}
       <View {...swipe} style={{ position: 'absolute', top: top + 55, left: 0, bottom: 0, width: 22, zIndex: 2 }} />
     </Animated.View>
   )

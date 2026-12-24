@@ -88,12 +88,14 @@ type TabScroll = {
 
 // Retain positions without keeping hidden pages and their data subscriptions mounted.
 function TabBody({
+  follow,
   offsets,
   retap,
   section,
   space,
   children,
 }: TabScroll & {
+  follow: ReturnType<typeof useLeaf>['follow']
   section: Section
   space: ViewStyle
   children: ReactNode
@@ -123,13 +125,10 @@ function TabBody({
           restore.current = 0
         }
       }}
-      onScroll={
-        remember
-          ? (e) => {
-              offsets[section] = Math.max(0, e.nativeEvent.contentOffset.y)
-            }
-          : undefined
-      }
+      onScroll={(e) => {
+        follow(e)
+        if (remember) offsets[section] = Math.max(0, e.nativeEvent.contentOffset.y)
+      }}
       contentContainerStyle={[{ gap: 13 }, space]}
     >
       {children}
@@ -223,7 +222,7 @@ export function Workspace({
     ? { paddingLeft: FOLD / 2, paddingRight: Math.max(outer, rail ? RAIL : 0) + inset.right }
     : { paddingHorizontal: column }
   const pad = Math.max(top, 16) + 4
-  const { air, leaf, lead } = useLeaf()
+  const { air, gain, leaf, lead, follow } = useLeaf(section)
   const seen = useRef<string | null>(null)
   useLayoutEffect(() => {
     if (!coverKey) {
@@ -349,23 +348,25 @@ export function Workspace({
               split ? exit : back,
               listSpace,
             )}
-            <View style={[leaf, wide && { marginTop: air - 13 }]}>
-              <TabBody offsets={offsets} retap={retap} section={section} space={{ ...listSpace, paddingTop: lead, paddingBottom: bottom + (rail ? 34 : 108) }}>
+            <Animated.View style={[leaf, wide && { marginTop: air - 13 }]}>
+              <TabBody follow={follow} offsets={offsets} retap={retap} section={section} space={{ ...listSpace, paddingTop: lead, paddingBottom: bottom + gain + (rail ? 34 : 108) }}>
                 {children}
                 {footer}
               </TabBody>
-            </View>
+            </Animated.View>
           </PageSwap>
           <View {...bodyEdge} style={edgeStrip} />
         </Animated.View>
         {split && !coverKey && (
           <View style={{ position: 'absolute', left: half + 3, right: 0, top: 0, bottom: 0, paddingTop: pad + 56 }}>
-            <View style={leaf}>
+            <Animated.View style={leaf}>
               <ScrollView
+                onScroll={follow}
+                scrollEventThrottle={16}
                 key={section}
                 style={{ flex: 1 }}
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={{ ...openSpace, gap: 13, paddingTop: lead, paddingBottom: bottom + (rail ? 34 : 108) }}
+                contentContainerStyle={{ ...openSpace, gap: 13, paddingTop: lead, paddingBottom: bottom + gain + (rail ? 34 : 108) }}
               >
                 <Pane.Provider value>
                   {idle ?? (
@@ -376,7 +377,7 @@ export function Workspace({
                   )}
                 </Pane.Provider>
               </ScrollView>
-            </View>
+            </Animated.View>
           </View>
         )}
         {!!coverKey && (
@@ -393,19 +394,21 @@ export function Workspace({
             ]}
           >
             {bar(coverTitle ?? section, popCover, openSpace, split)}
-            <View style={split ? leaf : { flex: 1 }}>
+            <Animated.View style={split ? leaf : { flex: 1 }}>
               <ScrollView
+                onScroll={split ? follow : undefined}
+                scrollEventThrottle={16}
                 style={{ flex: 1 }}
                 showsVerticalScrollIndicator={false}
                 contentInsetAdjustmentBehavior="never"
                 keyboardShouldPersistTaps="handled"
                 automaticallyAdjustKeyboardInsets
-                contentContainerStyle={{ ...openSpace, gap: 13, paddingTop: split ? lead : 0, paddingBottom: bottom + (split && !rail ? 108 : 34) }}
+                contentContainerStyle={{ ...openSpace, gap: 13, paddingTop: split ? lead : 0, paddingBottom: bottom + (split ? gain : 0) + (split && !rail ? 108 : 34) }}
               >
                 <Pane.Provider value={split}>{cover}</Pane.Provider>
                 {footer}
               </ScrollView>
-            </View>
+            </Animated.View>
             {!split && <View {...(origin?.shortcut && section === 'More' ? bodyEdge : coverEdge)} style={edgeStrip} />}
           </Animated.View>
         )}

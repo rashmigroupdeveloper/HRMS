@@ -2,6 +2,7 @@ import {MorePass,BalanceArt} from './Portals'
 import {Brief,Toolbox,type Task} from './Brief'
 import {Controls,useDay,usePersonal,Preferences} from './Personal'
 import { Dock, type Destination } from './Dock'
+import { useLink } from './Links'
 import { RoleDesk } from './Roles'
 import {Shortcuts, defaults, isMain} from "./Shortcuts"
 import {Services,available,ServicePage,type Service} from './Services'
@@ -51,7 +52,7 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
   const widgets=useRef<Record<string,React.ComponentRef<typeof View>|null>>({})
   const [source,setSource]=useState<Origin>()
   const {choices,tint,setTint,pins:savedPins,savePins}=usePersonal()
-  useWarmWallet(choices.sound)
+  useWarmWallet()
   const briefing=useDay(live)
   const [task,intent]=useState<Task>()
   const work=live?.work
@@ -207,6 +208,12 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
     intent(task)
     if(task.service)openService(task.service)
   }
+  // A tap on a home-screen widget. An open HR form or a review being decided stays as it is.
+  useLink(place=>{
+    if(desk||held||former)return
+    run(place==='holidays'?{page:'More',service:'Holidays'}:place==='fix'?{page:'Attendance',review:true}:
+      {page:({attendance:'Attendance',leave:'Leave',inbox:'Inbox'} as const)[place]})
+  })
   const summary=!former&&<Brief day={briefing} run={run} live={live} tint={tint}/>
   const {wide,short,rail,top,gutter,hero,overlap,columns}=useHomeLayout()
   const split=wide&&isPaired(section)

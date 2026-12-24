@@ -49,6 +49,8 @@
           "enableBackgroundRecording": false
         }
       ],
+      "expo-background-task",
+      "./widget-refresh.js",
       [
         "expo-widgets",
         {
@@ -59,7 +61,7 @@
             {
               "name": "RashmiDay",
               "displayName": "My Day",
-              "description": "Your shift, attendance, approvals, leave and next holiday. Opt in from RashmiOne.",
+              "description": "Your day, leave, what needs you and the next holiday. Tap any part to open it.",
               "ios": {
                 "supportedFamilies": [
                   "systemMedium",
@@ -69,9 +71,22 @@
               },
               "android": {
                 "targetCellWidth": 4,
-                "targetCellHeight": 3,
-                "minHeight": 168,
+                "targetCellHeight": 2,
+                "minHeight": 140,
                 "minWidth": 260,
+                "initialLayout": "./Glance.android.tsx"
+              }
+            },
+            {
+              "name": "RashmiShift",
+              "displayName": "My Shift",
+              "description": "Today's punches and how far the shift is.",
+              "ios": null,
+              "android": {
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "minHeight": 130,
+                "minWidth": 120,
                 "initialLayout": "./Glance.android.tsx"
               }
             }

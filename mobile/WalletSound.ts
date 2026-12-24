@@ -2,7 +2,6 @@ import { requireOptionalNativeModule } from 'expo'
 import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 import { Asset } from 'expo-asset'
-import { usePersonal } from './Choices'
 import type { AudioPlayer } from 'expo-audio'
 
 const tracks = {
@@ -16,9 +15,9 @@ type Cue = keyof typeof tracks
 // three short clips ahead of time and start a fresh source for each gesture.
 const decoded = new Map<Cue, AudioBuffer>()
 
-export function useWarmWallet(enabled: boolean) {
+export function useWarmWallet() {
   useEffect(() => {
-    if (!enabled || Platform.OS !== 'web' || typeof OfflineAudioContext === 'undefined') return
+    if (Platform.OS !== 'web' || typeof OfflineAudioContext === 'undefined') return
     const decoder = new OfflineAudioContext(1, 1, 44100)
     for (const key of Object.keys(tracks) as Cue[]) {
       if (decoded.has(key)) continue
@@ -28,11 +27,11 @@ export function useWarmWallet(enabled: boolean) {
         .then(buffer => decoded.set(key, buffer))
         .catch(() => {})
     }
-  }, [enabled])
+  }, [])
 }
 
-export function useWalletSound(active: boolean) {
-  const enabled = usePersonal().choices.sound && active
+// Always on: the phone's own volume and silent mode decide whether it is heard.
+export function useWalletSound(enabled: boolean) {
   const web = useRef<AudioContext | null>(null)
   const previous = useRef<AudioBufferSourceNode | null>(null)
   const players = useRef(new Map<Cue, AudioPlayer>())

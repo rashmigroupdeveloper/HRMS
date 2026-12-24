@@ -95,8 +95,6 @@ export function Brief({ day, run, live, tint }: Props) {
       : day.holiday && +day.holiday.date === +date
         ? day.holiday.holiday
         : ''
-  const hindi = choices.hindi
-  const label = hindi ? 'मेरा दिन' : 'My Day'
   return (
     <View
       style={{
@@ -116,9 +114,9 @@ export function Brief({ day, run, live, tint }: Props) {
               <Sun size={20} color={tints[tint][4]} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={ui.body}>{label}</Text>
+              <Text style={ui.body}>My Day</Text>
               <Text numberOfLines={1} style={ui.label}>
-                {choices.private ? (hindi ? 'विवरण देखें' : 'Open briefing') : info.shift}
+                {choices.private ? 'Open briefing' : info.shift}
               </Text>
             </View>
             <Turn open={expanded} size={15} />
@@ -145,23 +143,23 @@ export function Brief({ day, run, live, tint }: Props) {
           <View style={{ paddingBottom: 6 }}>
             {(
               [
-                [hindi ? 'आज की पाली' : 'Today’s shift', info.shift, { page: 'Attendance' }],
+                ['Today’s shift', info.shift, { page: 'Attendance' }],
                 [
-                  hindi ? 'समीक्षा' : 'Awaiting review',
+                  'Awaiting review',
                   requests == null ? '—' : String(requests),
                   { page: 'Inbox' },
                 ],
                 [
-                  hindi ? 'अगली छुट्टी' : 'Next holiday',
+                  'Next holiday',
                   info.holiday || 'View calendar',
                   { page: 'More', service: 'Holidays' },
                 ],
                 [
-                  hindi ? 'छुट्टी की योजना' : 'Plan a break',
-                  hindi ? 'विकल्प' : 'See options',
+                  'Plan a break',
+                  'See options',
                   { page: 'Plan a break' },
                 ],
-                [hindi ? 'सहायता' : 'Help centre', '', { page: 'Help centre' }],
+                ['Help centre', '', { page: 'Help centre' }],
               ] as const
             ).map(([title, text, to]) => (
               <Tap key={title} label={title} onPress={() => run(to)}>
@@ -203,7 +201,7 @@ export function Toolbox({ day, live, tint, run, mode }: Props & { mode: string }
     ['Employee journey', 'career profile employee journey', { page: 'Profile', career: true }],
     ['Pending requests', 'inbox approvals leave requests', { page: 'Inbox' }],
     ['Help centre', 'help support policies', { page: 'Help centre' }],
-    ['Preferences', 'preferences language widget notifications haptic motion', { page: 'Preferences' }],
+    ['Preferences', 'preferences widget notifications haptic motion', { page: 'Preferences' }],
     ['Appearance', 'theme colour accent', { page: 'Appearance' }],
   ]
   const help: [string, string, Task][] = [
