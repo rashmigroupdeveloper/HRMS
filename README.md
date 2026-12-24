@@ -46,6 +46,17 @@ API on the same computer address Metro used to load the app, port 5200. A releas
 profile `preview` builds an installable Android APK for `https://one.rashmimetaliks.com`. Browser sign-in also
 requires an allowed credentialed CORS origin. From the root, type-check with `node_modules/.bin/tsc -p mobile --noEmit`.
 
+The app fills any screen. From 600 points wide (more with large text; an open iPhone Duo is 669) pages have two columns
+that meet at the centre of the screen, clear of a fold there; `mobile/layout.tsx` holds these measurements. Team, Inbox,
+More and Documents keep their list on the left and open an item on the right. So does the HR candidate list.
+One landscape runs behind both halves with its middle on the fold; the pages lie in front of it.
+With nothing open, Team shows today's arrivals and who is away, Inbox what you are waiting for, and More break ideas. Inbox
+opens the first request to review, and the next one after a decision; Documents opens the file that needs attention. Add candidate keeps the offer so far beside the form. A document is read in the right half. Leave shows break ideas
+under the applications. Only a phone on its side has its tab bar on the right edge. Folding or unfolding keeps the open item and typed text. Each colour tint is a pop-up landscape: `mobile/Scenery.tsx` draws
+the eight worlds, `mobile/Sky.tsx` shows and folds them. Moving parts are an `Actor` with one kind of `move`; they use transforms and
+opacity only and stand still with reduced motion. A phone sees only the middle of a world (x 337 to 863). One value (`fold`: 0 closed, 0.5 standing book, 1 panorama)
+drives the opening, the tap and any later hinge. Rotation needs a new native build (`orientation` in `app.json`).
+
 The RashmiOne monogram is drawn in `frontend/public/favicon.svg`. The PNGs referenced in `mobile/app.json` carry
 the same mark into the app header, Expo web preview and iOS and Android launchers. Android uses separate transparent
 layers for adaptive and themed icons. Launcher artwork changes appear in a new native build.
@@ -149,7 +160,9 @@ When a shift schedule is available, tap the schedule bar to toggle hours and tim
 start or end. This uses the device clock and the scheduled instants, separately from attendance records.
 Home shortcuts, weekly date strip link, attendance header and leave and pay summaries expand from their
 measured positions. The system Reduce Motion setting turns the shared page transitions into fades or immediate
-changes and pauses ambient motion.
+changes and pauses ambient motion. Everything that moves on a page comes from `mobile/Motion.tsx`: `Rise` (rows arrive in turn), `Unfold`
+(a panel opens by height), `Roll` (a figure changes), `Turn`, `Fill`, `Pop`, and `Done` for a finished action. `Done` is only for
+success: a letter saved but not e-mailed stays a plain alert.
 
 My Day opens the shift, approvals, next holiday in the current attendance cycle, break planner and help centre.
 Birthdays, joining anniversaries and today's holiday use the employee's available records. Break ideas join

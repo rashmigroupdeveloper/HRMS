@@ -5,7 +5,7 @@ import { type Access, Action, Problem, editable, verify } from './RoleAccess'
 import { Options } from './Candidate'
 import { pickDocument } from './FileReview'
 import { useRead, dateText, words } from './Live'
-import { Rise } from './Motion'
+import { Rise, Done } from './Motion'
 import { ui } from './Workspace'
 import { tints, paper } from './theme'
 
@@ -183,7 +183,7 @@ export function Checks(
           </View>
         ) : (
           <>
-            {!!notice && <Text style={ui.body}>{notice}</Text>}
+            {!!notice && <Done text={notice} tint={tint} />}
             {write && (
               <View style={ui.card}>
                 <Text style={ui.body}>

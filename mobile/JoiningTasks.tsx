@@ -1,11 +1,10 @@
 import { Confirm, Banner, Field, Picker, TaskLayout, type PickItem } from './HrControls'
-import { Rise } from './Motion'
+import { feedback, Rise, Done, Unfold } from './Motion'
 import { useState, useEffect, useRef, useLayoutEffect, type RefObject } from 'react'
 import { Text, TextInput, View } from 'react-native'
 import { Check, Clock3 } from 'lucide-react-native'
 import { Bar, dateText, useRead } from './Live'
 import { Action, Problem, verify, type Access } from './RoleAccess'
-import { feedback } from './Motion'
 import { Segments, ui } from './Workspace'
 import { tints, type Tint, ink, muted } from './theme'
 
@@ -136,7 +135,7 @@ export function JoiningTasks({
       guard.current = null
     }
   })
-  const { data, error: problem } = useRead(JSON.stringify([scope, status, revision, search]), async () => {
+  const { data: fresh, error: problem } = useRead(JSON.stringify([scope, status, revision, search]), async () => {
     if (!access)
       return {
         write: true,
@@ -157,6 +156,12 @@ export function JoiningTasks({
     const items: TaskRow[] = result.items
     return { write, canIssue: me.access.ASSETS === 'WRITE', items }
   })
+  // Keep the list on screen while the same view reloads, so a finished card can fold away instead of flashing.
+  const view = JSON.stringify([scope, status, search])
+  const kept = useRef<{ view: string; data: NonNullable<typeof fresh> }>(null)
+  if (fresh) kept.current = { view, data: fresh }
+  const data = fresh ?? (kept.current?.view === view ? kept.current.data : undefined)
+  const [gone, fold] = useState('')
   const teams = useRead(access && scope === 'ALL' && reassign ? 'teams' + revision : null, () =>
     access!.client.joiningTasks.assignees({}),
   )
@@ -263,7 +268,8 @@ export function JoiningTasks({
                 : 'Task completed'),
       )
       feedback(true)
-      refresh()
+      if (reassign) refresh()
+      else fold(view + id)
     } catch (e) {
       fail(e instanceof Error ? e.message : 'Check the latest task status and try again.')
     } finally {
@@ -326,11 +332,7 @@ export function JoiningTasks({
               items={['Open', 'Closed']}
               tint={tint}
             />
-            {!!notice && (
-              <Text accessibilityLiveRegion="polite" style={ui.body}>
-                {notice}
-              </Text>
-            )}
+            {!!notice && <Done text={notice} tint={tint} />}
           </>
         }
       >
@@ -349,8 +351,10 @@ export function JoiningTasks({
             ) : !data.items.length ? (
               <Text style={ui.body}>No matching tasks.</Text>
             ) : (
-              data.items.slice(0, limit).map((task) => (
-                <View key={task.id} style={[ui.card, { gap: 8 }]}>
+              data.items.slice(0, limit).map((task, i) => (
+                <Unfold key={view + task.id} open={gone !== view + task.id} closed={refresh}>
+                <Rise delay={Math.min(i, 6) * 50}>
+                <View style={[ui.card, { gap: 8 }]}>
                   <View style={ui.inline}>
                     {status ? <Check color={deep} size={18} /> : <Clock3 size={18} color={ink} />}
                     <Text accessibilityRole="header" style={[ui.title, { flex: 1 }]}>
@@ -379,9 +383,9 @@ export function JoiningTasks({
                       {task.note}
                     </Text>
                   )}
-                  {data.write &&
-                    (selected === task.id ? (
-                      <Rise>
+                  {data.write && (
+                      <>
+                      <Unfold open={selected === task.id} gap={8}>
                         <View style={{ gap: 9 }}>
                           {reassign ? (
                             <>
@@ -502,8 +506,8 @@ export function JoiningTasks({
                           )}
                           <Action label="Cancel" color={soft} run={() => switchTask(() => {})} />
                         </View>
-                      </Rise>
-                    ) : (
+                      </Unfold>
+                      {selected !== task.id && (
                       <View style={[ui.inline, { flexWrap: 'wrap' }]}>
                         <Action
                           label={actionName(task, !!status)}
@@ -549,8 +553,12 @@ export function JoiningTasks({
                           />
                         )}
                       </View>
-                    ))}
+                      )}
+                      </>
+                    )}
                 </View>
+                </Rise>
+                </Unfold>
               ))
             )}
             {!!data && data.items.length > limit && <Action label="Show more" run={() => show(limit + 20)} />}

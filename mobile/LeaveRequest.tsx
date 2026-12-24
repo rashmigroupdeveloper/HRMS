@@ -1,12 +1,13 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import Svg, { Circle, Path } from 'react-native-svg'
 import { Animated, View, Text, TextInput, Keyboard } from 'react-native'
-import { ArrowUpRight, ChevronLeft, ChevronRight, Check } from 'lucide-react-native'
-import { Tap, Rise, PageSwap, feedback, useFloat } from './Motion'
+import { ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react-native'
+import { Tap, Rise, PageSwap, feedback, useFloat, Done } from './Motion'
 import { Segments, ui as s } from './Workspace'
 import { type LiveData, dateText, words } from './Live'
 import { rpc } from './hrms'
 import { Mini } from './Shortcuts'
+import { Columns, useColumns } from './layout'
 import { type Tint, tints, ink, paper } from './theme'
 
 function Shore({ tint, active }: { tint: Tint; active: boolean }) {
@@ -80,6 +81,7 @@ export function LeaveRequest({
   active,
   examples,
   add,
+  ideas,
 }: {
   live?: LiveData
   tint: Tint
@@ -87,6 +89,8 @@ export function LeaveRequest({
   range?: { start?: number; end?: number }
   examples: ExampleLeave[]
   add: (row: ExampleLeave) => void
+  // break ideas for the free space beside the balances; `use` keeps the dates until a balance is chosen
+  ideas?: (use: (dates: { start?: number; end?: number }) => void) => ReactNode
 }) {
   const balances = live ? live.balances : sample
   const history = live
@@ -98,8 +102,9 @@ export function LeaveRequest({
       }))
     : examples
   const [accent, soft, , , deep] = tints[tint]
+  const beside = useColumns()
   const [tab, change] = useState(0)
-  const [preset, usePreset] = useState(range?.start)
+  const [preset, usePreset] = useState(range?.start === undefined ? undefined : range)
   const [id, open] = useState<number>()
   const balance = balances?.find((b) => b.leaveType.id === id)
   const [busy, wait] = useState(false)
@@ -138,7 +143,7 @@ export function LeaveRequest({
   function plan(value?: number) {
     if (lock.current) return
     if (value !== undefined && preset !== undefined) {
-      setDates(preset, range?.end ?? preset)
+      setDates(preset.start!, preset.end ?? preset.start!)
       usePreset(undefined)
       open(value)
       return
@@ -203,16 +208,17 @@ export function LeaveRequest({
   const illustration = (name: string) =>
     /sick|medical/i.test(name) ? 'Sick' : /casual/i.test(name) ? 'Casual' : 'Leave'
   const total = live ? live.leave : 15
-  if (!balance)
-    return (
-      <>
+  const summary = (
         <View style={[s.card, { backgroundColor: soft, overflow: 'hidden', gap: 3 }]}>
           <Shore tint={tint} active={active} />
           <Text style={[s.label, { color: deep }]}>Available paid leave</Text>
           <Text style={[s.big, { width: '66%' }]} numberOfLines={1} adjustsFontSizeToFit>
             {total == null ? '—' : amount(total)}
           </Text>
-          <Tap label="View leave applications" onPress={() => change(1)} style={{ alignSelf: 'flex-start' }}>
+          <Tap label="View leave applications" onPress={() => {
+            change(1)
+            plan()
+          }} style={{ alignSelf: 'flex-start' }}>
             <View
               style={[s.inline, { height: 36, backgroundColor: ink, borderRadius: 20, paddingHorizontal: 13 }]}
             >
@@ -223,15 +229,14 @@ export function LeaveRequest({
             </View>
           </Tap>
         </View>
-        <Segments items={['Balances', 'Applications']} index={tab} select={change} tint={tint} />
-        <PageSwap page={tab}>
-          {tab === 0 ? (
+  )
+  const choices = (
             <View style={{ gap: 10 }}>
-              <Text style={s.label}>
+              <Text style={preset ? [s.body, { color: deep }] : s.label}>
                 {preset
                   ? 'Choose a balance for ' +
-                    label(preset) +
-                    (range?.end && range.end !== preset ? ' – ' + label(range.end) : '')
+                    label(preset.start!) +
+                    (preset.end && preset.end !== preset.start ? ' – ' + label(preset.end) : '')
                   : 'Choose a balance to plan your time off.'}
               </Text>
               {!balances?.length && (
@@ -242,7 +247,7 @@ export function LeaveRequest({
               {balances?.map(({ leaveType: b, available }, i) => (
                 <Rise key={b.id} delay={Math.min(i, 5) * 42}>
                   <Tap label={'Plan ' + b.name} onPress={() => plan(b.id)}>
-                    <View style={[s.card, s.row, { padding: 13, overflow: 'hidden' }]}>
+                    <View style={[s.card, s.row, { padding: 13, overflow: 'hidden' }, b.id === id && { backgroundColor: soft }]}>
                       <View style={[s.round, { width: 58, height: 58, borderRadius: 20, backgroundColor: soft }]}>
                         <Mini name={illustration(b.name)} tint={tint} />
                       </View>
@@ -287,17 +292,11 @@ export function LeaveRequest({
                 </Rise>
               ))}
             </View>
-          ) : (
+  )
+  const applications = (
             <View style={{ gap: 9 }}>
               {!!sent && (
-                <Rise>
-                  <View style={[s.card, s.inline, { backgroundColor: soft }]}>
-                    <Check size={18} color={deep} />
-                    <Text style={[s.body, { flex: 1 }]}>
-                      {live ? 'Submitted' : 'Sample saved'} · {sent}
-                    </Text>
-                  </View>
-                </Rise>
+                <Done text={(live ? 'Submitted' : 'Sample saved') + ' · ' + sent} tint={tint} />
               )}
               {!history?.length && (
                 <Text style={s.body}>
@@ -305,7 +304,8 @@ export function LeaveRequest({
                 </Text>
               )}
               {history?.map((entry, i) => (
-                <View key={i} style={[s.card, { gap: 6 }]}>
+                <Rise key={i} delay={Math.min(i, 6) * 45}>
+                <View style={[s.card, { gap: 6 }]}>
                   <View style={s.row}>
                     <Text style={[s.body, { flex: 1 }]}>{entry.name}</Text>
                     <Text
@@ -324,13 +324,11 @@ export function LeaveRequest({
                   </View>
                   <Text style={s.label}>{entry.period}</Text>
                 </View>
+                </Rise>
               ))}
             </View>
-          )}
-        </PageSwap>
-      </>
-    )
-  return (
+  )
+  const form = balance && (
     <>
       <View style={[s.row, { paddingHorizontal: 4 }]}>
         <Mini name={illustration(balance.leaveType.name)} tint={tint} />
@@ -523,6 +521,35 @@ export function LeaveRequest({
           </View>
         </Tap>
       </View>
+    </>
+  )
+  // With room beside the balances, the form or the applications stay in view next to them.
+  if (beside)
+    return (
+      <Columns
+        left={
+          <>
+            {summary}
+            {choices}
+          </>
+        }
+        right={
+          form || (
+            <>
+              <Text style={[s.title, { paddingHorizontal: 4 }]}>Applications</Text>
+              {applications}
+              {ideas?.(usePreset)}
+            </>
+          )
+        }
+      />
+    )
+  if (form) return form
+  return (
+    <>
+      {summary}
+      <Segments items={['Balances', 'Applications']} index={tab} select={change} tint={tint} />
+      <PageSwap page={tab}>{tab === 0 ? choices : applications}</PageSwap>
     </>
   )
 }

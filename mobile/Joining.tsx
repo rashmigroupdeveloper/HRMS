@@ -6,7 +6,7 @@ import { Modal, Text, TextInput, View, ScrollView } from 'react-native'
 import { Check, Clock3 } from 'lucide-react-native'
 import { Bar, dateText, useRead, words, type LiveData } from './Live'
 import { Action, Problem, editable, verify, type Access, type Entry } from './RoleAccess'
-import { feedback, Rise, Tap } from './Motion'
+import { feedback, Rise, Tap, Pop, Roll, Tick } from './Motion'
 
 import { Panorama, ui } from './Workspace'
 import { paper, ink, tints, type Tint } from './theme'
@@ -326,9 +326,7 @@ function Form({
       <Rise>
         <View style={[ui.card, { backgroundColor: soft, overflow: 'hidden' }]}>
           <Panorama subject="join" tint={tint} active />
-          <View style={[ui.round, { backgroundColor: accent }]}>
-            <Check color={ink} size={24} />
-          </View>
+          <Tick tint={tint} size={48} />
           <Text style={[ui.title, { width: '53%' }]}>{name} joined</Text>
           <Text style={[ui.body, { marginTop: 22 }]}>{receipt}</Text>
           <Action label="Back to candidates" run={close} />
@@ -364,9 +362,7 @@ function Form({
         <View style={ui.card}>
           <View style={[ui.row, { flexWrap: 'wrap' }]}>
             <Text accessibilityRole="header" style={ui.title}>Joining checklist</Text>
-            <Text style={[ui.body, { color: deep }]}>
-              {passed} / {required.length}
-            </Text>
+            <Roll value={passed + ' / ' + required.length} style={[ui.body, { color: deep }]} />
           </View>
           <Progress tint={tint} value={passed / Math.max(1, required.length)} />
           {next ? (
@@ -396,9 +392,10 @@ function Form({
           )}
           {visible
             .filter((item) => item !== next && (expanded || item.required || items.length <= 4))
-            .map((item) => (
-              <View key={item.label} style={[ui.inline, ui.rule]}>
-                {item.ok ? <Check color={deep} size={19} /> : <Clock3 color={ink} size={19} />}
+            .map((item, i) => (
+              <Rise key={item.label} delay={Math.min(i, 7) * 45}>
+              <View style={[ui.inline, ui.rule]}>
+                {item.ok ? <Pop delay={160 + i * 60}><Check color={deep} size={19} /></Pop> : <Clock3 color={ink} size={19} />}
                 <View style={{ flex: 1 }}>
                   <Text style={ui.body}>{item.label}</Text>
                   {item.ok && <Text style={ui.label}>Complete</Text>}
@@ -410,6 +407,7 @@ function Form({
                   )}
                 </View>
               </View>
+              </Rise>
             ))}
           {!writable && <Text style={ui.body}>View only · Onboarding Edit required</Text>}
         </View>
@@ -573,7 +571,7 @@ function Form({
               padding: 16,
             }}
           >
-            <View style={[ui.card, { width: '100%', maxWidth: 480, maxHeight: '90%' }]}>
+            <Pop calm style={[ui.card, { width: '100%', maxWidth: 480, maxHeight: '90%' }]}>
               <ScrollView contentContainerStyle={{ gap: 12 }}>
               <Text accessibilityRole="header" style={ui.title}>
                 {dialog === 'discard'
@@ -649,7 +647,7 @@ function Form({
                 </>
               )}
               </ScrollView>
-            </View>
+            </Pop>
           </View>
         </Modal>
       )}

@@ -38,6 +38,7 @@ import {
 } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { fonts, ink, muted, paper, tints, type Tint } from './theme'
+import { Columns, useGutter } from './layout'
 import { feedback, PageSwap, PrivateText, pushX, Rise, Tap, useEdge } from './Motion'
 
 const tabs = ['Overview', 'Career', 'Records'] as const
@@ -195,8 +196,7 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
       )
     : 0
   const { width } = useWindowDimensions()
-  const size = Math.min(width, 540)
-  const edge = size < 360 ? 13 : 19
+  const edge = useGutter(1110)
   const insets = useSafeAreaInsets()
   const top = Math.max(insets.top, 16)
   const [accent, soft, , , deep] = tints[tint]
@@ -206,10 +206,10 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
   const [flipped, flip] = useState(false)
   const turn = useRef(new Animated.Value(0)).current
   const scroll = useRef(new Animated.Value(0)).current
-  const travel = pushX(progress, reduced ? 0 : size)
+  const travel = pushX(progress, reduced ? 0 : width)
   const swipe = useEdge(
     progress,
-    size,
+    width,
     () => {
       feedback()
       back()
@@ -235,7 +235,7 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
     }).start()
   }
   const front = turn.interpolate({ inputRange: [0, 0.495, 0.5, 1], outputRange: [1, 1, 0, 0] })
-  const avatarX = progress.interpolate({ inputRange: [0, 1], outputRange: [size - edge * 2 - 22 - 51, 0] })
+  const avatarX = progress.interpolate({ inputRange: [0, 1], outputRange: [width - edge * 2 - 22 - 51, 0] })
   const avatarY = progress.interpolate({ inputRange: [0, 1], outputRange: [-88, 0] })
   return (
     <Animated.View
@@ -267,6 +267,7 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
         })}
         contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: insets.bottom + 30, paddingTop: 15 }}
       >
+        <Columns left={<>
         <Animated.View
           style={{
             transform: [
@@ -304,7 +305,7 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
                     <Text style={[s.code, { color: accent }]}>R · Employee pass</Text>
                   </View>
                 </View>
-                <Text numberOfLines={1} adjustsFontSizeToFit style={[s.name, size < 365 && { fontSize: 22 }]}>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[s.name, width < 365 && { fontSize: 22 }]}>
                   {employee.name}
                 </Text>
                 <Text style={s.role}>{employee.role}</Text>
@@ -380,9 +381,8 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
             </Text>
           </Animated.View>
         </Animated.View>
-        <View style={{ marginVertical: 13 }}>
-          <Segments tint={tint} items={[...tabs]} index={index} select={select} />
-        </View>
+        <Segments tint={tint} items={[...tabs]} index={index} select={select} />
+        </>} right={<>
         <PageSwap page={index}>
           {index === 0 && (
             <>
@@ -578,6 +578,7 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
             </>
           )}
         </PageSwap>
+        </>} />
         <Text style={[s.caption, { textAlign: 'center', marginTop: 18 }]}>
           {live ? employee.code : 'Sample profile · No live employee records'}
         </Text>

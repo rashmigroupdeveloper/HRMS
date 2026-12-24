@@ -1,5 +1,6 @@
 import Svg, { Circle, Path } from 'react-native-svg'
 import { useState, useEffect, useRef } from 'react'
+import { useHomeLayout } from './layout'
 import { Easing, Animated, useWindowDimensions, StyleSheet, Text, View } from 'react-native'
 import { ArrowUpRight, LogIn, LogOut } from 'lucide-react-native'
 import { fonts, ink } from './theme'
@@ -188,8 +189,9 @@ export function PunchTimes({
   button: string | null
   punch: () => void
 }) {
-  const { width, fontScale } = useWindowDimensions()
-  const wide = width >= 365 && fontScale <= 1.18
+  const { fontScale } = useWindowDimensions()
+  const { columns } = useHomeLayout()
+  const wide = columns[0] >= 325 && fontScale <= 1.18
   const pulse = useFloat(1650, active && !!start && !end)
   const Icon = button === 'Punch In' ? LogIn : LogOut
   return (

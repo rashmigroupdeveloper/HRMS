@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Text, View, TextInput, ScrollView, Animated } from 'react-native'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { Text, View, TextInput, ScrollView, Animated, useWindowDimensions } from 'react-native'
 import {
   BadgeCheck,
   FileText,
@@ -16,7 +16,8 @@ import { rpc } from './hrms'
 import { dateText, words, type LiveData } from './Live'
 import { useReduced, PageSwap, Rise, Spin, Tap } from './Motion'
 import { ink, paper, tints, type Tint } from './theme'
-import { Panorama, Segments, ui } from './Workspace'
+import { Panorama, Segments, chosen, ui } from './Workspace'
+import { Pane, useWide } from './layout'
 
 type Doc = NonNullable<LiveData['documents']>[number]
 export type Sheet = {
@@ -121,32 +122,54 @@ function toneColor(tone: Sheet['tone'], accent: string, deep: string) {
   return deep
 }
 
+// A blank page standing for the file until it is opened.
+function Page({ item, tint, sample }: { item: Sheet; tint: Tint; sample: boolean }) {
+  const [accent, soft, , , deep] = tints[tint]
+  const Icon = mark(item.kind)
+  return (
+    <View style={{ flex: 1, backgroundColor: soft, borderRadius: 20, overflow: 'hidden', alignItems: 'center', paddingTop: 24 }}>
+      <View style={{ flex: 1, width: '76%', maxWidth: 330, backgroundColor: 'white', borderTopLeftRadius: 8, borderTopRightRadius: 8, padding: 22, gap: 13, boxShadow: '0 8px 26px rgba(50,40,10,.13)' }}>
+        <View style={[ui.round, { backgroundColor: soft }]}>
+          <Icon size={20} color={deep} />
+        </View>
+        <Text style={ui.title}>{item.title}</Text>
+        {[96, 88, 92, 54].map((w) => (
+          <View key={w} style={{ width: `${w}%`, height: 7, borderRadius: 4, backgroundColor: '#EEEBE3' }} />
+        ))}
+      </View>
+      <View style={[ui.button, { position: 'absolute', bottom: 16, backgroundColor: item.open ? accent : 'white' }]}>
+        <Text style={ui.body}>{item.open ? 'Read it here' : sample ? 'Sample · no file' : 'File not available'}</Text>
+      </View>
+    </View>
+  )
+}
+
 export function DocumentSheet({ item, tint, live }: { item: Sheet; tint: Tint; live?: LiveData }) {
   const [preview, show] = useState(false)
-  const [accent, , , , deep] = tints[tint]
-  const color = item.tone === 'ok' ? deep : ink
+  const beside = useContext(Pane)
+  const { height } = useWindowDimensions()
+  const [accent] = tints[tint]
+  const file = (
+    <FileReview
+      inline={beside}
+      title={item.file}
+      close={() => show(false)}
+      load={() => rpc.employees.documents.download({ id: Number(item.key) })}
+    />
+  )
+  const reading = preview && !!live?.foreground && !!item.open
+  const facts = [
+    ['Added', item.when],
+    ['File', item.detail],
+    ['Uploaded by', item.by],
+  ].filter(([, text]) => text)
   return (
     <>
       <View style={[ui.card, { backgroundColor: ink, gap: 8 }]}>
-        <Text style={[ui.label, { color }]}>{item.status}</Text>
+        <Text style={[ui.label, { color: accent }]}>{item.status}</Text>
         <Text style={[ui.title, { color: 'white' }]}>{item.title}</Text>
         <Text style={[ui.body, { color: 'white' }]}>{item.file}</Text>
-      </View>
-      <View style={ui.card}>
-        {[
-          ['Added', item.when],
-          ['File', item.detail],
-          ['Uploaded by', item.by],
-        ].map(([label, text]) =>
-          text ? (
-            <View key={label} style={[ui.row, { alignItems: 'flex-start' }]}>
-              <Text style={[ui.label, { flex: 2 }]}>{label}</Text>
-              <Text selectable style={[ui.body, { flex: 3, textAlign: 'right' }]}>
-                {text}
-              </Text>
-            </View>
-          ) : null,
-        )}
+        {beside && <Text style={[ui.label, { color: '#D9D6CD' }]}>{facts.map(([label, text]) => (label === 'File' ? text : label + ' ' + text)).join(' · ')}</Text>}
       </View>
       {!!item.note && (
         <View style={ui.card}>
@@ -156,19 +179,40 @@ export function DocumentSheet({ item, tint, live }: { item: Sheet; tint: Tint; l
           </Text>
         </View>
       )}
-      {preview && live?.foreground && item.open && (
-        <FileReview
-          title={item.file}
-          close={() => show(false)}
-          load={() => rpc.employees.documents.download({ id: Number(item.key) })}
-        />
-      )}
-      {item.open && (
-        <Tap label="View document" onPress={() => show(true)}>
-          <View style={[ui.button, { backgroundColor: accent }]}>
-            <Text style={ui.body}>View document</Text>
+      {beside ? (
+        // The file is read here, with the list still in view.
+        <View style={{ height: Math.max(300, height - 390) }}>
+          {reading ? (
+            file
+          ) : item.open ? (
+            <Tap label="View document" onPress={() => show(true)} style={{ flex: 1 }}>
+              <Page item={item} tint={tint} sample={!live} />
+            </Tap>
+          ) : (
+            <Page item={item} tint={tint} sample={!live} />
+          )}
+        </View>
+      ) : (
+        <>
+          <View style={ui.card}>
+            {facts.map(([label, text]) => (
+              <View key={label} style={[ui.row, { alignItems: 'flex-start' }]}>
+                <Text style={[ui.label, { flex: 2 }]}>{label}</Text>
+                <Text selectable style={[ui.body, { flex: 3, textAlign: 'right' }]}>
+                  {text}
+                </Text>
+              </View>
+            ))}
           </View>
-        </Tap>
+          {reading && file}
+          {item.open && (
+            <Tap label="View document" onPress={() => show(true)}>
+              <View style={[ui.button, { backgroundColor: accent }]}>
+                <Text style={ui.body}>View document</Text>
+              </View>
+            </Tap>
+          )}
+        </>
       )}
     </>
   )
@@ -247,11 +291,13 @@ function Folder({
 }
 
 export function Documents({
+  selected,
   live,
   tint,
   active,
   onOpen,
 }: {
+  selected?: string | number
   live?: LiveData
   tint: Tint
   active: boolean
@@ -282,6 +328,15 @@ export function Documents({
       [r.title, r.status, r.file, folder(r.kind)].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   )
   const current = rows?.filter((r) => r.status !== 'Removed')
+  // With room beside the list, the file that needs attention is already open, else the first one. Once, so closing it
+  // leaves it closed.
+  const { wide } = useWide()
+  const offered = useRef(false)
+  useEffect(() => {
+    if (!wide || !active || offered.current || !current?.length) return
+    offered.current = true
+    if (selected === undefined) onOpen(current.find((r) => r.tone === 'no') ?? current.find((r) => r.tone === 'wait') ?? current[0])
+  })
   const verified = current?.filter((r) => r.status === 'Verified').length
   async function reload() {
     if (!live || busy) return
@@ -373,7 +428,7 @@ export function Documents({
             return (
               <Rise key={item.key} delay={Math.min(i, 6) * 40}>
                 <Tap label={'Open ' + item.title} onPress={() => onOpen(item)}>
-                  <View style={[ui.rule, { gap: 8, paddingBottom: 4 }]}>
+                  <View style={[ui.rule, { gap: 8, paddingBottom: 4 }, item.key === selected && chosen(soft)]}>
                     <View style={ui.row}>
                       <View style={[ui.round, { backgroundColor: soft, width: 40, height: 40 }]}>
                         <Icon size={17} color={deep} />

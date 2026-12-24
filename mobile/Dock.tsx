@@ -10,6 +10,7 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import { House, Inbox, LayoutGrid, Users } from 'lucide-react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { feedback, tabTiming, useReduced } from './Motion'
 import { fonts, ink } from './theme'
 
@@ -29,6 +30,7 @@ export function Dock({
   accent,
   bottom,
   gutter,
+  rail,
 }: {
   active: Destination
   former: boolean
@@ -36,13 +38,17 @@ export function Dock({
   accent: string
   bottom: number
   gutter: number
+  // On a low, wide screen the tabs stand on the right edge.
+  rail: boolean
 }) {
   const items = former ? limited : tabs
   const selected = items.findIndex(([name]) => name === active)
   const reduced = useReduced()
-  const { width, fontScale } = useWindowDimensions()
+  const { width, height: screen, fontScale } = useWindowDimensions()
+  const inset = useSafeAreaInsets().right
+  const side = Math.max(gutter, (width - 480) / 2)
   const row = useRef<React.ComponentRef<typeof View>>(null)
-  const left = useRef(0)
+  const start = useRef(0)
   const [span, measure] = useState(0)
   const slot = span / items.length
   const marker = useRef(new Animated.Value(selected)).current
@@ -56,13 +62,13 @@ export function Dock({
     move(selected)
   }, [selected, reduced, items.length])
   useLayoutEffect(() => {
-    row.current?.measureInWindow((x) => {
-      left.current = x
+    row.current?.measureInWindow((x, y) => {
+      start.current = rail ? y : x
     })
-  }, [width, span])
+  }, [width, screen, span, rail])
 
-  const track = (x: number) => {
-    const position = Math.max(0, Math.min(items.length - 1, (x - left.current) / slot - 0.5))
+  const track = (at: number) => {
+    const position = Math.max(0, Math.min(items.length - 1, (at - start.current) / slot - 0.5))
     const next = Math.round(position)
     if (next !== drag.current) feedback()
     drag.current = next
@@ -75,28 +81,30 @@ export function Dock({
     else select(items[index][0])
   }
   // Keep the responder stable while a finger moves, with the latest layout and permissions.
-  const handlers = useRef({ track, release, selected, slot })
-  handlers.current = { track, release, selected, slot }
+  const handlers = useRef({ track, release, selected, slot, rail })
+  handlers.current = { track, release, selected, slot, rail }
   const [gesture] = useState(() =>
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_, g) =>
         handlers.current.slot > 0 &&
         g.numberActiveTouches === 1 &&
-        Math.abs(g.dx) > 5 &&
-        Math.abs(g.dx) > Math.abs(g.dy),
+        (handlers.current.rail
+          ? Math.abs(g.dy) > 5 && Math.abs(g.dy) > Math.abs(g.dx)
+          : Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy)),
       onPanResponderGrant: (_, g) => {
         drag.current = handlers.current.selected
-        handlers.current.track(g.moveX)
+        handlers.current.track(handlers.current.rail ? g.moveY : g.moveX)
       },
       onPanResponderMove: (_, g) => {
         if (g.numberActiveTouches !== 1) handlers.current.release(true)
-        else if (drag.current !== null) handlers.current.track(g.moveX)
+        else if (drag.current !== null) handlers.current.track(handlers.current.rail ? g.moveY : g.moveX)
       },
       onPanResponderRelease: () => handlers.current.release(false),
       onPanResponderTerminate: () => handlers.current.release(true),
     }),
   )
-  const x = Animated.multiply(marker, slot)
+  const offset = Animated.multiply(marker, slot)
+  const shift = (value: Animated.AnimatedMultiplication) => [rail ? { translateY: value } : { translateX: value }]
   const height = Math.max(52, 34 + Math.ceil(15 * Math.min(1.45, fontScale)))
   // Two aligned ink layers. The moving rounded clip changes contrast at its physical edge.
   const art = (dark: boolean) =>
@@ -132,17 +140,27 @@ export function Dock({
         </View>
       )
     })
+  const line = [styles.line, rail && { flexDirection: 'column' as const }]
+  const length = height * items.length
   return (
-    <View style={[styles.shell, { bottom, left: gutter, right: gutter }]}>
+    <View
+      style={[
+        styles.shell,
+        rail
+          ? { right: inset + 10, width: 76, top: (screen - length - 12) / 2 }
+          : { bottom, left: side, right: side },
+      ]}
+    >
       <View
         ref={row}
         collapsable={false}
         {...gesture.panHandlers}
-        style={{ height, ...(Platform.OS === 'web' && { touchAction: 'none' as const }) }}
+        style={{ height: rail ? length : height, ...(Platform.OS === 'web' && { touchAction: 'none' as const }) }}
         onLayout={(e) => {
-          measure(e.nativeEvent.layout.width)
-          row.current?.measureInWindow((x) => {
-            left.current = x
+          const { layout } = e.nativeEvent
+          measure(rail ? layout.height : layout.width)
+          row.current?.measureInWindow((x, y) => {
+            start.current = rail ? y : x
           })
         }}
       >
@@ -153,25 +171,25 @@ export function Dock({
           aria-hidden
           style={StyleSheet.absoluteFill}
         >
-          <View style={styles.line}>{art(false)}</View>
+          <View style={line}>{art(false)}</View>
           {slot > 0 && (
             <Animated.View
               style={{
                 position: 'absolute',
-                width: slot,
-                height,
+                width: rail ? '100%' : slot,
+                height: rail ? slot : height,
                 backgroundColor: accent,
                 borderRadius: height / 2,
                 overflow: 'hidden',
-                transform: [{ translateX: x }],
+                transform: shift(offset),
               }}
             >
               <Animated.View
                 style={{
-                  width: span,
-                  height,
-                  flexDirection: 'row',
-                  transform: [{ translateX: Animated.multiply(x, -1) }],
+                  width: rail ? '100%' : span,
+                  height: rail ? span : height,
+                  flexDirection: rail ? 'column' : 'row',
+                  transform: shift(Animated.multiply(offset, -1)),
                 }}
               >
                 {art(true)}
@@ -179,7 +197,7 @@ export function Dock({
             </Animated.View>
           )}
         </View>
-        <View style={styles.line}>
+        <View style={line}>
           {items.map(([label], i) => (
             <Pressable
               key={label}

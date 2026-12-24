@@ -1,0 +1,88 @@
+import { createContext, useContext, type ReactNode } from 'react'
+import { useWindowDimensions, View, type ViewStyle } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { paper } from './theme'
+
+// Space on each side of a centred column that is never wider than `limit`, clear of notches in landscape.
+export function useGutter(limit: number, compact = 13, regular = 19) {
+  const { width } = useWindowDimensions()
+  const { left, right } = useSafeAreaInsets()
+  return Math.max((width < 360 ? compact : regular) + Math.max(left, right), (width - limit) / 2)
+}
+
+// The hinge of a foldable runs through the middle of the open screen, so two-column pages meet there and
+// leave this much clear around it.
+export const FOLD = 24
+// Room for the tab bar when it stands on the right edge.
+export const RAIL = 98
+
+// Two columns start where an unfolded phone does: iPhone Duo's inner screen is 669 points wide, its outer 466.
+// Larger text needs more room. Only a phone on its side has its tab bar on the right edge, to save height; everywhere else
+// the bar is at the bottom, so both halves are equally wide.
+export function useWide() {
+  const { width, height, fontScale } = useWindowDimensions()
+  const wide = width >= 600 * Math.max(1, fontScale)
+  return { wide, rail: wide && width > height && height < 500 }
+}
+
+// On a wide screen a page lies in front of the landscape. `air` is how much of it shows between the header and the page,
+// `lead` the space above the first card. A phone on its side has no height to spare.
+export function useLeaf() {
+  const { height } = useWindowDimensions()
+  const { wide } = useWide()
+  const air = !wide || height < 500 ? 0 : height < 720 ? 58 : 104
+  const leaf: ViewStyle = air
+    ? { flex: 1, marginTop: air, backgroundColor: paper, borderTopLeftRadius: 30, borderTopRightRadius: 30, overflow: 'hidden' }
+    : { flex: 1 }
+  return { air, leaf, lead: air ? 18 : 0 }
+}
+
+// Pages that show a list and, beside it, whatever was opened from it.
+const paired = ['Team', 'Inbox', 'More', 'Documents']
+export function isPaired(section: string | null) {
+  return !!section && paired.includes(section)
+}
+
+// A page shown inside one half of the screen stays a single column.
+export const Pane = createContext(false)
+export function useColumns() {
+  const { wide } = useWide()
+  return !useContext(Pane) && wide
+}
+export function Columns({ left, right, single = false }: { left: ReactNode; right: ReactNode; single?: boolean }) {
+  const row = useColumns() && !single
+  const column = [{ gap: 13 }, row && { flex: 1, minWidth: 0 }]
+  return (
+    <View
+      style={
+        row
+          ? { flexDirection: 'row', alignItems: 'flex-start', gap: FOLD }
+          : { gap: 13, width: '100%', maxWidth: 600, alignSelf: 'center' }
+      }
+    >
+      <View style={column}>{left}</View>
+      <View style={column}>{right}</View>
+    </View>
+  )
+}
+
+// Home and its loading skeleton share these measurements.
+export function useHomeLayout() {
+  const { width, height } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const top = Math.max(insets.top, 16)
+  const gutter = useGutter(1110)
+  const { wide, rail } = useWide()
+  // A phone on its side: the greeting moves up beside the logo and the horizon is low.
+  const short = wide && height < 500
+  const hero = short
+    ? top + 134
+    : wide
+      ? top + Math.round(Math.min(410, Math.max(300, Math.min(width * 0.36, height * 0.45))))
+      : // The cover of a flip phone is nearly square: less sky, so the punch times clear the tab bar.
+        top + (height < 500 ? 246 : 296)
+  const end = Math.max(gutter, rail ? RAIL + insets.right : 0)
+  const half = (width - FOLD) / 2
+  const columns = wide ? [half - gutter, half - end] : [width - gutter * 2, width - gutter * 2]
+  return { wide, short, rail, top, gutter, hero, overlap: short ? 26 : 64, columns }
+}

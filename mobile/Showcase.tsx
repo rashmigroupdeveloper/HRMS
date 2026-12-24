@@ -1,27 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, Animated, PanResponder, Linking, ScrollView, Text, View } from 'react-native'
-import {
-  ArrowUpRight,
-  ChevronDown,
-  ChevronUp,
-  Headphones,
-  Laptop,
-  Mail,
-  MapPin,
-  Monitor,
-  Package,
-  Smartphone,
-  Users,
-  Sun,
-  TrainFront,
-  Flower2,
-  MoonStar,
-  Plane,
-  Sailboat,
-  Trees,
-  Wind,
-} from 'lucide-react-native'
-import { Rise, Tap, useFloat, PageSwap, useReduced } from './Motion'
+import { ArrowUpRight, Headphones, Laptop, Mail, MapPin, Monitor, Package, Smartphone, Users, Sun, TrainFront, Flower2, MoonStar, Plane, Sailboat, Trees, Wind } from 'lucide-react-native'
+import { Rise, Tap, useFloat, PageSwap, useReduced, Turn, Unfold } from './Motion'
 import { ui as s } from './Workspace'
 import { Celebration, Emblem } from './Festival'
 
@@ -201,8 +181,7 @@ export function People({
       <Rise key={place || 'all'}>
         <View style={{ gap: 13 }}>
           {shown.map((r, i) => {
-            const expanded = selected === i,
-              Chevron = expanded ? ChevronUp : ChevronDown
+            const expanded = selected === i
             return (
               <Rise key={r.detail + i} delay={Math.min(i, 5) * 45}>
                 <View style={[s.card, { padding: 14, backgroundColor: expanded ? soft : 'white' }]}>
@@ -213,11 +192,10 @@ export function People({
                         <Text style={[s.title, { fontSize: 16 }]}>{r.title}</Text>
                         <Text style={s.label}>{[r.role, r.unit].filter(Boolean).join(' · ') || r.detail}</Text>
                       </View>
-                      <Chevron size={16} color={ink} />
+                      <Turn open={expanded} size={16} />
                     </View>
                   </Tap>
-                  {expanded && (
-                    <Rise>
+                  <Unfold open={expanded}>
                       <View style={{ gap: 10, paddingTop: 10, borderTopWidth: 1, borderColor: '#00000014' }}>
                         <Text selectable style={s.body}>
                           {r.detail}
@@ -247,8 +225,7 @@ export function People({
                           </Tap>
                         )}
                       </View>
-                    </Rise>
-                  )}
+                  </Unfold>
                 </View>
               </Rise>
             )

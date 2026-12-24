@@ -12,9 +12,10 @@ import { ArrowUpRight, Check, RefreshCw } from 'lucide-react-native'
 import { roleClient, rpc } from './hrms'
 import { Bar, dateText, useRead, words, type LiveData } from './Live'
 import { InrLine } from './InrRate'
-import { feedback, PageSwap, Rise, Spin, Tap } from './Motion'
+import { feedback, PageSwap, Rise, Spin, Tap, Done, Unfold } from './Motion'
 import { ink, paper, tints, type Tint } from './theme'
-import { Segments, ui } from './Workspace'
+import { Segments, chosen, ui } from './Workspace'
+import { useWide } from './layout'
 
 type Request = Awaited<ReturnType<typeof rpc.approvals.get>>
 type Choice = 'Approve' | 'Reject' | 'Send back'
@@ -256,6 +257,53 @@ function Post({ sent, tint, active }: { sent: boolean; tint: Tint; active: boole
     </View>
   )
 }
+// Beside a finished review queue: what you are waiting for from others.
+export function Waiting({ live, tint, open }: Context & { open: (id: number, label: string) => void }) {
+  const [accent, soft, , , deep] = tints[tint]
+  const { data, error } = useRead(live ? 'waiting' : null, async () => {
+    await verify(rpc, live!)
+    return rpc.approvals.listMine()
+  })
+  const rows = live ? data : [{ ...demo, id: 2, employee: { name: 'You' } }]
+  const pending = rows?.filter((r) => r.status === 'PENDING')
+  return (
+    <View style={ui.card}>
+      <View style={ui.row}>
+        <Text accessibilityRole="header" style={ui.title}>Waiting on others</Text>
+        {!!pending && <Text style={ui.label}>{pending.length}</Text>}
+      </View>
+      {!!error && !rows && <Text style={ui.body}>{error}</Text>}
+      {!rows && !error && [1, 2].map((n) => <View key={n} style={{ height: 72, borderRadius: 16, backgroundColor: paper }} />)}
+      {!!pending && !pending.length && <Text style={ui.label}>None of your requests is waiting.</Text>}
+      {pending?.slice(0, 6).map((r, i) => (
+        <Rise key={r.id} delay={i * 45}>
+          <Tap label={'Open your ' + r.label} onPress={() => open(r.id, r.label)}>
+            <View style={[ui.rule, { gap: 9 }]}>
+              <View style={ui.row}>
+                <Text style={[ui.body, { flex: 1 }]}>{r.label}</Text>
+                <ArrowUpRight size={17} color={ink} />
+              </View>
+              {!!r.summary && <Text style={ui.label}>{r.summary}</Text>}
+              {!!r.step && (
+                <>
+                  <View style={ui.inline}>
+                    {Array.from({ length: r.step.of }, (_, n) => (
+                      <View key={n} style={{ flex: 1, height: 6, borderRadius: 4, backgroundColor: n + 1 < r.step!.stepNo ? deep : n + 1 === r.step!.stepNo ? accent : soft }} />
+                    ))}
+                  </View>
+                  <Text style={[ui.label, { color: deep }]}>
+                    With step {r.step.stepNo} of {r.step.of} · sent {dateText(r.raisedAt)}
+                  </Text>
+                </>
+              )}
+            </View>
+          </Tap>
+        </Rise>
+      ))}
+      {!!pending && pending.length > 6 && <Text style={ui.label}>{pending.length - 6} more in My requests</Text>}
+    </View>
+  )
+}
 export function InboxPage({
   live,
   tint,
@@ -263,13 +311,16 @@ export function InboxPage({
   done,
   stamp,
   notice,
+  selected,
   onOpen,
 }: Context & {
   active: boolean
   done: boolean
   stamp: number
   notice: string
-  onOpen: (id: number, label: string) => void
+  selected?: number
+  // `next`: opened by the page itself, not by a tap
+  onOpen: (id: number, label: string, next?: boolean) => void
 }) {
   const [tab, select] = useState(0)
   const [revision, reload] = useState(0)
@@ -299,6 +350,19 @@ export function InboxPage({
         .toLowerCase()
         .includes(term),
   )
+  // With room beside the list, the first request to review is already open, and the next one follows a decision. Once per
+  // round, so closing it leaves it closed.
+  const { wide } = useWide()
+  const offered = useRef<number | undefined>(undefined)
+  const first = rows?.[0]
+  useEffect(() => {
+    if (!wide || !active || tab || offered.current === stamp) return
+    if (selected !== undefined) offered.current = stamp
+    else if (first) {
+      offered.current = stamp
+      onOpen(first.id, first.label, true)
+    }
+  })
   function switchTab(next: number) {
     search('')
     filter(false)
@@ -333,10 +397,7 @@ export function InboxPage({
       </View>
       <Segments items={['For review', 'My requests']} index={tab} select={switchTab} tint={tint} />
       {!!notice && (
-        <View style={[ui.inline, { paddingHorizontal: 8 }]}>
-          <Check color={deep} size={17} />
-          <Text style={ui.body}>{notice}</Text>
-        </View>
+        <Done text={notice} tint={tint} />
       )}
       {!tab && <Batch live={live} tint={tint} changed={() => reload((n) => n + 1)} />}
       <PageSwap page={tab}>
@@ -391,7 +452,7 @@ export function InboxPage({
             return (
               <Rise key={r.id} delay={Math.min(i, 6) * 40}>
                 <Tap label={'Open ' + r.label + ' ' + (name ?? r.id)} onPress={() => onOpen(r.id, r.label)}>
-                  <View style={[ui.rule, { gap: 8, paddingBottom: 7 }]}>
+                  <View style={[ui.rule, { gap: 8, paddingBottom: 7 }, r.id === selected && chosen(soft)]}>
                     <View style={ui.row}>
                       <Text style={[ui.body, { flex: 1 }]}>{name ?? r.label}</Text>
                       <Text
@@ -490,8 +551,7 @@ function HiringTerms({ item, tint }: { item: HiringReview; tint: Tint }) {
                 color={soft}
                 run={() => expand(!expanded)}
               />
-              {expanded && (
-                <Rise>
+              <Unfold open={expanded}>
                   <View style={{ gap: 9 }}>
                     {current.lines.map((l, i) => (
                       <View style={ui.row} key={i}>
@@ -500,8 +560,7 @@ function HiringTerms({ item, tint }: { item: HiringReview; tint: Tint }) {
                       </View>
                     ))}
                   </View>
-                </Rise>
-              )}
+              </Unfold>
             </>
           )}
         </View>
@@ -1062,9 +1121,7 @@ export function Batch({ live, tint, access, changed }: Context & { access?: Acce
         }}
       />
       {!!notice && (
-        <Text accessibilityLiveRegion="polite" style={ui.body}>
-          {notice}
-        </Text>
+        <Done text={notice} tint={tint} />
       )}
       {open && (!live || live.foreground) && (
         <Modal visible animationType={reduced ? 'none' : 'slide'} onRequestClose={close}>

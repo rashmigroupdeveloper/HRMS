@@ -1,13 +1,13 @@
-import { Confirm } from './HrControls'
+import { Confirm, TaskLayout } from './HrControls'
 import { IntakeDraftAction, useIntakeDraft, type IntakeDetails } from './IntakeDraft'
 import { Journey, DayField, Counter } from './Journey'
 import { Salary, totals, amountsOf, examples, type Amounts } from './Salary'
 import { useLayoutEffect, useState, useRef, type RefObject } from 'react'
-import { Text, TextInput, View } from 'react-native'
+import { Animated, Text, TextInput, View } from 'react-native'
 import { type rpc } from './hrms'
 import { useRead, words, Bar, type LiveData } from './Live'
 import { InrLine } from './InrRate'
-import { Tap, Rise, feedback } from './Motion'
+import { Tap, Rise, feedback, PageSwap, Unfold, useSettle } from './Motion'
 import { type Access, type Entry, Action, Problem, verify, editable } from './RoleAccess'
 import { Panorama, ui } from './Workspace'
 import { ink, muted, paper, tints, type Tint } from './theme'
@@ -81,6 +81,36 @@ export function Options({
           </View>
         </Tap>
       ))}
+    </View>
+  )
+}
+// Where the pay sits inside the approved range.
+function PayRange({ low, high, pay, currency, tint }: { low: number; high: number; pay: number; currency: string; tint: Tint }) {
+  const [accent, soft, , , deep] = tints[tint]
+  const [width, measure] = useState(0)
+  const out = pay > 0 && (pay < low || pay > high)
+  const at = useSettle(pay > 0 ? Math.min(1, Math.max(0, high === low ? 1 : (pay - low) / (high - low))) : 0)
+  return (
+    <View style={{ gap: 8 }}>
+      <View onLayout={(e) => measure(e.nativeEvent.layout.width)} style={{ height: 26, justifyContent: 'center' }}>
+        <View style={{ height: 10, borderRadius: 6, backgroundColor: soft }} />
+        {pay > 0 && !!width && (
+          <Animated.View
+            style={{
+              position: 'absolute', width: 26, height: 26, borderRadius: 13, borderWidth: 5, borderColor: 'white',
+              backgroundColor: out ? '#9D3628' : deep, boxShadow: '0 1px 6px rgba(50,40,10,.28)',
+              transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [0, width - 26] }) }],
+            }}
+          />
+        )}
+      </View>
+      <View style={ui.row}>
+        <Text style={ui.label}>{money(low)}</Text>
+        <Text style={ui.label}>{money(high)}</Text>
+      </View>
+      <Text style={[ui.body, { color: out ? '#9D3628' : pay > 0 ? deep : muted }]}>
+        {!pay ? 'Pay not entered yet' : currency + ' ' + money(pay) + (pay < low ? ' · below the approved range' : pay > high ? ' · above the approved range' : ' · within the approved range')}
+      </Text>
     </View>
   )
 }
@@ -636,8 +666,10 @@ export function Candidate({
       </View>
     )
   return (
-    <Rise key={stage}>
+    <Rise>
       <View style={{ gap: 12 }}>
+        <TaskLayout context={<>
+        <Rise key={stage}>
         <View style={[ui.card, { backgroundColor: soft, overflow: 'hidden' }]}>
           <Panorama subject={(['account', 'city', 'records', 'papers'] as const)[stage]} active tint={tint} />
           <Text style={[ui.label, { color: deep }]}>
@@ -648,9 +680,45 @@ export function Candidate({
           </Text>
           <Text style={[ui.label, { width: '62%' }]}>{name || (position?.title ?? 'Draft · No email sent')}</Text>
         </View>
+        </Rise>
         <View pointerEvents={busy ? 'none' : 'auto'}>
           <Journey at={stage} steps={['Contact', 'Role', 'Terms', 'Review']} back={go} tint={tint} />
         </View>
+        </>} aside={
+        <View style={[ui.card, { gap: 9 }]}>
+          <Text style={ui.title}>The offer so far</Text>
+          {(
+            [
+              ['Candidate', name],
+              ['Contact', [v('Mobile'), v('Personal email')].filter((x) => x.trim()).join(' · ')],
+              ['Vacancy', position && position.title + ' · ' + position.approvalReference],
+              ['Place', position && position.company.code + ' · ' + position.plant.name + ' · ' + position.department.name],
+              ['Designation', job?.name],
+              ['Joining', dateOK(v('Joining date')) ? iso(v('Joining date')).toLocaleDateString('en-GB', { dateStyle: 'medium', timeZone: 'UTC' }) : ''],
+            ] as const
+          ).map(([label, text]) => (
+            <View key={label} style={[ui.row, ui.rule, { paddingTop: 9, alignItems: 'flex-start', gap: 12 }]}>
+              <Text style={ui.label}>{label}</Text>
+              {text ? (
+                <View style={{ flex: 1 }}>
+                  <Rise key={label === 'Vacancy' || label === 'Place' || label === 'Designation' ? text : 'typed'}>
+                    <Text style={[ui.body, { textAlign: 'right' }]}>{text}</Text>
+                  </Rise>
+                </View>
+              ) : (
+                <Text style={ui.label}>To add</Text>
+              )}
+            </View>
+          ))}
+          {position && (
+            <View style={[ui.rule, { gap: 6 }]}>
+              <Text style={ui.label}>{final !== annualCtc ? 'Final fixed pay a year' : 'Fixed pay a year'}, against the approval</Text>
+              <PayRange low={position.annualCtcMin} high={position.annualCtcMax} pay={final || 0} currency={position.currency} tint={tint} />
+            </View>
+          )}
+        </View>
+        }>
+        <PageSwap page={stage}>
         <View style={ui.card} pointerEvents={busy ? 'none' : 'auto'}>
           {stage === 0 ? (
             <>
@@ -665,14 +733,12 @@ export function Candidate({
                 color={paper}
                 run={() => more(!extra)}
               />
-              {extra && (
-                <Rise>
+              <Unfold open={extra}>
                   <View style={{ gap: 10 }}>
                     {field('Middle name', 'Optional')}
                     {field('Address', 'Postal address for the letter')}
                   </View>
-                </Rise>
-              )}
+              </Unfold>
               <Text style={ui.label}>
                 Use the candidate’s own email for secure offer and joining links. Nothing is sent when you save the
                 draft.
@@ -797,8 +863,7 @@ export function Candidate({
                 run={() => expand(!periodsOpen)}
                 color={soft}
               />
-              {periodsOpen ? (
-                <Rise>
+              <Unfold open={periodsOpen}>
                   {periods.map((label) => (
                     <View key={label} style={{ gap: 6 }}>
                       <Counter
@@ -814,8 +879,8 @@ export function Candidate({
                       )}
                     </View>
                   ))}
-                </Rise>
-              ) : (
+              </Unfold>
+              {!periodsOpen && (
                 <Text style={ui.label}>
                   {periods
                     .map(
@@ -947,6 +1012,8 @@ export function Candidate({
           )}
           {stage > 0 && !busy && !saved.busy && <Action color={paper} label="Previous step" run={() => go(stage - 1)} />}
         </View>
+        </PageSwap>
+        </TaskLayout>
         {discard && (
           <Confirm
             title={draft ? 'Discard changes?' : 'Discard this candidate?'}

@@ -2,6 +2,8 @@ import { Mini } from './Shortcuts'
 import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import {
   Animated,
+  Easing,
+  type ViewStyle,
   BackHandler,
   Platform,
   ScrollView,
@@ -10,9 +12,11 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native'
-import { ArrowLeft, Palette } from 'lucide-react-native'
+import { ArrowLeft, Palette, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { fonts, ink, muted, paper, tints, type Tint } from './theme'
+import { FOLD, isPaired, Pane, RAIL, useGutter, useLeaf, useWide } from './layout'
+import { Sky } from './Sky'
 import {
   Expansion,
   type Origin,
@@ -65,6 +69,17 @@ export const ui = StyleSheet.create({
     fontSize: 15,
   },
 })
+// The row whose record is open beside its list.
+export const chosen = (color: string): ViewStyle => ({
+  backgroundColor: color,
+  borderColor: 'transparent',
+  borderRadius: 18,
+  marginHorizontal: -9,
+  paddingHorizontal: 9,
+  paddingBottom: 12,
+})
+// A page title in front of the landscape.
+export const onStage: ViewStyle = { backgroundColor: 'rgba(255,255,255,.82)', borderRadius: 22, minHeight: 44, justifyContent: 'center', paddingHorizontal: 18 }
 const edgeStrip = { position: 'absolute' as const, top: 52, left: 0, bottom: 0, width: 22, zIndex: 4 }
 type TabScroll = {
   offsets: Partial<Record<Section, number>>
@@ -76,13 +91,11 @@ function TabBody({
   offsets,
   retap,
   section,
-  edge,
-  bottom,
+  space,
   children,
 }: TabScroll & {
   section: Section
-  edge: number
-  bottom: number
+  space: ViewStyle
   children: ReactNode
 }) {
   const ref = useRef<React.ComponentRef<typeof ScrollView>>(null)
@@ -117,10 +130,42 @@ function TabBody({
             }
           : undefined
       }
-      contentContainerStyle={{ paddingHorizontal: edge, gap: 13, paddingBottom: bottom + 108 }}
+      contentContainerStyle={[{ gap: 13 }, space]}
     >
       {children}
     </ScrollView>
+  )
+}
+
+// The right half when nothing is open and the page has no view of its own for it.
+const empty: Partial<Record<Section, [string, string]>> = {
+  Team: ['Choose a person', 'Their attendance opens here.'],
+  Inbox: ['No request open', 'One you choose opens here.'],
+  More: ['Choose a service', 'It opens here, beside the list.'],
+  Documents: ['Choose a document', 'It opens here, beside the list.'],
+}
+
+// One landscape behind the whole width of an open screen. Its middle is the fold, and the pages lie in front of it like
+// the two leaves of a book. It stays in place while the pages change.
+export function Stage({ tint, active, height }: { tint: Tint; active: boolean; height: number }) {
+  const reduced = useReduced()
+  const scroll = useRef(new Animated.Value(0)).current
+  const fold = useRef(new Animated.Value(reduced ? 1 : 0)).current
+  useEffect(() => {
+    const rise = Animated.timing(fold, {
+      toValue: 1,
+      duration: reduced ? 0 : 1300,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+      isInteraction: false,
+    })
+    rise.start()
+    return () => rise.stop()
+  }, [fold, reduced])
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height, overflow: 'hidden' }}>
+      <Sky tint={tint} active={active} scroll={scroll} fold={fold} />
+    </View>
   )
 }
 
@@ -129,6 +174,7 @@ export function Workspace({
   retap,
   section,
   live = false,
+  active,
   tint,
   exit,
   appearance,
@@ -138,11 +184,13 @@ export function Workspace({
   coverTitle,
   cover,
   onCoverClose,
+  idle,
   locked = false,
   children,
 }: TabScroll & {
   section: Section
   live?: boolean
+  active: boolean
   tint: Tint
   exit: () => void
   appearance: () => void
@@ -152,6 +200,7 @@ export function Workspace({
   coverTitle?: string
   cover?: ReactNode
   onCoverClose?: () => void
+  idle?: ReactNode
   locked?: boolean
   children: ReactNode
 }) {
@@ -159,13 +208,31 @@ export function Workspace({
   const { width } = useWindowDimensions()
   const reduced = useReduced()
   const depth = usePush()
-  const w = Math.min(540, width)
-  const edge = w < 360 ? 12 : 18
+  const inset = useSafeAreaInsets()
+  const { wide, rail } = useWide()
+  const split = wide && isPaired(section)
+  const half = width / 2
+  const outer = Math.max(18, (width - 1200) / 2)
+  const column = useGutter(600, 12, 18)
+  const full = useGutter(1110, 12, 18)
+  // Both halves keep clear of the fold.
+  const listSpace = split
+    ? { paddingLeft: outer + inset.left, paddingRight: FOLD / 2 }
+    : { paddingHorizontal: wide ? full : column }
+  const openSpace = split
+    ? { paddingLeft: FOLD / 2, paddingRight: Math.max(outer, rail ? RAIL : 0) + inset.right }
+    : { paddingHorizontal: column }
   const pad = Math.max(top, 16) + 4
+  const { air, leaf, lead } = useLeaf()
   const seen = useRef<string | null>(null)
-  if (!coverKey) seen.current = null
   useLayoutEffect(() => {
-    if (!coverKey || seen.current === coverKey) return
+    if (!coverKey) {
+      // Closed by its own action (an approval recorded) rather than Back: the list still has to come home.
+      if (seen.current) depth.play(0)
+      seen.current = null
+      return
+    }
+    if (seen.current === coverKey) return
     seen.current = coverKey
     if (origin?.shortcut && section === 'More') {
       depth.progress.setValue(1)
@@ -210,23 +277,31 @@ export function Workspace({
     })
     return () => sub.remove()
   }, [])
-  const bodyEdge = useEdge(motion.progress, w, dismiss, motion)
-  const coverEdge = useEdge(depth.progress, w, dismiss, depth)
-  const bar = (title: string, onBack: () => void) => (
-    <View style={[ui.row, { marginHorizontal: edge, marginBottom: 12 }]}>
-      <Tap label="Go back" onPress={onBack}>
+  const bodyEdge = useEdge(motion.progress, width, dismiss, motion)
+  const coverEdge = useEdge(depth.progress, width, dismiss, depth)
+  const bar = (title: string, onBack: () => void, space: ViewStyle, beside = false) => (
+    <View style={[ui.row, space, { marginBottom: 12 }]}>
+      <Tap label={beside ? 'Close ' + title : 'Go back'} onPress={onBack}>
         <View style={ui.round}>
-          <ArrowLeft size={20} color={ink} />
+          {beside ? <X size={20} color={ink} /> : <ArrowLeft size={20} color={ink} />}
         </View>
       </Tap>
-      <Text numberOfLines={1} style={[ui.title, { flex: 1, textAlign: 'center', marginHorizontal: 8 }]}>
-        {title}
-      </Text>
-      <Tap label="Page appearance" onPress={appearance}>
-        <View style={[ui.round, { backgroundColor: tints[tint][1] }]}>
-          <Palette size={20} color={ink} />
+      <View style={{ flex: 1, alignItems: 'center', marginHorizontal: 8 }}>
+        <View style={!!air && (split || !beside) && onStage}>
+          <Text numberOfLines={1} style={[ui.title, { textAlign: 'center' }]}>
+            {title}
+          </Text>
         </View>
-      </Tap>
+      </View>
+      {beside ? (
+        <View style={{ width: 44 }} />
+      ) : (
+        <Tap label="Page appearance" onPress={appearance}>
+          <View style={[ui.round, { backgroundColor: tints[tint][1] }]}>
+            <Palette size={20} color={ink} />
+          </View>
+        </Tap>
+      )}
     </View>
   )
   const footer = (
@@ -238,7 +313,7 @@ export function Workspace({
     <Animated.View
       style={[
         StyleSheet.absoluteFill,
-        { transform: [{ translateX: pushX(motion.progress, origin || reduced ? 0 : w) }] },
+        { transform: [{ translateX: pushX(motion.progress, origin || reduced ? 0 : width) }] },
       ]}
     >
       <Expansion
@@ -246,15 +321,22 @@ export function Workspace({
         progress={motion.progress}
         badge={origin?.shortcut ? <Mini name={origin.shortcut} tint={tint} size={42} /> : undefined}
       >
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: air ? '#DDD7CA' : paper }]} />
+        {!!air && <Stage tint={tint} active={active} height={pad + 56 + air + 34} />}
         <Animated.View
-          pointerEvents={coverKey ? 'none' : 'auto'}
-          accessibilityElementsHidden={!!coverKey}
-          importantForAccessibility={coverKey ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={(split ? locked : coverKey) ? 'none' : 'auto'}
+          accessibilityElementsHidden={!split && !!coverKey}
+          importantForAccessibility={!split && coverKey ? 'no-hide-descendants' : 'auto'}
           style={[
-            { flex: 1, paddingTop: pad, backgroundColor: paper },
-            reduced ? null : recedeStyle(depth.progress),
+            { flex: 1, paddingTop: pad },
+            split
+              ? { width: half - 3 }
+              : reduced
+                ? null
+                : recedeStyle(depth.progress),
           ]}
         >
+          {/* PageSwap puts 13 between the header and the leaf; the right half has no such gap. */}
           <PageSwap fill page={['Team', 'Inbox', 'More'].indexOf(section)}>
             {bar(
               section === 'Inbox'
@@ -264,40 +346,67 @@ export function Workspace({
                   : section === 'Payslips'
                     ? 'Salary & payslips'
                     : section,
-              back,
+              split ? exit : back,
+              listSpace,
             )}
-            <TabBody offsets={offsets} retap={retap} section={section} edge={edge} bottom={bottom}>
-              {children}
-              {footer}
-            </TabBody>
+            <View style={[leaf, wide && { marginTop: air - 13 }]}>
+              <TabBody offsets={offsets} retap={retap} section={section} space={{ ...listSpace, paddingTop: lead, paddingBottom: bottom + (rail ? 34 : 108) }}>
+                {children}
+                {footer}
+              </TabBody>
+            </View>
           </PageSwap>
           <View {...bodyEdge} style={edgeStrip} />
         </Animated.View>
+        {split && !coverKey && (
+          <View style={{ position: 'absolute', left: half + 3, right: 0, top: 0, bottom: 0, paddingTop: pad + 56 }}>
+            <View style={leaf}>
+              <ScrollView
+                key={section}
+                style={{ flex: 1 }}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ ...openSpace, gap: 13, paddingTop: lead, paddingBottom: bottom + (rail ? 34 : 108) }}
+              >
+                <Pane.Provider value>
+                  {idle ?? (
+                    <View style={[ui.card, { gap: 4 }]}>
+                      <Text style={ui.title}>{empty[section]?.[0]}</Text>
+                      <Text style={ui.label}>{empty[section]?.[1]}</Text>
+                    </View>
+                  )}
+                </Pane.Provider>
+              </ScrollView>
+            </View>
+          </View>
+        )}
         {!!coverKey && (
           <Animated.View
             style={[
               StyleSheet.absoluteFill,
               {
-                backgroundColor: paper,
+                left: split ? half + 3 : 0,
+                backgroundColor: split ? undefined : paper,
                 paddingTop: pad,
-                opacity: reduced ? depth.progress : 1,
-                transform: [{ translateX: pushX(depth.progress, reduced ? 0 : w) }],
+                opacity: reduced || split ? depth.progress : 1,
+                transform: [{ translateX: pushX(depth.progress, reduced ? 0 : split ? 30 : width) }],
               },
             ]}
           >
-            {bar(coverTitle ?? section, popCover)}
-            <ScrollView
-              style={{ flex: 1 }}
-              showsVerticalScrollIndicator={false}
-              contentInsetAdjustmentBehavior="never"
-              keyboardShouldPersistTaps="handled"
-              automaticallyAdjustKeyboardInsets
-              contentContainerStyle={{ paddingHorizontal: edge, gap: 13, paddingBottom: bottom + 34 }}
-            >
-              {cover}
-              {footer}
-            </ScrollView>
-            <View {...(origin?.shortcut && section === 'More' ? bodyEdge : coverEdge)} style={edgeStrip} />
+            {bar(coverTitle ?? section, popCover, openSpace, split)}
+            <View style={split ? leaf : { flex: 1 }}>
+              <ScrollView
+                style={{ flex: 1 }}
+                showsVerticalScrollIndicator={false}
+                contentInsetAdjustmentBehavior="never"
+                keyboardShouldPersistTaps="handled"
+                automaticallyAdjustKeyboardInsets
+                contentContainerStyle={{ ...openSpace, gap: 13, paddingTop: split ? lead : 0, paddingBottom: bottom + (split && !rail ? 108 : 34) }}
+              >
+                <Pane.Provider value={split}>{cover}</Pane.Provider>
+                {footer}
+              </ScrollView>
+            </View>
+            {!split && <View {...(origin?.shortcut && section === 'More' ? bodyEdge : coverEdge)} style={edgeStrip} />}
           </Animated.View>
         )}
       </Expansion>

@@ -41,6 +41,7 @@ export function FileReview({
   close,
   seen,
   confirm,
+  inline,
 }: {
   title: string
   load: () => Promise<File>
@@ -48,6 +49,8 @@ export function FileReview({
   seen?: () => void
   // a last step shown with the file (the user, 2026-12-22: the LOI before "Yes, submit"): its button only once the file
   // opened without an error
+  // shown where it is placed, beside its list, instead of over the whole screen
+  inline?: boolean
   confirm?: { label: string; detail?: string; run: () => void }
 }) {
   const [error, fail] = useState(''),
@@ -74,35 +77,39 @@ export function FileReview({
       current = false
     }
   }, [])
+  const view = (
+    <View style={{ flex: 1 }}>
+      {error ? (
+        <Text accessibilityRole="alert" style={ui.body}>
+          {error}
+          {confirm ? '\n\nThis cannot be submitted until that is fixed.' : ''}
+        </Text>
+      ) : image ? (
+        <Image
+          source={{ uri: image }}
+          style={{ flex: 1 }}
+          resizeMode="contain"
+          onLoad={seen}
+          onError={() => fail('Could not open this image.')}
+        />
+      ) : file ? (
+        <PdfPage file={file} ready={() => seen?.()} fail={fail} />
+      ) : (
+        <View style={ui.card}>
+          <Bar width={178} height={26} />
+          <Bar width={230} />
+          <Bar width={199} />
+        </View>
+      )}
+    </View>
+  )
+  if (inline) return view
   return (
     <Modal visible onRequestClose={close} animationType="fade">
       <SafeAreaView style={{ flex: 1, backgroundColor: paper, padding: 12, gap: 10 }}>
         <Text style={ui.body}>{title}</Text>
         {!!confirm?.detail && <Text style={ui.body}>{confirm.detail}</Text>}
-        <View style={{ flex: 1 }}>
-          {error ? (
-            <Text accessibilityRole="alert" style={ui.body}>
-              {error}
-              {confirm ? '\n\nThis cannot be submitted until that is fixed.' : ''}
-            </Text>
-          ) : image ? (
-            <Image
-              source={{ uri: image }}
-              style={{ flex: 1 }}
-              resizeMode="contain"
-              onLoad={seen}
-              onError={() => fail('Could not open this image.')}
-            />
-          ) : file ? (
-            <PdfPage file={file} ready={() => seen?.()} fail={fail} />
-          ) : (
-            <View style={ui.card}>
-              <Bar width={178} height={26} />
-              <Bar width={230} />
-              <Bar width={199} />
-            </View>
-          )}
-        </View>
+        {view}
         {confirm && file && !error && <Action label={confirm.label} run={confirm.run} />}
         <Action label={confirm ? 'Back' : 'Close preview'} color={confirm ? paper : undefined} run={close} />
       </SafeAreaView>

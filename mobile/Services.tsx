@@ -7,7 +7,7 @@ import { rpc, openWeb } from './hrms'
 import { type LiveData, dateText, words, useRead } from './Live'
 import { ui as s, Panorama } from './Workspace'
 import { type Tint, tints, ink, paper } from './theme'
-import { Rise, Tap, PrivateText } from './Motion'
+import { Rise, Tap, PrivateText, Unfold } from './Motion'
 
 import { groups, type Service } from './Shortcuts'
 export type { Service } from './Shortcuts'
@@ -133,8 +133,7 @@ export function Services({
             slot={draft ? slot : undefined}
             open={(n, i) => (draft ? choose(i) : open(n))}
           />
-          {draft && (
-            <Rise>
+          <Unfold open={!!draft}>
               <View style={{ gap: 8 }}>
                 <Text style={s.label}>
                   Select a spot, then pick a service below.{' '}
@@ -155,7 +154,7 @@ export function Services({
                     label="Save shortcuts"
                     style={{ flex: 1 }}
                     onPress={() => {
-                      save(draft)
+                      if (draft) save(draft)
                       finish()
                     }}
                   >
@@ -165,8 +164,7 @@ export function Services({
                   </Tap>
                 </View>
               </View>
-            </Rise>
-          )}
+          </Unfold>
         </View>
       )}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>

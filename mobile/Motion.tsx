@@ -12,6 +12,7 @@ import {
 import {
   AccessibilityInfo,
   StyleSheet,
+  Text,
   View,
   Animated,
   Easing,
@@ -19,9 +20,11 @@ import {
   Platform,
   Pressable,
   type StyleProp,
+  type TextStyle,
   type ViewStyle,
 } from 'react-native'
-import { paper } from './theme'
+import { Check, ChevronDown } from 'lucide-react-native'
+import { fonts, ink, paper, tints, type Tint } from './theme'
 import * as Haptics from 'expo-haptics'
 
 const Reduced = createContext(false)
@@ -447,9 +450,9 @@ export function Rise({ children, delay = 0 }: { children: ReactNode; delay?: num
     }
     const motion = Animated.timing(y, {
       toValue: 1,
-      duration: 285,
-      delay: Math.min(105, delay * 0.44),
-      easing: Easing.out(Easing.cubic),
+      duration: 340,
+      delay: Math.min(240, delay * 0.8),
+      easing: pushEase,
       useNativeDriver: true,
     })
     motion.start()
@@ -459,11 +462,296 @@ export function Rise({ children, delay = 0 }: { children: ReactNode; delay?: num
     <Animated.View
       style={{
         opacity: y,
-        transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
+        transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }],
       }}
     >
       {children}
     </Animated.View>
+  )
+}
+
+// Opens and closes by height, so what sits below travels instead of jumping. At rest the height is the
+// content's own, and a second tap turns round from wherever the panel has got to.
+// `gap` is the space the parent leaves above it, which opens and closes with it.
+export function Unfold({
+  open,
+  children,
+  gap = 12,
+  closed,
+}: {
+  open: boolean
+  children: ReactNode
+  gap?: number
+  closed?: () => void
+}) {
+  const reduced = useReduced()
+  const [rest, settle] = useState<boolean | undefined>(open)
+  const [height, measure] = useState(0)
+  const progress = useRef(new Animated.Value(open ? 1 : 0)).current
+  const shown = useRef(children)
+  if (open) shown.current = children
+  const finish = useRef(closed)
+  finish.current = closed
+  const measured = height > 0
+  useLayoutEffect(() => {
+    if (rest === open || (open && !measured && !reduced)) return
+    const done = () => {
+      settle(open)
+      if (!open) {
+        measure(0)
+        finish.current?.()
+      }
+    }
+    if (reduced) {
+      progress.setValue(open ? 1 : 0)
+      done()
+      return
+    }
+    settle(undefined)
+    const motion = Animated.timing(progress, {
+      toValue: open ? 1 : 0,
+      duration: open ? 310 : 230,
+      easing: pushEase,
+      useNativeDriver: false,
+    })
+    motion.start(({ finished }) => finished && done())
+    return () => motion.stop()
+  }, [open, measured, reduced, progress])
+  if (!open && rest === false) return null
+  const moving = rest !== open
+  return (
+    <Animated.View
+      pointerEvents={open ? 'auto' : 'none'}
+      accessibilityElementsHidden={!open}
+      importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
+      style={
+        moving && {
+          overflow: 'hidden',
+          height: Animated.multiply(progress, height),
+          marginTop: progress.interpolate({ inputRange: [0, 1], outputRange: [-gap, 0] }),
+          opacity: progress,
+        }
+      }
+    >
+      <View onLayout={(e) => measure(e.nativeEvent.layout.height)}>{shown.current}</View>
+    </Animated.View>
+  )
+}
+
+// One spring for small parts that follow a value: a chevron turning, a bar filling, a step arriving.
+export function useSettle(value: number) {
+  const reduced = useReduced()
+  const position = useRef(new Animated.Value(value)).current
+  useEffect(() => {
+    if (reduced) return position.setValue(value)
+    const motion = Animated.spring(position, {
+      toValue: value,
+      stiffness: 230,
+      damping: 28,
+      mass: 0.85,
+      useNativeDriver: true,
+    })
+    motion.start()
+    return () => motion.stop()
+  }, [value, reduced, position])
+  return position
+}
+
+export function Turn({ open, size = 18, color = ink }: { open: boolean; size?: number; color?: string }) {
+  const turn = useSettle(open ? 1 : 0)
+  return (
+    <Animated.View
+      style={{
+        transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) }],
+      }}
+    >
+      <ChevronDown size={size} color={color} />
+    </Animated.View>
+  )
+}
+
+export function Fill({ on, color, back, height = 5 }: { on: boolean; color: string; back: string; height?: number }) {
+  const amount = useSettle(on ? 1 : 0)
+  return (
+    <View style={{ height, width: '100%', borderRadius: height, backgroundColor: back, overflow: 'hidden' }}>
+      <Animated.View
+        style={{
+          flex: 1,
+          borderRadius: height,
+          backgroundColor: color,
+          transformOrigin: 'left',
+          opacity: amount.interpolate({ inputRange: [0, 0.04], outputRange: [0, 1], extrapolate: 'clamp' }),
+          transform: [{ scaleX: amount }],
+        }}
+      />
+    </View>
+  )
+}
+
+// A small object lands with one light bounce. `calm` arrives without it, for a panel.
+export function Pop({
+  children,
+  delay = 0,
+  calm = false,
+  style,
+}: {
+  children: ReactNode
+  delay?: number
+  calm?: boolean
+  style?: StyleProp<ViewStyle>
+}) {
+  const reduced = useReduced()
+  const scale = useRef(new Animated.Value(0)).current
+  useEffect(() => {
+    if (reduced) return scale.setValue(1)
+    const motion = Animated.spring(scale, {
+      toValue: 1,
+      delay: Math.min(520, delay),
+      stiffness: 300,
+      damping: calm ? 32 : 17,
+      mass: 0.8,
+      useNativeDriver: true,
+    })
+    motion.start()
+    return () => motion.stop()
+  }, [scale, delay, calm, reduced])
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          opacity: scale.interpolate({ inputRange: [0, 0.4], outputRange: [0, 1], extrapolate: 'clamp' }),
+          transform: [{ scale: scale.interpolate({ inputRange: [0, 1], outputRange: [calm ? 0.93 : 0.3, 1] }) }],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  )
+}
+
+// A changed figure rolls: up when it grows, down when it falls.
+export function Roll({ value, style, header }: { value: string | number; style: StyleProp<TextStyle>; header?: boolean }) {
+  const reduced = useReduced()
+  const text = String(value)
+  const last = useRef(text)
+  const [leaving, leave] = useState<{ text: string; way: number }>()
+  const progress = useRef(new Animated.Value(1)).current
+  useLayoutEffect(() => {
+    if (last.current === text) return
+    const way = parseFloat(text) < parseFloat(last.current) ? -1 : 1
+    const old = last.current
+    last.current = text
+    // Only figures roll. A heading being typed simply changes.
+    if (reduced || !/^\d/.test(old) || !/^\d/.test(text)) return leave(undefined)
+    leave({ text: old, way })
+    progress.setValue(0)
+    const motion = Animated.timing(progress, { toValue: 1, duration: 330, easing: pushEase, useNativeDriver: true })
+    motion.start(({ finished }) => finished && leave(undefined))
+    return () => motion.stop()
+  }, [text, reduced, progress])
+  const travel = (StyleSheet.flatten(style)?.fontSize ?? 14) * 0.95 * (leaving?.way ?? 1)
+  return (
+    <View style={leaving && { overflow: 'hidden' }}>
+      <Animated.Text
+        accessibilityRole={header ? 'header' : undefined}
+        style={[
+          style,
+          !!leaving && {
+            opacity: progress,
+            transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [travel, 0] }) }],
+          },
+        ]}
+      >
+        {text}
+      </Animated.Text>
+      {leaving && (
+        <Animated.Text
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          aria-hidden
+          style={[
+            style,
+            {
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              opacity: progress.interpolate({ inputRange: [0, 0.6], outputRange: [1, 0], extrapolate: 'clamp' }),
+              transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [0, -travel] }) }],
+            },
+          ]}
+        >
+          {leaving.text}
+        </Animated.Text>
+      )}
+    </View>
+  )
+}
+
+// Something was finished: the tick lands and a ring leaves it once.
+export function Tick({ tint, size = 34 }: { tint: Tint; size?: number }) {
+  const reduced = useReduced()
+  const ring = useRef(new Animated.Value(0)).current
+  useEffect(() => {
+    if (reduced) return
+    const motion = Animated.timing(ring, {
+      toValue: 1,
+      delay: 130,
+      duration: 620,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    })
+    motion.start()
+    return () => motion.stop()
+  }, [ring, reduced])
+  const [accent, , , mid] = tints[tint]
+  const round = { width: size, height: size, borderRadius: size / 2 }
+  return (
+    <View style={round}>
+      {!reduced && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            round,
+            {
+              position: 'absolute',
+              borderWidth: 2,
+              borderColor: mid,
+              opacity: ring.interpolate({ inputRange: [0, 0.1, 1], outputRange: [0, 0.8, 0] }),
+              transform: [{ scale: ring.interpolate({ inputRange: [0, 1], outputRange: [0.8, 2.1] }) }],
+            },
+          ]}
+        />
+      )}
+      <Pop style={[round, { backgroundColor: accent, alignItems: 'center', justifyContent: 'center' }]}>
+        <Pop delay={110}>
+          <Check color={ink} size={size * 0.56} strokeWidth={2.8} />
+        </Pop>
+      </Pop>
+    </View>
+  )
+}
+
+export function Done({ text, tint }: { text: string; tint: Tint }) {
+  return (
+    <Rise key={text}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          padding: 12,
+          borderRadius: 24,
+          overflow: 'hidden',
+          backgroundColor: tints[tint][1],
+        }}
+      >
+        <Tick tint={tint} />
+        <Text accessibilityLiveRegion="polite" style={{ flex: 1, fontFamily: fonts.bold, fontSize: 14, color: ink }}>
+          {text}
+        </Text>
+      </View>
+    </Rise>
   )
 }
 

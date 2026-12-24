@@ -5,7 +5,7 @@ import { Dock, type Destination } from './Dock'
 import { RoleDesk } from './Roles'
 import {Shortcuts, defaults, isMain} from "./Shortcuts"
 import {Services,available,ServicePage,type Service} from './Services'
-import { InboxPage, Review } from './Approvals'
+import { InboxPage, Review, Waiting } from './Approvals'
 import { DocumentSheet, Documents, type Sheet } from './Documents'
 import { useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react'
 import { useWarmWallet } from './WalletSound'
@@ -14,14 +14,15 @@ import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFonts, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold } from '@expo-google-fonts/manrope'
-import { ArrowUpRight, Bell, ChevronRight, Clock3, LayoutGrid, Palette, X } from 'lucide-react-native'
+import { ArrowUpRight, Bell, BookOpen, ChevronRight, Clock3, LayoutGrid, Palette, X } from 'lucide-react-native'
 import { fonts, ink, muted, paper, tints } from './theme'
 import { Appearance, palette } from './Appearance'
-import { Sky } from './Sky'
+import { Sky, useFold } from './Sky'
+import { isPaired, useHomeLayout } from './layout'
 import { MotionProvider, useReduced, type Origin, feedback, useScrub,recedeStyle, Rise, Tap, usePush } from './Motion'
 import { Calendar,calendarEntry,attendanceMarks,type Requests } from './Calendar'
 import { Pay } from './Pay'
-import { Member, Team, type Person } from './Team'
+import { Member, Team, TeamToday, type Person } from './Team'
 import { Workspace,ui, type Section } from './Workspace'
 import { LeaveRequest, type ExampleLeave } from './LeaveRequest'
 import { Portal,type LiveData } from './Live'
@@ -125,11 +126,17 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
   const [person,inspect]=useState<Person>()
   const [focus,setFocus]=useState(15)
   const covered=profile||!!section||desk
+  // A page sliding away may still offer its next item; only the page on screen may open one.
+  const onScreen=useRef(section)
+  onScreen.current=section
   const drag=useRef(new Animated.Value(0)).current
+  // A browser still reports a click after a swipe.
+  const swiped=useRef(0)
   const swipe=PanResponder.create({
     onMoveShouldSetPanResponder:(_,g)=>Math.abs(g.dx)>10&&Math.abs(g.dx)>Math.abs(g.dy)*1.7,
     onPanResponderMove:(_,g)=>!reduced&&drag.setValue(Math.max(-18,Math.min(18,g.dx*.16))),
     onPanResponderRelease:(_,g)=>{
+      swiped.current=Date.now()
       if(Math.abs(g.dx)>52 || (Math.abs(g.vx)>.56 && Math.abs(g.dx)>20)){
         feedback()
         setTint(t=>palette[(palette.indexOf(t)+(g.dx<0?1:-1)+palette.length)%palette.length])
@@ -201,9 +208,12 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
     if(task.service)openService(task.service)
   }
   const summary=!former&&<Brief day={briefing} run={run} live={live} tint={tint}/>
-  const top=Math.max(insets.top,16)
+  const {wide,short,rail,top,gutter,hero,overlap,columns}=useHomeLayout()
+  const split=wide&&isPaired(section)
+  const {fold,held:standing,toggle}=useFold(wide&&!short)
+  const bookLabel=standing?'Open landscape fully':'Stand landscape up as a book'
+  const turnBook=()=>{feedback();toggle()}
   const bottom=Math.max(insets.bottom,14)
-  const gutter=width<360?13:19
   const first=attendance?.first,mobileSite=attendance?.mobileSite
   const canShow=(name:string)=>!live || (former ? ['Home','More','Documents','Payslips','Appearance'].includes(name) :
     name==='Attendance'?!!work:true)
@@ -218,19 +228,19 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
   const isPunch=panel==='Punch In'||panel==='Punch Out'
   const issue=attendance && blocked(attendance)
   return <View style={s.canvas}>
-    <View ref={frame} collapsable={false} style={{width:'100%',maxWidth:540,flex:1,backgroundColor:paper,overflow:'hidden',marginLeft:insets.left,marginRight:insets.right}}>
+    <View ref={frame} collapsable={false} style={{width:'100%',flex:1,backgroundColor:paper,overflow:'hidden'}}>
     <Animated.View pointerEvents={desk?'none':'auto'} accessibilityElementsHidden={desk} importantForAccessibility={desk?'no-hide-descendants':'auto'}
       style={{flex:1,transform:reduced?[]:[{scale:deskMotion.progress.interpolate({inputRange:[0,1],outputRange:[1,.934]})}]}}>
       <Animated.View style={[{flex:1},reduced?null:source&&!profile?{transform:[{scale:stage.interpolate({inputRange:[0,1],outputRange:[1,.955]})}]}:recedeStyle(profile?page:stage)]}
         pointerEvents={covered?'none':'auto'} accessibilityElementsHidden={covered} importantForAccessibility={covered?'no-hide-descendants':'auto'}>
       <Animated.ScrollView refreshControl={live?<RefreshControl refreshing={false} onRefresh={live.refresh}/>:undefined} ref={feed} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never"
         scrollEventThrottle={16} onScroll={Animated.event([{nativeEvent:{contentOffset:{y:scroll}}}],{useNativeDriver:Platform.OS!=='web'})}
-        contentContainerStyle={{paddingBottom:bottom+104}}>
-        <View style={{height:top+296,backgroundColor:soft,overflow:'hidden'}}>
-          <Animated.View style={[StyleSheet.absoluteFill,{transform:[{translateX:drag},{scale:drag.interpolate({inputRange:[-18,0,18],outputRange:[1.11,1,1.11]})}]}]}>
-            <Sky tint={tint} active={active && !panel && !covered} scroll={scroll}/>
-          </Animated.View>
-          <View {...swipe.panHandlers} style={[StyleSheet.absoluteFill,{top:top+52,...(Platform.OS==='web'&&{touchAction:'pan-y' as const})}]}/>
+        contentContainerStyle={{paddingBottom:bottom+(rail?20:104)}}>
+        <View style={{height:hero,backgroundColor:soft,overflow:'hidden'}}>
+          <Sky tint={tint} active={active && !panel && !covered} scroll={scroll} drag={drag} fold={fold}/>
+          <View {...swipe.panHandlers} style={[StyleSheet.absoluteFill,{top:top+52,...(Platform.OS==='web'&&{touchAction:'pan-y' as const})}]}>
+            <Pressable disabled={short} accessible={!wide} accessibilityRole="button" accessibilityLabel={bookLabel} onPress={()=>{if(Date.now()-swiped.current>300)turnBook()}} style={{flex:1}}/>
+          </View>
           <View style={[s.row,{zIndex:2,paddingTop:top+5,paddingHorizontal:gutter}]}>
             <Pressable disabled={!hasDesk} accessibilityRole={hasDesk?'button':undefined} accessibilityLabel={hasDesk?'Choose workspace':'RashmiOne'} onPress={()=>{feedback();openDesk()}} style={[s.inline,{minHeight:44}]}>
               <Image source={require('./app-icon.png')} style={s.logo} accessible={false} />
@@ -238,6 +248,9 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
               {hasDesk&&width>=365&&<ChevronRight size={15} color={ink} style={{transform:[{rotate:'90deg'}]}}/>}
             </Pressable>
             <View style={s.inline}>
+              {wide&&!short&&<Tap label={bookLabel} selected={standing} onPress={turnBook}><View style={[s.circle,standing&&{backgroundColor:accent}]}>
+                <BookOpen size={20} color={ink} strokeWidth={1.8}/>
+              </View></Tap>}
               <Tap label="Change landscape" onPress={()=>go('Appearance')}><View style={s.circle}>
                 <Palette size={20} color={ink} strokeWidth={1.8}/><View style={[s.newDot,{backgroundColor:accent}]}/>
               </View></Tap>
@@ -253,13 +266,14 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
               </Pressable>}
             </View>
           </View>
-          <View pointerEvents="none"><Rise><View style={{paddingHorizontal:gutter+4,marginTop:11,alignItems:'flex-start'}}>
-            <Text style={s.date}>{week[index].toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})}</Text>
-            <Text style={[s.greeting,width<365&&{fontSize:28,lineHeight:34}]}>{!live||hours<12?'Good morning,':hours<17?'Good afternoon,':'Good evening,'}</Text>
-            <Text style={[s.name,width<365&&{fontSize:36,lineHeight:42}]} numberOfLines={1} adjustsFontSizeToFit>{live?live.me.name.trim().split(/\s+/)[0]:'Anoop'}</Text>
-          </View></Rise></View>
+          <Animated.View pointerEvents="none" style={{opacity:fold.interpolate({inputRange:[0,.5,.85,1],outputRange:[wide?1:0,wide?1:0,1,1]})}}><Rise><View style={short?{height:44,marginTop:-44,marginLeft:gutter+172,marginRight:gutter+168,justifyContent:'center'}:{paddingHorizontal:gutter+4,marginTop:11,alignItems:'flex-start'}}>
+            <Text style={[s.date,short&&{marginBottom:0}]}>{week[index].toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})}</Text>
+            <View style={short&&{flexDirection:'row',alignItems:'center',gap:6}}><Text style={[s.greeting,width<365&&{fontSize:28,lineHeight:34},short&&s.inlineGreeting]}>{!live||hours<12?'Good morning,':hours<17?'Good afternoon,':'Good evening,'}</Text>
+            <Text style={[s.name,width<365&&{fontSize:36,lineHeight:42},short&&[s.inlineGreeting,{flexShrink:1}]]} numberOfLines={1} adjustsFontSizeToFit>{live?live.me.name.trim().split(/\s+/)[0]:'Anoop'}</Text></View>
+          </View></Rise></Animated.View>
         </View>
-        <View style={{paddingHorizontal:gutter,marginTop:-64}}>
+        <View style={[{paddingHorizontal:gutter,marginTop:-overlap},wide&&{flexDirection:'row',alignItems:'flex-start',justifyContent:'space-between',paddingRight:0}]}>
+          <View style={wide&&{width:columns[0]}}>
           <Rise delay={70}><View collapsable={false} ref={v=>{widgets.current.today=v}}>{live?today?<><PunchTimes plan={today.shiftHours&&today.employed&&!today.notTracked?{from:today.shiftHours.startsAt.getTime(),to:today.shiftHours.endsAt.getTime(),start:today.shiftHours.start,end:today.shiftHours.end}:undefined} active={active&&!covered&&!panel} accent={accent} title={work?.cycle.locked?'Day locked':today.notTracked?'Not tracked':today.status==='MISSED_PUNCH'?'Missing punch':work?.overview.mobileSite?.name??'Attendance'} start={today.inAt} end={today.outAt} button={live.button} punch={live.ask} details={()=>expand('today','Attendance')}/></>:former?null:<View style={s.card}><Text style={s.body}>Attendance unavailable</Text><Tap label="Retry" onPress={live.refresh}><Text style={s.body}>Retry</Text></Tap></View>:attendance&&<Shift origin={origin} accent={accent} active={active&&!covered&&!panel} day={attendance}
             details={()=>expand('today','Attendance')} punch={()=>open(action(attendance))}/>}</View></Rise>
           {choices.brief&&summary}
@@ -270,6 +284,8 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
             }}/>
           </View></Rise>
           {!choices.brief&&summary}
+          </View>
+          <View style={wide&&{width:columns[1],marginRight:width-gutter-columns[0]-columns[1]-24}}>
           {(!live||work)&&<Rise delay={120}><View collapsable={false} ref={v=>{widgets.current.week=v}} style={s.card}>
             <View style={[s.row,{flexWrap:'wrap'}]}>
               <Text style={s.heading}>This week</Text>
@@ -309,6 +325,7 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
             <View style={s.inline}><Animated.View style={{width:16,height:16,borderRadius:8,backgroundColor:accent}}/><Text style={s.sub}>{tint}</Text><ChevronRight color={ink} size={16}/></View>
           </View></Tap>
           <Text style={[s.sub,{textAlign:'center'}]}>{live?live.me.employeeCode:'RashmiOne preview · Sample records only'}</Text>
+          </View>
         </View>
       </Animated.ScrollView>
       </Animated.View>
@@ -319,33 +336,34 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
         coverKey={service??(person?person.code??person.name:null)??(request?'approval-'+request.id:null)??(doc?'doc-'+doc.key:null)}
         coverTitle={service??person?.name??request?.label??doc?.title}
         onCoverClose={()=>{if(held)return;if(section==="More"&&source?.shortcut&&service){closeSection();return}intent(undefined);openService(undefined);inspect(undefined);setRequest(undefined);setDoc(undefined)}}
-        cover={service?<ServicePage device={task?.device} key={service} name={service} live={live} tint={tint} active={active&&!panel}/>:person?<Member live={live} person={person} tint={tint} day={attendance} active={active&&!panel}/>:request?<Review id={request.id} live={live} tint={tint} onLock={lockReview} saved={(action)=>{
+        idle={section==='Team'&&(!live||!!work?.overview.teamSize)?<TeamToday live={live} tint={tint} inspect={inspect}/>:section==='Inbox'?<Waiting live={live} tint={tint} open={(id,label)=>{setNotice('');setRequest({id,label})}}/>:section==='More'&&!former?<Toolbox mode="Plan a break" day={briefing} run={run} live={live} tint={tint}/>:undefined}
+        active={active&&!panel&&!desk} cover={service?<ServicePage device={task?.device} key={service} name={service} live={live} tint={tint} active={active&&!panel}/>:person?<Member key={person.code??person.name} live={live} person={person} tint={tint} day={attendance} active={active&&!panel}/>:request?<Review key={request.id} id={request.id} live={live} tint={tint} onLock={lockReview} saved={(action)=>{
           if(!live)finishDemo(true)
           setNotice((live?'':'Sample · ')+{Approve:'Approval recorded',Reject:'Request rejected','Send back':'Sent back for changes'}[action])
           restamp(n=>n+1)
           setRequest(undefined)
-        }}/>:doc?<DocumentSheet live={live} item={doc} tint={tint}/>:null}>
+        }}/>:doc?<DocumentSheet key={doc.key} live={live} item={doc} tint={tint}/>:null}>
         {section==='Attendance'?<Calendar review={task?.review} live={live} tint={tint} day={attendance} initial={focus} active={active&&!panel}
           requests={requests} update={update} settings={()=>open('Preview settings')} punch={()=>attendance&&open(action(attendance))}/>:
-          section==='Inbox'?<InboxPage live={live} tint={tint} active={active&&!panel} done={demoDone} stamp={stamp} notice={notice} onOpen={(id,label)=>{setNotice('');setDoc(undefined);setRequest({id,label})}}/>:
+          section==='Inbox'?<InboxPage live={live} tint={tint} active={active&&!panel} done={demoDone} stamp={stamp} notice={notice} selected={split?request?.id:undefined} onOpen={(id,label,next)=>{if(onScreen.current!=='Inbox')return;if(!next)setNotice('');setDoc(undefined);setRequest({id,label})}}/>:
           section==='More'?<>
             <MorePass tint={tint} active={active&&!panel&&!desk&&!service} name={live?live.me.name:'Anoop Pratap Singh'} code={live?live.me.employeeCode:'Sample account'} former={!!former} roles={hasDesk?(live?.me.availableRoles.length??1):0} open={go} switchRole={openDesk}/>
             {former?<Shortcuts names={pins} tint={tint} open={n=>{if(isMain(n))go(n)}}/>:<Services key={editingHome?'edit':'normal'} live={live} tint={tint} pins={pins} save={savePins} initialEdit={editingHome} open={name=>isMain(name)?go(name):openService(name)}/>}
             {live&&<Tap label="Refresh records" onPress={live.refresh}><View style={ui.button}><Text style={s.body}>Refresh records</Text></View></Tap>}
             <Tap label={live?'Sign out':'Employee sign-in'} onPress={signIn}><View style={[ui.button,{backgroundColor:ink}]}><Text style={[ui.body,{color:'white'}]}>{live?'Sign out':'Employee sign-in'}</Text></View></Tap>
-          </>:section==='Team'?live&&!work?.overview.teamSize?<View style={ui.card}><Text style={ui.title}>{work?'No reporting employees':'Team unavailable'}</Text><Text style={ui.body}>{work?'Your direct and indirect reports will appear here.':'Refresh records from More to try again.'}</Text></View>:<Team live={live} inspect={inspect} tint={tint} active={active&&!panel}/>:section==='Payslips'?<Pay initial={task?.month} loans={former?undefined:()=>openService('Loans')} live={live} tint={tint} active={active&&!panel&&!service}/>:section==='Documents'?<Documents live={live} tint={tint} active={active&&!panel} onOpen={(item)=>{setRequest(undefined);setDoc(item)}}/>:<LeaveRequest range={task} live={live} tint={tint} active={active&&!panel} examples={examples} add={entry=>addExample(old=>[entry,...old])}/>}
+          </>:section==='Team'?live&&!work?.overview.teamSize?<View style={ui.card}><Text style={ui.title}>{work?'No reporting employees':'Team unavailable'}</Text><Text style={ui.body}>{work?'Your direct and indirect reports will appear here.':'Refresh records from More to try again.'}</Text></View>:<Team selected={split?person:undefined} live={live} inspect={inspect} tint={tint} active={active&&!panel}/>:section==='Payslips'?<Pay initial={task?.month} loans={former?undefined:()=>openService('Loans')} live={live} tint={tint} active={active&&!panel&&!service}/>:section==='Documents'?<Documents selected={split?doc?.key:undefined} live={live} tint={tint} active={active&&!panel} onOpen={(item)=>{if(onScreen.current!=='Documents')return;setRequest(undefined);setDoc(item)}}/>:<LeaveRequest range={task} live={live} tint={tint} active={active&&!panel} examples={examples} add={entry=>addExample(old=>[entry,...old])} ideas={use=><Toolbox mode="Plan a break" day={briefing} run={use} live={live} tint={tint}/>}/>}
       </Workspace>}
-      {!profile&&!person&&!service&&!request&&!doc&&(!section||isTab(section))&&<>
-      <View pointerEvents="none" style={{position:'absolute',bottom:0,width:'100%',height:bottom+66}}>
+      {!profile&&(split||!person&&!service&&!request&&!doc)&&(!section||isTab(section))&&<View pointerEvents={held?'none':'box-none'} style={StyleSheet.absoluteFill}>
+      {!rail&&<View pointerEvents="none" style={{position:'absolute',bottom:0,width:'100%',height:bottom+66}}>
         <Svg width="100%" height="100%">
           <Defs><LinearGradient id="dock-fade" x2="0%" y2="100%">
             <Stop stopColor={paper} stopOpacity={0}/><Stop offset="56%" stopColor={paper}/>
           </LinearGradient></Defs>
           <Rect width="100%" height="100%" fill="url(#dock-fade)"/>
         </Svg>
-      </View>
-      <Dock active={returning?'Home':section??'Home'} former={!!former} select={selectTab} accent={accent} bottom={bottom} gutter={gutter}/>
-      </>}
+      </View>}
+      <Dock rail={rail} active={returning?'Home':section??'Home'} former={!!former} select={selectTab} accent={accent} bottom={bottom} gutter={gutter}/>
+      </View>}
     </Animated.View>
       {live?.notice}
       {panel==='Appearance'&&<Appearance tint={tint} close={close} apply={name=>{
@@ -398,6 +416,7 @@ const s=StyleSheet.create({
   date:{fontSize:13,fontFamily:fonts.medium,color:'#655646',marginBottom:5},
   greeting:{fontSize:34,fontFamily:fonts.regular,lineHeight:41,letterSpacing:-1.9,color:ink},
   name:{fontSize:43,fontFamily:fonts.heavy,lineHeight:50,letterSpacing:-2.4,color:ink},
+  inlineGreeting:{fontSize:20,lineHeight:26,letterSpacing:-.8},
   card:{backgroundColor:'#FFFFFF',borderRadius:25,paddingHorizontal:17,paddingTop:10,paddingBottom:17,boxShadow:'0 4px 16px rgba(50,40,10,.045)'},
   heading:{fontSize:21,fontFamily:fonts.bold,color:ink,letterSpacing:-.9},
   body:{fontFamily:fonts.bold,fontSize:14,color:ink,letterSpacing:-.28},

@@ -4,10 +4,11 @@ import { InrLine } from './InrRate'
 import { useWalletSound } from './WalletSound'
 import { Easing, ScrollView, PanResponder, Platform, Animated, Text, View } from 'react-native'
 import { usePersonal } from './Choices'
-import { ChevronDown, Volume2, VolumeX, ArrowUpRight, Eye, EyeOff, ShieldCheck } from 'lucide-react-native'
+import { Volume2, VolumeX, ArrowUpRight, Eye, EyeOff, ShieldCheck } from 'lucide-react-native'
 import Svg, { Circle, G, Path, Defs, Stop, LinearGradient, Rect } from 'react-native-svg'
-import { feedback, useReduced, Rise, PrivateText, Tap, useFloat } from './Motion'
+import { feedback, useReduced, Rise, PrivateText, Tap, useFloat, Turn, Unfold } from './Motion'
 import { Segments, ui as s } from './Workspace'
+import { Columns } from './layout'
 import { ink, paper, tints, type Tint } from './theme'
 
 const sampleSlips = [
@@ -594,22 +595,6 @@ function SalaryGroup({
   amount: React.ReactNode
   children: React.ReactNode
 }) {
-  const reduced = useReduced()
-  const [height, measure] = useState(0)
-  const progress = useRef(new Animated.Value(0)).current
-  useLayoutEffect(() => {
-    const toValue = selected ? 1 : 0
-    if (reduced) return progress.setValue(toValue)
-    // Measure wrapped labels once per layout and reverse from the current height.
-    const animation = Animated.timing(progress, {
-      toValue,
-      duration: selected ? 265 : 210,
-      easing: Easing.bezier(0.22, 0.72, 0.24, 1),
-      useNativeDriver: false,
-    })
-    animation.start()
-    return () => animation.stop()
-  }, [selected, reduced, progress])
   return (
     <View>
       <Tap label={title} selected={selected} onPress={onPress}>
@@ -617,30 +602,12 @@ function SalaryGroup({
           <View style={{ height: 10, width: 10, borderRadius: 5, backgroundColor: color }} />
           <Text style={[s.body, { flex: 1 }]}>{title}</Text>
           {amount}
-          <Animated.View
-            style={{
-              transform: [
-                { rotate: progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) },
-              ],
-            }}
-          >
-            <ChevronDown size={16} color={ink} />
-          </Animated.View>
+          <Turn open={selected} size={16} />
         </View>
       </Tap>
-      <Animated.View
-        aria-hidden={!selected}
-        accessibilityElementsHidden={!selected}
-        importantForAccessibility={selected ? 'auto' : 'no-hide-descendants'}
-        style={{ height: Animated.multiply(progress, height), opacity: progress, overflow: 'hidden' }}
-      >
-        <View
-          onLayout={(e) => measure(e.nativeEvent.layout.height)}
-          style={{ position: 'absolute', left: 0, right: 0, top: 0, paddingTop: 4 }}
-        >
-          {children}
-        </View>
-      </Animated.View>
+      <Unfold open={selected} gap={0}>
+        <View style={{ paddingTop: 4 }}>{children}</View>
+      </Unfold>
     </View>
   )
 }
@@ -971,18 +938,20 @@ export function Pay({
   return (
     <>
       {!live?.me.isFormerEmployee && (
-        <Segments
-          items={['Payslip', 'Salary structure']}
-          tint={tint}
-          index={tab}
-          select={(v) => {
-            reveal(false)
-            setTab(v)
-          }}
-        />
+        <View style={{ width: '100%', maxWidth: 600, alignSelf: 'center' }}>
+          <Segments
+            items={['Payslip', 'Salary structure']}
+            tint={tint}
+            index={tab}
+            select={(v) => {
+              reveal(false)
+              setTab(v)
+            }}
+          />
+        </View>
       )}
       <Rise key={tab}>
-        <View style={{ gap: 14 }}>
+        <Columns single={tab === 1 || !slip} left={<>
           {tab === 1 ? (
             <SalaryStructure live={live} tint={tint} money={money} visible={visible} toggle={toggle} />
           ) : !slip ? (
@@ -1150,6 +1119,7 @@ export function Pay({
               </View>
             </View>
           )}
+          </>} right={<>
           {available && !tab && (
             <>
               <Explain
@@ -1217,7 +1187,7 @@ export function Pay({
               </View>
             </>
           )}
-        </View>
+        </>} />
       </Rise>
     </>
   )

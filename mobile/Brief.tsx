@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { View, Text, TextInput } from 'react-native'
-import { ArrowUpRight, Search, SlidersHorizontal, Sun, ChevronDown, ChevronUp } from 'lucide-react-native'
+import { ArrowUpRight, Search, SlidersHorizontal, Sun } from 'lucide-react-native'
 import type { LiveData } from './Live'
 import { ui } from './Workspace'
 import { usePersonal, type useDay } from './Personal'
-import { Rise, Tap } from './Motion'
+import { Rise, Tap, Turn, Unfold } from './Motion'
 import { Emblem } from './Festival'
 import { ink, tints, type Tint } from './theme'
 import type { Service } from './Services'
@@ -121,7 +121,7 @@ export function Brief({ day, run, live, tint }: Props) {
                 {choices.private ? (hindi ? 'विवरण देखें' : 'Open briefing') : info.shift}
               </Text>
             </View>
-            {expanded ? <ChevronUp size={15} color={ink} /> : <ChevronDown size={15} color={ink} />}
+            <Turn open={expanded} size={15} />
           </View>
         </Tap>
         <Tap label="Search RashmiOne" onPress={() => run({ page: 'Search' })}>
@@ -141,8 +141,7 @@ export function Brief({ day, run, live, tint }: Props) {
           <Text style={ui.body}>{occasion}</Text>
         </View>
       )}
-      {expanded && (
-        <Rise>
+      <Unfold open={expanded} gap={6}>
           <View style={{ paddingBottom: 6 }}>
             {(
               [
@@ -174,8 +173,7 @@ export function Brief({ day, run, live, tint }: Props) {
               </Tap>
             ))}
           </View>
-        </Rise>
-      )}
+      </Unfold>
     </View>
   )
 }
@@ -243,19 +241,17 @@ export function Toolbox({ day, live, tint, run, mode }: Props & { mode: string }
             <Tap label={name} onPress={() => pick(topic === i ? -1 : i)}>
               <View style={[ui.row, { minHeight: 40 }]}>
                 <Text style={ui.body}>{name}</Text>
-                <ChevronDown size={18} color={ink} />
+                <Turn open={topic === i} />
               </View>
             </Tap>
-            {topic === i && (
-              <Rise>
+            <Unfold open={topic === i}>
                 <Text style={[ui.label, { lineHeight: 21 }]}>{copy}</Text>
                 <Tap label={'Open ' + name} onPress={() => run(to)}>
                   <View style={[ui.button, { marginTop: 10, backgroundColor: soft }]}>
                     <Text style={ui.body}>Open {name}</Text>
                   </View>
                 </Tap>
-              </Rise>
-            )}
+            </Unfold>
           </View>
         ))}
       </View>

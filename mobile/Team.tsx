@@ -1,10 +1,10 @@
 import { rpc } from './hrms'
-import { useRead, Loading, words, type LiveData } from './Live'
+import { Bar, useRead, Loading, words, type LiveData } from './Live'
 import { useState, useEffect, useRef } from 'react'
 import { Animated, Text, TextInput, View } from 'react-native'
 import { ChevronRight, Search, X } from 'lucide-react-native'
-import { PageSwap, Rise, Tap, useReduced } from './Motion'
-import { Segments, ui as s } from './Workspace'
+import { PageSwap, Pop, Rise, Tap, useReduced } from './Motion'
+import { Segments, chosen, ui as s } from './Workspace'
 import { Calendar, type Member } from './Calendar'
 import { ink, tints, type Tint } from './theme'
 import type { Day } from './attendance'
@@ -25,6 +25,121 @@ const samplePeople: (Member & { role: string; manager?: string })[] = [
 const sampleStatuses = ['At work', 'On leave', 'On duty'] as const
 const colors = ['#317355', '#96567C', '#386792']
 export type Person = (typeof samplePeople)[number]
+const initials = (name: string) =>
+  name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((v) => v[0])
+    .join('')
+type BoardRow = Awaited<ReturnType<typeof rpc.attendance.days.board>>['items'][number]
+const personOf = (r: BoardRow): Person => ({
+  name: r.name,
+  code: r.employeeCode,
+  role: [r.employeeCode, r.designation].filter(Boolean).join(' · '),
+  start: r.inAt ?? undefined,
+  status:
+    r.state === 'IN'
+      ? 'Punched in'
+      : r.state === 'LEAVE'
+        ? 'On leave'
+        : r.state === 'ON_DUTY'
+          ? 'On duty'
+          : r.state === 'MISSED_PUNCH'
+            ? 'Missing punch'
+            : words(r.state),
+})
+const clock = (m: number) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
+const away = ['not in', 'absent', 'missing punch', 'on leave', 'on duty']
+// Beside the team list on a wide screen: when people came in, and who is not here.
+export function TeamToday({ live, tint, inspect }: { live?: LiveData; tint: Tint; inspect: (p: Person) => void }) {
+  const [accent, soft, , , deep] = tints[tint]
+  const today = live?.work?.overview.today.date
+  const { data, error } = useRead(today ? 'today' + today.getTime() : null, () =>
+    rpc.attendance.days.board({ scope: 'TEAM', date: today!, page: 1, pageSize: 200 }),
+  )
+  const people = live ? data?.items.map(personOf) : samplePeople
+  if (error) return <Text style={s.label}>{error}</Text>
+  const came = (people ?? [])
+    .flatMap((p) => (p.start && /^\d\d:\d\d/.test(p.start) ? [{ p, at: +p.start.slice(0, 2) * 60 + +p.start.slice(3, 5) }] : []))
+    .sort((a, b) => a.at - b.at)
+  const first = came[0]?.at ?? 0,
+    last = came[came.length - 1]?.at ?? 0
+  const step = [5, 10, 15, 30, 60, 120, 240].find((n) => Math.floor(last / n) - Math.floor(first / n) < 6) ?? 240
+  const from = Math.floor(first / step)
+  const slots = came.length
+    ? Array.from({ length: Math.floor(last / step) - from + 1 }, (_, i) => came.filter((c) => Math.floor(c.at / step) === from + i))
+    : []
+  const missing = (people ?? [])
+    .filter((p) => away.includes(p.status.toLowerCase()))
+    .sort((a, b) => away.indexOf(a.status.toLowerCase()) - away.indexOf(b.status.toLowerCase()))
+  return (
+    <>
+      <View style={s.card}>
+        <View style={s.row}>
+          <Text accessibilityRole="header" style={s.title}>Arrivals today</Text>
+          {people ? <Text style={s.label}>{came.length} in</Text> : <Bar width={40} />}
+        </View>
+        {!people ? (
+          <View style={[s.row, { alignItems: 'flex-end' }]}>
+            {[54, 82, 110, 82, 54].map((height, i) => <Bar key={i} width={26} height={height} />)}
+          </View>
+        ) : !came.length ? (
+          <Text style={s.label}>No punches yet.</Text>
+        ) : (
+          <>
+            <View
+              accessible
+              accessibilityLabel={slots.map((list, i) => clock((from + i) * step) + ', ' + list.length).join('. ')}
+              style={{ flexDirection: 'row', alignItems: 'flex-end' }}
+            >
+              {slots.map((list, i) => (
+                <View key={i} style={{ flex: 1, alignItems: 'center', gap: 3 }}>
+                  {list.length > 4 && <Text style={s.label}>+{list.length - 4}</Text>}
+                  {list.slice(0, 4).reverse().map(({ p }, n, shown) => (
+                    <Pop key={p.code ?? p.name} delay={120 + i * 60 + (shown.length - n) * 45}>
+                      <View style={[s.round, { width: 28, height: 28, backgroundColor: n % 2 ? accent : soft }]}>
+                        <Text style={[s.label, { color: ink, letterSpacing: -0.4 }]}>{initials(p.name)}</Text>
+                      </View>
+                    </Pop>
+                  ))}
+                  <View style={{ height: 2, alignSelf: 'stretch', backgroundColor: '#EEEDE8', marginTop: 4 }} />
+                  <Text style={s.label}>{clock((from + i) * step)}</Text>
+                </View>
+              ))}
+            </View>
+            <Text style={[s.label, { color: deep }]}>
+              First in {clock(first)} · Latest {clock(last)}
+            </Text>
+          </>
+        )}
+      </View>
+      <View style={[s.card, { gap: 8 }]}>
+        <View style={s.row}>
+          <Text accessibilityRole="header" style={s.title}>Away or not in</Text>
+          {people ? <Text style={s.label}>{missing.length}</Text> : <Bar width={20} />}
+        </View>
+        {!people && [1, 2].map((n) => <Bar key={n} width={180} height={34} />)}
+        {!!people && !missing.length && <Text style={s.label}>Everyone expected is in.</Text>}
+        {missing.slice(0, 6).map((p, i) => (
+          <Rise key={p.code ?? p.name} delay={i * 45}>
+            <Tap label={p.name + ', ' + p.status} onPress={() => inspect(p)}>
+              <View style={[s.row, s.rule, { minHeight: 52 }]}>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={s.body}>{p.name}</Text>
+                  <Text style={s.label}>{p.role}</Text>
+                </View>
+                <Text style={[s.label, { color: colors[['', 'on leave', 'on duty'].indexOf(p.status.toLowerCase())] ?? '#9B3C23' }]}>{p.status}</Text>
+                <ChevronRight size={15} color={ink} />
+              </View>
+            </Tap>
+          </Rise>
+        ))}
+        {missing.length > 6 && <Text style={s.label}>{missing.length - 6} more in the list</Text>}
+      </View>
+    </>
+  )
+}
 export function Member({
   person,
   live,
@@ -69,11 +184,13 @@ export function Team({
   live,
   active,
   inspect,
+  selected,
 }: {
   tint: Tint
   live?: LiveData
   active: boolean
   inspect: (p?: Person) => void
+  selected?: Person
 }) {
   const [scope, setScope] = useState(0)
   const [query, search] = useState('')
@@ -105,13 +222,6 @@ export function Team({
     animation.start()
     return () => animation.stop()
   }, [status, reduced, active, cursor, emphasis])
-  const initials = (name: string) =>
-    name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((v) => v[0])
-      .join('')
 
   const [accent, soft] = tints[tint]
   const [page, turn] = useState(1)
@@ -137,22 +247,7 @@ export function Team({
     }),
   )
   const group: Person[] = live
-    ? (board?.items.map((r) => ({
-        name: r.name,
-        code: r.employeeCode,
-        role: [r.employeeCode, r.designation].filter(Boolean).join(' · '),
-        start: r.inAt ?? undefined,
-        status:
-          r.state === 'IN'
-            ? 'Punched in'
-            : r.state === 'LEAVE'
-              ? 'On leave'
-              : r.state === 'ON_DUTY'
-                ? 'On duty'
-                : r.state === 'MISSED_PUNCH'
-                  ? 'Missing punch'
-                  : words(r.state),
-      })) ?? [])
+    ? (board?.items.map(personOf) ?? [])
     : samplePeople.filter((p) => !scope || !p.manager)
   const list = live
     ? group
@@ -293,11 +388,12 @@ export function Team({
                 </Text>
               </View>
               {!list.length && <Text style={s.label}>No matching members. Try another name or filter.</Text>}
-              {list.map((p) => {
+              {list.map((p, n) => {
                 const i = statuses.indexOf(p.status)
                 return (
-                  <Tap key={p.code ?? p.name} label={p.name} onPress={() => inspect(p)}>
-                    <View style={[s.row, s.rule, { paddingBottom: 4 }]}>
+                  <Rise key={p.code ?? p.name} delay={Math.min(n, 7) * 40}>
+                  <Tap label={p.name} onPress={() => inspect(p)}>
+                    <View style={[s.row, s.rule, { paddingBottom: 4 }, !!selected && (selected.code ?? selected.name) === (p.code ?? p.name) && chosen(soft)]}>
                       <View
                         style={[
                           s.round,
@@ -317,6 +413,7 @@ export function Team({
                       <ChevronRight size={15} color={ink} />
                     </View>
                   </Tap>
+                  </Rise>
                 )
               })}
             </View>

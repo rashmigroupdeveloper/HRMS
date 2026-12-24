@@ -12,7 +12,7 @@ import { FileReview, pickDocument } from './FileReview'
 import { Facts } from './Approvals'
 import { Bar, dateText, useRead, words } from './Live'
 import { InrLine } from './InrRate'
-import { Rise, Tap, feedback } from './Motion'
+import { Rise, Tap, feedback, Done, Fill, Unfold } from './Motion'
 import { ui, Panorama } from './Workspace'
 import { tints, ink, paper } from './theme'
 
@@ -47,10 +47,12 @@ async function load(access: Access, id: number) {
 }
 type Details = Awaited<ReturnType<typeof load>>
 type Command = { title: string; detail: string; run: (api: Access['client']['candidates']) => Promise<string> }
+// Saved, but the letter did not go out: HR must read this, so it never gets the success tick.
+const unsent = 'Saved. '
 function sent(result: { emailedTo: string | null; emailError: string | null }) {
   return result.emailedTo
     ? 'Email sent to ' + result.emailedTo
-    : 'Saved. ' +
+    : unsent +
         (result.emailError || 'No email was sent. Check the candidate email before issuing another link.')
 }
 export function Hiring(props: Props) {
@@ -157,8 +159,9 @@ export function Hiring(props: Props) {
   return (
     <>
       {tracking && data && access ? null : tracking ? (
-        <Rise key={'loi' + loiStep}>
+        <Rise>
           <View style={[ui.card, { backgroundColor: ink }]}>
+            <Rise key={loiStep}>
             <Text style={[ui.title, { color: paper }]}>
               {
                 ['Review LOI', 'Approval in progress', 'Ready to send', 'Awaiting acceptance', 'LOI accepted'][
@@ -166,12 +169,11 @@ export function Hiring(props: Props) {
                 ]
               }
             </Text>
+            </Rise>
             <View style={{ flexDirection: 'row', gap: 6 }}>
               {['Review', 'Approval', 'Send', 'Reply'].map((n, i) => (
                 <View style={{ flex: 1, gap: 7 }} key={n}>
-                  <View
-                    style={{ height: 5, borderRadius: 4, backgroundColor: i <= loiStep ? accent : '#555652' }}
-                  />
+                  <Fill on={i <= loiStep} color={accent} back="#555652" />
                   <Text style={[ui.label, { color: i <= loiStep ? accent : paper }]}>{n}</Text>
                 </View>
               ))}
@@ -189,25 +191,17 @@ export function Hiring(props: Props) {
               onPress={() => explain(hint === i ? undefined : i)}
             >
               <View style={{ minHeight: 44, gap: 6, alignItems: 'center' }}>
-                <View
-                  style={{
-                    height: 5,
-                    width: '100%',
-                    borderRadius: 6,
-                    backgroundColor: i === stage ? accent : '#DDDAD2',
-                  }}
-                />
+                <Fill on={i === stage} color={accent} back="#DDDAD2" />
                 <Text style={[ui.label, { textAlign: 'center', color: i <= stage ? ink : undefined }]}>{title}</Text>
               </View>
             </Tap>
           ))}
         </View>
       )}
-      {!tracking && hint !== undefined && (
-        <Rise key={hint}>
+      <Unfold open={!tracking && hint !== undefined}>
           <View style={[ui.card, { backgroundColor: soft }]}>
             <Text style={[ui.body, { color: deep }]}>
-              {['Hiring approval', 'Letter of intent', 'Formal offer', 'Documents & fitness', 'Joining day'][hint]}
+              {['Hiring approval', 'Letter of intent', 'Formal offer', 'Documents & fitness', 'Joining day'][hint ?? 0]}
             </Text>
             <Text style={ui.body}>
               {
@@ -217,16 +211,19 @@ export function Hiring(props: Props) {
                   'After LOI acceptance, send an offer or go straight to the joining form if HRMS allows it.',
                   'Inspect originals, request corrections and review fitness where required. The candidate signs the joining form.',
                   'Check required items, assign tasks and confirm employee creation.',
-                ][hint]
+                ][hint ?? 0]
               }
             </Text>
           </View>
+      </Unfold>
+      {notice.startsWith(unsent) ? (
+        <Rise key={notice}>
+          <Text accessibilityRole="alert" style={ui.body}>
+            {notice}
+          </Text>
         </Rise>
-      )}
-      {!!notice && (
-        <Text accessibilityRole="alert" style={ui.body}>
-          {notice}
-        </Text>
+      ) : (
+        !!notice && <Done text={notice} tint={tint} />
       )}
       {!complete && ['ACCEPTED', 'VERIFIED', 'JOINED'].includes(status) && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
@@ -302,7 +299,7 @@ export function Hiring(props: Props) {
           <Bar height={46} width={245} />
         </View>
       ) : (
-        <Rise key={status + rev}>
+        <Rise>
           <View style={{ gap: 12 }}>
             <View style={[ui.card, { backgroundColor: access ? paper : soft, overflow: 'hidden' }]}>
               {!access && <Panorama tint={tint} active subject={stage === 0 ? 'city' : stage === 3 ? 'papers' : 'mail'} />}
@@ -330,6 +327,7 @@ export function Hiring(props: Props) {
               )}
             </View>
             {data && access ? (
+              <Rise key={status + rev}>
               <Work
                 {...props}
                 revise={() => {
@@ -341,14 +339,33 @@ export function Hiring(props: Props) {
                 refresh={refresh}
                 join={() => change(false)}
               />
+              </Rise>
             ) : !access ? (
-              <Sample {...props} join={() => change(false)} />
+              <Rise key={status}>
+                <Sample
+                  {...props}
+                  advance={(next) => {
+                    props.advance(next)
+                    say('Sample · ' + progress[next])
+                  }}
+                  join={() => change(false)}
+                />
+              </Rise>
             ) : null}
           </View>
         </Rise>
       )}
     </>
   )
+}
+const progress: Record<string, string> = {
+  REVIEW: 'Submitted for approval',
+  APPROVED: 'All approvals recorded',
+  LOI_SENT: 'LOI sent',
+  LOI_ACCEPTED: 'LOI accepted',
+  OFFERED: 'Offer sent',
+  ACCEPTED: 'Offer accepted',
+  VERIFIED: 'Documents verified',
 }
 function Sample({ entry, advance, join, tint }: Props & { join: () => void }) {
   const steps: Record<string, string[]> = {
@@ -1045,8 +1062,7 @@ function Work({
             run={() => toggleHistory(!history)}
             color={soft}
           />
-          {history && (
-            <Rise>
+          <Unfold open={history}>
               <View style={{ gap: 8 }}>
                 {letters.error ? (
                   <Text style={ui.body}>{letters.error}</Text>
@@ -1076,8 +1092,7 @@ function Work({
                   ))
                 )}
               </View>
-            </Rise>
-          )}
+          </Unfold>
         </View>
         <Action
           label="Refresh candidate"
@@ -1207,8 +1222,7 @@ function Report(props: Desk & { person: Person; access: Access; saved: () => voi
             name(v)
           }}
         />
-        {restricted && (
-          <Rise>
+        <Unfold open={!!restricted}>
             <Field
               label="Restrictions"
               long
@@ -1218,8 +1232,7 @@ function Report(props: Desk & { person: Person; access: Access; saved: () => voi
                 note(v)
               }}
             />
-          </Rise>
-        )}
+        </Unfold>
         {editor.alerts}
         <Action label="Review report" color={accent} run={save} />
         <Action label="Cancel" color={soft} run={editor.exit} />

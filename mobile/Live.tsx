@@ -17,6 +17,7 @@ import { ink, paper, tints,type Tint } from './theme'
 import { Tap, Rise, feedback } from './Motion'
 import { ui as s } from './Workspace'
 import { Sky } from './Sky'
+import { FOLD, useGutter, useHomeLayout } from './layout'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not connect. Please retry.')
 function Button({ name, run, color = ink }: { name: string; run: () => void; color?: string }) {
@@ -78,6 +79,7 @@ export function Portal({ preview,Home }: Shared & { preview: () => void }) {
   const [error, fail] = useState('')
   const [online, connect] = useState('Checking HRMS…')
   const { top, bottom } = useSafeAreaInsets()
+  const side = useGutter(504, 18, 18)
   const scroll = useRef(new Animated.Value(0)).current
   useEffect(() => {
     let current = true
@@ -111,19 +113,18 @@ export function Portal({ preview,Home }: Shared & { preview: () => void }) {
     }
   }
   return (
-    <View style={{ flex: 1, backgroundColor: paper, alignItems: 'center' }}>
-      <View style={{ flex: 1, width: '100%', maxWidth: 540, overflow: 'hidden' }}>
+      <View style={{ flex: 1, backgroundColor: paper, overflow: 'hidden' }}>
         {me ? (
           <Preferences key={me.employeeCode} employee={me.employeeCode}><Session Home={Home} me={me} exit={() => setMe(undefined)} /></Preferences>
         ) : (
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottom + 24 }}>
-              <View style={{ height: top + 277, paddingTop: Math.max(top, 16) + 16, paddingHorizontal: 24 }}>
+              <View style={{ height: top + 277, paddingTop: Math.max(top, 16) + 16, paddingHorizontal: side + 6 }}>
                 <Sky active tint="Marigold" scroll={scroll} />
                 <Text style={s.title}>RashmiOne</Text>
                 <Text style={[s.big, { marginTop: 15 }]}>Welcome back</Text>
               </View>
-              <View style={[s.card, { marginHorizontal: 18, marginTop: -45, padding: 21 }]}>
+              <View style={[s.card, { marginHorizontal: side, marginTop: -45, padding: 21 }]}>
                 <Text style={s.title}>Employee sign-in</Text>
                 <Text style={s.label}>{online}</Text>
                 <TextInput
@@ -153,7 +154,7 @@ export function Portal({ preview,Home }: Shared & { preview: () => void }) {
                 <Button name={busy ? 'Signing in…' : 'Sign in'} run={enter} />
               </View>
               {!busy && (
-                <View style={{ padding: 18 }}>
+                <View style={{ paddingVertical: 18, paddingHorizontal: side }}>
                   <Button name="Explore sample data" color={tints.Marigold[1]} run={preview} />
                 </View>
               )}
@@ -161,7 +162,6 @@ export function Portal({ preview,Home }: Shared & { preview: () => void }) {
           </KeyboardAvoidingView>
         )}
       </View>
-    </View>
   )
 }
 
@@ -189,26 +189,37 @@ export function Bar({width=90,height=15,dark=false}:{width?:number;height?:numbe
 }
 export function Loading({ error, retry,screen,tint }: { error?: string; retry: () => void;screen:'Home'|'Team'|'Attendance';tint:Tint }) {
   const scroll=useRef(new Animated.Value(0)).current
+  const {wide,short,top,gutter,hero,overlap,columns}=useHomeLayout()
   if(error)return <View style={s.card}><Text style={s.body}>{error}</Text><Button name="Retry" run={retry}/></View>
   const home=screen==='Home'
-  return <View accessibilityLabel={'Loading '+screen} style={{gap:14}}>
-    {home&&<View style={{height:290,paddingHorizontal:20,gap:15}}>
+  const week=<View style={s.card}>{home?<Text style={s.title}>This week</Text>:<View style={{alignSelf:'center'}}><Bar width={140} height={24}/></View>}
+    <View style={s.row}>{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(name=><View key={name} style={{alignItems:'center',gap:16}}><Text style={s.label}>{name}</Text>{Array.from({length:home?1:5},(_,i)=><Bar key={i} width={22} height={24}/>)}</View>)}</View>
+    {home&&<Bar width={135}/>}
+  </View>
+  if(home)return <View accessibilityLabel="Loading Home">
+    <View style={{height:hero,paddingTop:top+5,paddingHorizontal:gutter,overflow:'hidden'}}>
       <Sky tint={tint} scroll={scroll} active/>
-      <Text style={s.title}>RashmiOne</Text><Bar width={130}/><Bar width={195} height={33}/><Bar width={165} height={43}/>
-    </View>}
-    <View style={{paddingHorizontal:home?18:0,marginTop:home?-70:0,gap:14}}>
-      {home&&<View style={[s.card,{backgroundColor:ink}]}><Text style={[s.body,{color:'white'}]}>Attendance</Text>
-        <View style={s.row}>{['Punch In','Punch Out'].map(name=><View key={name} style={{flex:1,gap:8}}><Text style={[s.label,{color:paper}]}>{name}</Text><Bar dark height={36}/></View>)}</View></View>}
-      {home&&<View style={s.row}>{['Leave','Payslips','Attendance','Documents'].map(name=><View key={name} style={{alignItems:'center',gap:6}}><Bar width={52} height={52}/><Text style={s.label}>{name}</Text></View>)}</View>}
-      {screen==='Team'?<View style={s.card}><Text style={s.title}>Attendance</Text>{[1,2,3,4].map(i=><View key={i} style={[s.row,s.rule]}><Bar width={40} height={40}/><View style={{flex:1,gap:6}}><Bar width={120}/><Bar/></View><Bar width={62}/></View>)}</View>:<>
-        {!home&&<View style={[s.card,{backgroundColor:ink}]}><View style={s.row}><View style={{gap:9}}><Text style={[s.label,{color:paper}]}>Attendance cycle</Text><Bar dark width={150} height={26}/></View><View style={{height:76,width:76,borderWidth:8,borderColor:'#414240',borderRadius:38}}/></View><View style={[s.row,{padding:16,borderRadius:20,backgroundColor:ink}]}>{['Present','On leave','Weekly off'].map(name=><View key={name} style={{alignItems:'center',gap:8}}><Bar dark width={35} height={24}/><Text style={[s.label,{color:paper}]}>{name}</Text></View>)}</View></View>}
-        <View style={s.card}>{home?<Text style={s.title}>This week</Text>:<View style={{alignSelf:'center'}}><Bar width={140} height={24}/></View>}
-          <View style={s.row}>{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(name=><View key={name} style={{alignItems:'center',gap:16}}><Text style={s.label}>{name}</Text>{Array.from({length:home?1:5},(_,i)=><Bar key={i} width={22} height={24}/>)}</View>)}</View>
-          {home&&<Bar width={135}/>}
-        </View>
-        {home&&<View style={s.row}>{['Leave left','Latest pay'].map(label=><View key={label} style={[s.card,{flex:1}]}><Text style={s.body}>{label}</Text><Bar height={25}/><Bar/></View>)}</View>}
-      </>}
+      <View style={{height:44,justifyContent:'center'}}><Text style={s.title}>RashmiOne</Text></View>
+      {short?<View style={{height:44,marginTop:-44,marginLeft:172,justifyContent:'center',gap:6}}><Bar width={110} height={12}/><Bar width={190} height={20}/></View>:
+        <View style={{gap:15,paddingHorizontal:4,paddingTop:14}}><Bar width={130}/><Bar width={195} height={33}/><Bar width={165} height={43}/></View>}
     </View>
+    <View style={[{paddingHorizontal:gutter,marginTop:-overlap,gap:14},wide&&{flexDirection:'row',alignItems:'flex-start',gap:FOLD}]}>
+      <View style={[{gap:14},wide&&{width:columns[0]}]}>
+        <View style={[s.card,{backgroundColor:ink}]}><Text style={[s.body,{color:'white'}]}>Attendance</Text>
+          <View style={s.row}>{['Punch In','Punch Out'].map(name=><View key={name} style={{flex:1,gap:8}}><Text style={[s.label,{color:paper}]}>{name}</Text><Bar dark height={36}/></View>)}</View></View>
+        <View style={s.row}>{['Leave','Payslips','Attendance','Documents'].map(name=><View key={name} style={{flex:1,alignItems:'center',gap:6}}><Bar width={52} height={52}/><Text style={s.label}>{name}</Text></View>)}</View>
+      </View>
+      <View style={[{gap:14},wide&&{width:columns[1]}]}>
+        {week}
+        <View style={s.row}>{['Leave left','Latest pay'].map(label=><View key={label} style={[s.card,{flex:1}]}><Text style={s.body}>{label}</Text><Bar height={25}/><Bar/></View>)}</View>
+      </View>
+    </View>
+  </View>
+  return <View accessibilityLabel={'Loading '+screen} style={{gap:14}}>
+    {screen==='Team'?<View style={s.card}><Text style={s.title}>Attendance</Text>{[1,2,3,4].map(i=><View key={i} style={[s.row,s.rule]}><Bar width={40} height={40}/><View style={{flex:1,gap:6}}><Bar width={120}/><Bar/></View><Bar width={62}/></View>)}</View>:<>
+      <View style={[s.card,{backgroundColor:ink}]}><View style={s.row}><View style={{gap:9}}><Text style={[s.label,{color:paper}]}>Attendance cycle</Text><Bar dark width={150} height={26}/></View><View style={{height:76,width:76,borderWidth:8,borderColor:'#414240',borderRadius:38}}/></View><View style={[s.row,{padding:16,borderRadius:20,backgroundColor:ink}]}>{['Present','On leave','Weekly off'].map(name=><View key={name} style={{alignItems:'center',gap:8}}><Bar dark width={35} height={24}/><Text style={[s.label,{color:paper}]}>{name}</Text></View>)}</View></View>
+      {week}
+    </>}
   </View>
 }
 
@@ -221,7 +232,9 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: () => void }) {
   const [confirm, ask] = useState(false)
   const resumeJoining=useRef<null|(()=>Promise<boolean>)>(null)
   const [logout, signingOut] = useState(false)
-  const { top, bottom } = useSafeAreaInsets()
+  const { bottom } = useSafeAreaInsets()
+  const {top}=useHomeLayout()
+  const side=useGutter(480,15,15)
   const refresh = () => {
     bump((n) => n + 1)
     ask(false)
@@ -302,7 +315,7 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: () => void }) {
     }
   }
   const notice=<>
-    {(busy||!!error)&&<View style={[s.card,{position:'absolute',bottom:bottom+75,left:15,right:15}]}><Text style={s.body}>{busy?'Checking location…':error}</Text>{!busy&&<Button name="Dismiss" run={()=>fail('')}/>}</View>}
+    {(busy||!!error)&&<View style={[s.card,{position:'absolute',bottom:bottom+75,left:side,right:side}]}><Text style={s.body}>{busy?'Checking location…':error}</Text>{!busy&&<Button name="Dismiss" run={()=>fail('')}/>}</View>}
     {confirm&&button&&<Modal transparent animationType="fade" onRequestClose={()=>ask(false)}>
     <View style={{flex:1,backgroundColor:'#15161365',justifyContent:'flex-end',alignItems:'center',paddingBottom:bottom+12}}>
     <View style={[s.card,{width:'100%',maxWidth:540}]}><Text style={s.title}>{button} at {o?.mobileSite?.name}?</Text>
@@ -311,7 +324,7 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: () => void }) {
   </>
   return <>
     {data?<Home signIn={leave} live={{...data,foreground:active,resumeJoining,refresh,button:busy||confirm?null:button,ask:()=>{fail('');ask(true)},notice}}/>:
-      <View style={{paddingTop:top+16,gap:14}}><Loading screen="Home" tint={tint} error={problem} retry={refresh}/>{!!problem&&<Button name="Sign out" run={leave}/>}</View>}
+      <View style={[{gap:14},!!problem&&{paddingTop:top+16,paddingHorizontal:side}]}><Loading screen="Home" tint={tint} error={problem} retry={refresh}/>{!!problem&&<Button name="Sign out" run={leave}/>}</View>}
       {(!active || logout) && (
         <View
           style={{

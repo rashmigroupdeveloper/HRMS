@@ -2,14 +2,14 @@ import { IntakeDraftAction, useIntakeDraft } from './IntakeDraft'
 import { Journey, DayField, Counter } from './Journey'
 import { useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
-import { ChevronDown, ChevronUp } from 'lucide-react-native'
+import { Check, Clock3, UserRound } from 'lucide-react-native'
 import { type Desk, TaskLayout, Banner, Field, Picker, type PickItem, Placeholder, covers, useEditor } from './HrControls'
 import { type Access, Action, Problem, verify } from './RoleAccess'
 import { Options } from './Candidate'
 import { dateText, useRead } from './Live'
-import { Rise, Tap } from './Motion'
+import { Done, PageSwap, Pop, Rise, Roll, Tap, Turn, Unfold } from './Motion'
 import { ui } from './Workspace'
-import { ink, paper, tints } from './theme'
+import { ink, paper, tints, type Tint } from './theme'
 type Api = Access['client']['candidates']['approvedPositions']
 type Input = Parameters<Api['create']>[0]
 type Vacancy = Input & {
@@ -69,7 +69,7 @@ const band = (v: Input) =>
 export function Vacancies(props: Props) {
   const { access, tint, sample, top } = props,
     [accent] = tints[tint]
-  const [recent, last] = useState<number>()
+  const [recent, last] = useState<{ id: number; text: string }>()
   const [rev, bump] = useState(0),
     [expanded, expand] = useState<number>(),
     [filter, select] = useState('OPEN'),
@@ -92,12 +92,12 @@ export function Vacancies(props: Props) {
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   )
-  if (recent) list.sort((a, b) => Number(b.id === recent) - Number(a.id === recent))
-  const done = (id?: number) => {
+  if (recent) list.sort((a, b) => Number(b.id === recent.id) - Number(a.id === recent.id))
+  const done = (id?: number, text = 'Vacancy saved') => {
     edit(undefined)
     top()
     if (id) {
-      last(id)
+      last({ id, text: (access ? '' : 'Sample · ') + text })
       bump(rev + 1)
       select('ALL')
       search('')
@@ -135,15 +135,15 @@ export function Vacancies(props: Props) {
           <Options items={['OPEN', 'FULL', 'CLOSED', 'ALL']} value={filter} set={select} tint={tint} />
         </View>
         </>}>
-        <Rise key={filter}>
           <View style={{ gap: 10 }}>
+            {!!recent && <Done key={recent.id + recent.text} text={recent.text} tint={tint} />}
             <Text accessibilityLiveRegion="polite" style={ui.body}>
               {list.length} {list.length === 1 ? 'vacancy' : 'vacancies'} · {filter === 'FULL' ? 'No available seats' : filter === 'OPEN' ? 'Accepting candidates' : filter === 'ALL' ? 'All statuses' : 'Closed'}
             </Text>
             {!list.length && <Text style={ui.body}>No matching vacancies.</Text>}
-            {list.slice(0, limit).map((v) => (
+            {list.slice(0, limit).map((v, i) => (
+              <Rise key={v.id} delay={Math.min(i, 6) * 45}>
               <VacancyCard
-                key={v.id}
                 {...props}
                 v={v}
                 write={!access || (!!data && covers(data.me, 'ONBOARDING', 'WRITE', v))}
@@ -156,10 +156,10 @@ export function Vacancies(props: Props) {
                 }}
                 done={done}
               />
+              </Rise>
             ))}
             {list.length > limit && <Action label="More vacancies" run={() => more(limit + 16)} />}
           </View>
-        </Rise>
       </TaskLayout>
     </Rise>
   )
@@ -172,12 +172,11 @@ function VacancyCard(
     write: boolean
     override: boolean
     edit: () => void
-    done: (id: number) => void
+    done: (id: number, text?: string) => void
   },
 ) {
   const { v, open, toggle, write, edit, start, tint } = props,
-    [accent, soft, , mid, deep] = tints[tint]
-  const Icon = open ? ChevronUp : ChevronDown
+    [accent, soft] = tints[tint]
   return (
     <View style={ui.card}>
       <Tap label={[v.title, v.approvalReference, v.company.code, v.plant.name, v.closedAt ? 'Closed' : v.available + ' seats available', v.reserved + ' reserved', v.filled + ' filled'].join(', ')} expanded={open} onPress={toggle}>
@@ -186,27 +185,25 @@ function VacancyCard(
             <Text style={[ui.label, { flex: 1 }]}>
               {v.company.code} · {v.plant.name} · {v.approvalReference}
             </Text>
-            <Icon size={18} color={ink} />
+            <Turn open={open} />
           </View>
           <Text style={[ui.title, { fontSize: 22 }]}>{v.title}</Text>
-          <View style={{ flexDirection: 'row', height: 8, borderRadius: 8, overflow: 'hidden' }}>
-            {[v.available, v.reserved, v.filled].map((n, i) =>
-              n > 0 ? <View key={i} style={{ flex: n, backgroundColor: [accent, mid, deep][i] }} /> : null,
-            )}
-          </View>
+          <Seats counts={[v.available, v.reserved, v.filled]} tint={tint} />
           {v.closedAt && <Text style={ui.label}>Closed vacancy</Text>}
           <View style={[ui.row, { alignItems: 'flex-start', flexWrap: 'wrap' }]}>
-            {([['Available', v.available], ['Reserved', v.reserved], ['Filled', v.filled]] as const).map(([label, count]) => (
+            {([['Available', v.available], ['Reserved', v.reserved], ['Filled', v.filled]] as const).map(([label, count], i) => (
               <View key={label} style={{ flexGrow: 1, flexBasis: 73, gap: 3 }}>
-                <Text style={ui.label}>{label}</Text>
-                <Text style={[ui.title, { fontVariant: ['tabular-nums'] }]}>{count}</Text>
+                <View style={[ui.inline, { gap: 5 }]}>
+                  <View style={[seatLook(i, tint), { width: 9, height: 9, borderRadius: 5 }]} />
+                  <Text style={ui.label}>{label}</Text>
+                </View>
+                <Roll value={count} style={[ui.title, { fontVariant: ['tabular-nums'] }]} />
               </View>
             ))}
           </View>
         </View>
       </Tap>
-      {open && (
-        <Rise>
+      <Unfold open={open}>
           <View style={[ui.rule, { gap: 9 }]}>
             <Text style={ui.label}>
               Approved {dateText(v.approvedOn)} · {v.department.name}
@@ -238,12 +235,36 @@ function VacancyCard(
               </>
             )}
           </View>
-        </Rise>
-      )}
+      </Unfold>
     </View>
   )
 }
-function CloseVacancy(props: Props & { v: Vacancy; done: (id: number) => void }) {
+const seatLook = (state: number, tint: Tint) => {
+  const [accent, soft, , mid, deep] = tints[tint]
+  return { backgroundColor: [soft, accent, deep][state], borderWidth: state ? 0 : 1.5, borderColor: mid }
+}
+// One seat per approved opening. A long list of openings reads better as one bar.
+function Seats({ counts, tint }: { counts: number[]; tint: Tint }) {
+  const seats = counts.flatMap((n, state) => Array.from({ length: Math.max(0, n) }, () => state))
+  if (seats.length > 12)
+    return (
+      <View style={{ flexDirection: 'row', height: 12, borderRadius: 8, overflow: 'hidden', gap: 2 }}>
+        {counts.map((n, i) => (n > 0 ? <View key={i} style={[seatLook(i, tint), { flex: n, borderRadius: 4 }]} /> : null))}
+      </View>
+    )
+  return (
+    <View accessible={false} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      {seats.map((state, i) => (
+        <Pop key={i + ':' + state} delay={260 + i * 45}>
+          <View style={[seatLook(state, tint), { width: 30, height: 30, borderRadius: 11, alignItems: 'center', justifyContent: 'center' }]}>
+            {state === 1 ? <Clock3 size={15} color={ink} /> : state === 2 ? <Check size={16} color={tints[tint][1]} /> : <UserRound size={16} color={tints[tint][4]} />}
+          </View>
+        </Pop>
+      ))}
+    </View>
+  )
+}
+function CloseVacancy(props: Props & { v: Vacancy; done: (id: number, text?: string) => void }) {
   const { v, access, sample, update, done } = props,
     editor = useEditor(props, false)
   const closed = !v.closedAt,
@@ -263,7 +284,7 @@ function CloseVacancy(props: Props & { v: Vacancy; done: (id: number) => void })
                 closed,
               })
             } else update(sample.map((x) => (x.id === v.id ? { ...x, closedAt: closed ? new Date() : null } : x)))
-            done(v.id)
+            done(v.id, closed ? 'Vacancy closed' : 'Vacancy reopened')
           })
         }
       />
@@ -592,7 +613,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
         tint={tint}
       />
       </>}>
-      <Rise key={page}>
+      <PageSwap page={page}>
         <View style={ui.card}>
           <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={ui.title}>
             {['Approval details', 'Where is the role based?', 'Who reviews this role?', 'Approved pay range'][page]}
@@ -639,8 +660,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
                   run={() => details(!advanced)}
                 />
               )}
-              {!!departmentId && advanced && (
-                <Rise>
+              <Unfold open={!!departmentId && advanced}>
                   <View style={{ gap: 12 }}>
                     {pick('costCenterId', 'Cost centre', base.data?.costs, 'Design studio', true)}
                     {pick(
@@ -656,8 +676,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
                     {pick('workLocationId', 'Work location', base.data?.locations, 'Kharagpur', true)}
                     {pick('positionId', 'Position master', base.data?.positions, 'Engineer', true)}
                   </View>
-                </Rise>
-              )}
+              </Unfold>
             </>
           ) : page === 2 ? (
             <>
@@ -751,7 +770,7 @@ export function VacancyEditor(props: Omit<Props, 'start'> & { row: Vacancy | nul
           )}
           <Action label="Cancel" color={paper} run={editor.exit} />
         </View>
-      </Rise>
+      </PageSwap>
       </TaskLayout>
     </View>
   )

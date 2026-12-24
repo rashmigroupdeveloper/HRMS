@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Text, View } from 'react-native'
-import { ArrowDown, ArrowUp, ChevronDown, GitBranch, Trash2 } from 'lucide-react-native'
+import { ArrowDown, ArrowUp, GitBranch, Trash2 } from 'lucide-react-native'
 import { type Me, type rpc } from './hrms'
 import { useRead, dateText, words } from './Live'
 import { Action, Problem, verify } from './RoleAccess'
 import { type Desk, Field, Picker, Placeholder, useEditor } from './HrControls'
 import { Options } from './Candidate'
-import { Rise, Tap } from './Motion'
+import { Rise, Tap, Done, Turn, Unfold } from './Motion'
 import { ui } from './Workspace'
 import { ink, paper, tints } from './theme'
 
@@ -274,7 +274,6 @@ export function Rules(props: Desk) {
   function edit(s: Step) {
     const pool = s.approverType === 'ROLE' || s.approverType === 'ACCESS'
     return (
-      <Rise key={index}>
         <View style={{ gap: 11, paddingTop: 6 }}>
           {!hiring && !pay && (
             <Options
@@ -404,7 +403,6 @@ export function Rules(props: Desk) {
             </View>
           )}
         </View>
-      </Rise>
     )
   }
   return (
@@ -446,7 +444,7 @@ export function Rules(props: Desk) {
             </View>
           )}
         </View>
-        {!!notice && <Text style={ui.body}>{notice}</Text>}
+        {!!notice && <Done text={notice} tint={tint} />}
         {!draft ? (
           <View style={ui.card}>
             <Picker
@@ -524,10 +522,10 @@ export function Rules(props: Desk) {
                         {s.slaHours ? ' · ' + s.slaHours + 'h' : ''}
                       </Text>
                     </View>
-                    {draft && <ChevronDown color={deep} size={18} />}
+                    {draft && <Turn open={index === i} color={deep} />}
                   </View>
                 </Tap>
-                {draft && index === i && edit(s)}
+                <Unfold open={!!draft && index === i} gap={0}>{draft && index === i && edit(s)}</Unfold>
               </View>
             ))}
             {!steps.length && (

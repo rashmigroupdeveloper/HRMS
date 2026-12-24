@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react'
 import { Text, TextInput, View } from 'react-native'
-import { ChevronDown, ChevronUp, Plus } from 'lucide-react-native'
+import { Plus } from 'lucide-react-native'
 import { type Access, Action } from './RoleAccess'
-import { Rise, Tap } from './Motion'
+import { Tap, Turn, Unfold } from './Motion'
 import { useRead } from './Live'
 import { ui } from './Workspace'
-import { ink, paper, type Tint, tints } from './theme'
+import { paper, type Tint, tints } from './theme'
 
 type Component = { id: number; name: string; kind: string; enteredMonthly?: boolean }
 type Line = { salaryComponentId: number; monthlyAmount: number }
@@ -83,8 +83,7 @@ export function Salary({
     access!.client.payroll.statutory.wageCheck({ lines, on }),
   )
   const r = check.data
-  const implied = Math.round((total * 12) / 100),
-    Icon = open ? ChevronUp : ChevronDown
+  const implied = Math.round((total * 12) / 100)
   function field(p: Component) {
     const val = values[p.id] ?? '',
       other = total - cents(val)
@@ -127,7 +126,7 @@ export function Salary({
             <Text style={ui.body}>
               {name} · {mode}
             </Text>
-            <Icon size={18} color={ink} />
+            <Turn open={open} />
           </View>
           <Text style={ui.title}>
             {currency} {annual.toLocaleString('en-IN')}
@@ -146,8 +145,7 @@ export function Salary({
           </Text>
         </View>
       </Tap>
-      {open && (
-        <Rise>
+      <Unfold open={open}>
           <View style={{ gap: 10 }}>
             <Text style={ui.label}>
               Monthly target · {currency} {money(target)}
@@ -158,8 +156,7 @@ export function Salary({
             <Text style={ui.body}>Employer contributions · {money(total - gross)}</Text>
             <Text style={ui.title}>Total · {money(total)}</Text>
             <Action label={add ? 'Close components' : 'Add component'} color={accent} run={() => show(!add)} />
-            {add && (
-              <Rise>
+            <Unfold open={add}>
                 <View style={{ gap: 4 }}>
                   {eligible.length > 6 && (
                     <TextInput
@@ -188,8 +185,7 @@ export function Salary({
                     </Tap>
                   ))}
                 </View>
-              </Rise>
-            )}
+            </Unfold>
             {!!error && <Text style={ui.body}>{error}</Text>}
             {total > 0 && total !== target && Math.round((implied * 100) / 12) === total && (
               <Action
@@ -201,8 +197,7 @@ export function Salary({
             {mode === 'Manual' && <Action label="Restore original amounts" color="white" run={restore} />}
             {!!visible.length && <Action label="Clear breakdown" color="white" run={() => change({})} />}
           </View>
-        </Rise>
-      )}
+      </Unfold>
       {check.error ? (
         <Text style={ui.label}>Wage check unavailable</Text>
       ) : r?.unclassified.length ? (

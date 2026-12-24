@@ -7,6 +7,7 @@ import { ChevronLeft, ChevronRight, Clock3, ArrowRight, SlidersHorizontal, X } f
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useReduced, Rise, Tap, feedback, PageSwap } from './Motion'
 import { ui as s, Segments } from './Workspace'
+import { Columns, useColumns } from './layout'
 import { action, time, pad, type Day } from './attendance'
 import { ink, paper, tints, fonts, type Tint } from './theme'
 
@@ -277,6 +278,7 @@ function CycleView({
     initial !== undefined && dates.includes(initial) ? initial : dates.includes(today) ? today : finish,
   )
   const [view, show] = useState(review ? 2 : 0)
+  const beside = useColumns()
   const [filter, highlight] = useState<Mark>()
   const [editing, edit] = useState(false)
   const [failure, fail] = useState('')
@@ -395,6 +397,7 @@ function CycleView({
   }
   return (
     <>
+      <Columns left={<>
       <View style={[s.card, { backgroundColor: ink, gap: 9, paddingTop: 9 }]}>
         <View style={s.row}>
           <View style={{ flex: 1, gap: 2 }}>
@@ -783,7 +786,8 @@ function CycleView({
           </View>
         )}
       </PageSwap>
-      {view !== 2 && (
+      </>} right={<>
+      {(view !== 2 || beside) && (
         <Rise key={selected + ':' + !!pending}>
           <View style={s.card}>
             <View style={s.row}>
@@ -974,6 +978,7 @@ function CycleView({
           </View>
         </Tap>
       )}
+      </>} />
       {editing && (
         <TimeRequest
           liveDate={live ? date(selected) : undefined}
