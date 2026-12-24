@@ -13,7 +13,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, relativeDay } from '@/lib/utils'
 import { CandidateAvatar } from './components/CandidatePhoto'
-import { type CandidateRow, type CandidateStatus, CLOSED_STATUSES, candidateNextStep, fullName, hiringState, hiringStatus, JOINING_TYPE, progressOf, statusLabel, STATUS_TONE } from './components/labels'
+import { type CandidateRow, type CandidateStatus, CLOSED_STATUSES, candidateCode, candidateNextStep, fullName, hiringState, hiringStatus, JOINING_TYPE, progressOf, statusLabel, STATUS_TONE } from './components/labels'
 import { OfferDialog } from './components/OfferDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { Pill } from '@/components/Pill'
@@ -87,7 +87,7 @@ export function OnboardingPage() {
     : approvalFilter ? inStage.filter(r => hiringState(r) === approvalFilter) : inStage
   const shown = words ? filtered.filter(r => {
     const { owner, action } = candidateNextStep(r)
-    return [fullName(r), r.mobile, r.designation.name, r.company.name, r.company.code, r.plant.name, r.loiNumber,
+    return [candidateCode(r.id), String(r.id), fullName(r), r.mobile, r.designation.name, r.company.name, r.company.code, r.plant.name, r.loiNumber,
       r.offerNumber, statusLabel(r), hiringState(r) && hiringStatus(r), owner, action, r.hiringApproval?.heldReason,
       r.createdBy?.name, r.approvedPosition?.createdBy?.name, r.approvedPosition?.title]
       .join(' ').toLowerCase().includes(words)
@@ -198,7 +198,7 @@ export function OnboardingPage() {
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               aria-label="Find a candidate"
-              placeholder="Name, company, phone or task"
+              placeholder="Name, ID, company, phone or task"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="h-9 rounded-full pr-9 pl-9"
@@ -221,6 +221,7 @@ export function OnboardingPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="hidden w-24 sm:table-cell">ID</TableHead>
                 <TableHead>Candidate<span className="sm:hidden"> &amp; next step</span></TableHead>
                 <TableHead className="hidden md:table-cell">Position</TableHead>
                 <TableHead className="hidden sm:table-cell">Joining date</TableHead>
@@ -240,13 +241,16 @@ export function OnboardingPage() {
                 const { owner, action } = candidateNextStep(r)
                 return (
                   <TableRow key={r.id} className="group cursor-pointer max-sm:grid" onClick={() => open(r.id)}>
+                    <TableCell className="hidden font-mono text-xs whitespace-nowrap text-muted-foreground sm:table-cell">
+                      {candidateCode(r.id)}
+                    </TableCell>
                     <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
                       <div className="flex items-center gap-3">
                         <CandidateAvatar candidateId={r.id} visible={r.seesPhoto && !!r.photo} name={name} className="size-9 rounded-full text-xs"
                           fallbackClassName={r.status === 'ACCEPTED' ? 'bg-hero text-hero-foreground' : 'bg-gold-soft text-foreground'} />
                         <div className="min-w-0">
                           <button type="button" className="min-h-9 text-left font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={e => { e.stopPropagation(); open(r.id) }}>{name}</button>
-                          <p className="text-xs text-muted-foreground">{r.mobile}</p>
+                          <p className="text-xs text-muted-foreground"><span className="sm:hidden">{candidateCode(r.id)} · </span>{r.mobile}</p>
                           <p className="text-xs text-muted-foreground">Details by {r.createdBy?.name ?? '—'} · {r.approvedPosition ? `Vacancy by ${r.approvedPosition.createdBy?.name ?? '—'}` : 'No approved vacancy'}</p>
                           {/* narrow screens: the columns that are hidden */}
                           <p className="text-xs text-muted-foreground md:hidden">

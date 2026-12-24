@@ -7,6 +7,9 @@ import { formatDate, toDateInput, todayDay } from '@/lib/utils'
 
 export type Candidate = Awaited<ReturnType<typeof client.candidates.get>>
 
+// Readable candidate reference for lists, search, and the candidate header (e.g. 10 -> PRE0010).
+export const candidateCode = (id: number) => `PRE${String(id).padStart(4, '0')}`
+
 // Where a candidate is placed - for useAccess().covers('ONBOARDING', 'WRITE', ...): the backend lets Onboarding Edit change
 // only candidates its data access covers, so the buttons follow the same (not only can('ONBOARDING', 'WRITE'))
 export const candidatePlace = (c: { company: { id: number }; plant: { id: number }; department: { id: number } | null }) => ({

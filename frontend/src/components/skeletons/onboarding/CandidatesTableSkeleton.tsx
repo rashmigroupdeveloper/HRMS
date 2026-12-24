@@ -17,6 +17,7 @@ export function CandidatesTableSkeleton({ rows = 6, label = 'Loading' }: { rows?
       <Table>
         <TableHeader>
           <TableRow>
+            <TableHead className="hidden w-24 sm:table-cell">ID</TableHead>
             <TableHead>Candidate<span className="sm:hidden"> &amp; next step</span></TableHead>
             <TableHead className="hidden md:table-cell">Position</TableHead>
             <TableHead className="hidden sm:table-cell">Joining date</TableHead>
@@ -30,6 +31,9 @@ export function CandidatesTableSkeleton({ rows = 6, label = 'Loading' }: { rows?
         <TableBody>
           {Array.from({ length: rows }, (_, r) => (
             <TableRow key={r} className="max-sm:grid">
+              <TableCell className="hidden sm:table-cell">
+                <Skeleton className="h-3.5 w-16 rounded-full" />
+              </TableCell>
               <TableCell>
                 <div className="flex items-center gap-3">
                   <Skeleton className="size-9 shrink-0 rounded-full" />
