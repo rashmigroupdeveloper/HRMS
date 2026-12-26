@@ -8,7 +8,11 @@ import type { AppRouter } from '../backend/src/router'
 // The phone loads this app from the Mac's Wi-Fi address. localhost on that phone is the phone,
 // so development calls the API on the same computer, port 5200. The simulator still uses localhost.
 function devOrigin() {
-  const script = (NativeModules as { SourceCode?: { scriptURL?: string } }).SourceCode?.scriptURL
+  // The new React Native architecture gives scriptURL only through getConstants().
+  const source = (
+    NativeModules as { SourceCode?: { scriptURL?: string; getConstants?: () => { scriptURL?: string } } }
+  ).SourceCode
+  const script = source?.getConstants?.().scriptURL ?? source?.scriptURL
   let host = ''
   if (script) {
     try {
