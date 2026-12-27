@@ -18,7 +18,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
-import { cn } from '@/lib/utils'
+import { cn, plantLabel } from '@/lib/utils'
 
 // One master list (Organization's companies, plants, departments...; the Salaries page's salary components) and - with
 // its area's Edit (`area`) - add, change, retire /
@@ -80,11 +80,6 @@ type Entry = {
   code: string
   company?: { id: number; code: string; name: string }
   plant?: { id: number; plantCode: string; name: string } | null
-}
-
-function plantLabel(plant: Entry['plant']) {
-  if (!plant) return 'No plant assigned'
-  return plant.plantCode === plant.name ? plant.name : `${plant.plantCode} · ${plant.name}`
 }
 
 type Values = Record<string, string>
@@ -197,7 +192,7 @@ export function MasterSection<T extends MasterRow>({
     if (entry.company) {
       const id = String(entry.company.id)
       companies.set(id, `${entry.company.code} · ${entry.company.name}`)
-      if (!company || company === id) plants.set(String(entry.plant?.id ?? 'none'), plantLabel(entry.plant))
+      if (!company || company === id) plants.set(String(entry.plant?.id ?? 'none'), entry.plant ? plantLabel(entry.plant) : 'No plant assigned')
     } else initials.add(entry.name.trim().charAt(0).toUpperCase())
   }
   const resetDirectory = () => { setCompany(''); setPlant(''); setLetter(''); setQuery('') }
@@ -407,7 +402,7 @@ export function MasterSection<T extends MasterRow>({
                           <span className="font-medium">{entry.name}</span>
                           {entry.name !== entry.code && <span className="block text-xs text-muted-foreground tabular-nums">{entry.code}</span>}
                         </div>
-                        {groupBy && <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Factory className="size-3.5 shrink-0" aria-hidden />{plantLabel(entry.plant)}</span>}
+                        {groupBy && <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Factory className="size-3.5 shrink-0" aria-hidden />{entry.plant ? plantLabel(entry.plant) : 'No plant assigned'}</span>}
                       </div>
                       {!row.isActive && <RetiredTag />}
                       {actionsFor(row)}

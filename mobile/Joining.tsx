@@ -9,6 +9,7 @@ import { Action, Problem, editable, verify, type Access, type Entry } from './Ro
 import { feedback, Rise, Tap, Pop, Roll, Tick } from './Motion'
 
 import { Panorama, ui } from './Workspace'
+import { useDialogSide } from './layout'
 import { paper, ink, tints, type Tint } from './theme'
 
 const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -120,6 +121,7 @@ function Form({
   data,
   reload,
 }: Props & { data?: Awaited<ReturnType<typeof load>>; reload: () => void }) {
+  const side = useDialogSide(16)
   const [accent, soft, , , deep] = tints[tint]
   const c = data?.c
   const name = c ? [c.firstName, c.middleName, c.lastName].filter(Boolean).join(' ') : entry.name
@@ -568,7 +570,8 @@ function Form({
               backgroundColor: '#15161388',
               justifyContent: 'center',
               alignItems: 'center',
-              padding: 16,
+              paddingVertical: 16,
+              ...side,
             }}
           >
             <Pop calm style={[ui.card, { width: '100%', maxWidth: 480, maxHeight: '90%' }]}>

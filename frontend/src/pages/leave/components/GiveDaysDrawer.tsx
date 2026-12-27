@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { orpc } from '@/lib/orpc'
-import { cn } from '@/lib/utils'
+import { cn, plantLabel } from '@/lib/utils'
 import { segment, SEGMENTS } from '@/pages/attendance/components/labels'
 
 // HR gives days of a leave type to many at once (the user, 2026-11-24 - e.g. 1 day of election leave to everyone on the
@@ -142,7 +142,7 @@ export function GiveDaysDrawer({ onClose }: { onClose: () => void }) {
                 <NativeSelectOption value="">{companyId ? 'Every plant' : 'Plant (pick a company)'}</NativeSelectOption>
                 {plants.data?.map((p) => (
                   <NativeSelectOption key={p.id} value={String(p.id)}>
-                    {p.plantCode} {p.name}
+                    {plantLabel(p)}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>

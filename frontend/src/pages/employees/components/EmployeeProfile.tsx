@@ -56,7 +56,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { type AccessArea, useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn, errorMessage, formatDate, formatDoneBy, initialsOf } from '@/lib/utils'
+import { cn, errorMessage, formatDate, formatDoneBy, initialsOf, workingPlaceLabel } from '@/lib/utils'
 import { EmployeeDetailsDrawer } from './EmployeeDetailsDrawer'
 import { EmployeeHistory } from './EmployeeHistory'
 import { EmployeeJoiningTasks } from './EmployeeJoiningTasks'
@@ -321,7 +321,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
             <Fact icon={Building2}>{e.company.name}</Fact>
             {e.oumis && (
               <Fact icon={MapPin}>
-                OUMIS: {e.oumis.company.code} · {e.oumis.plant.plantCode} · {e.oumis.department.name}
+                Works in {workingPlaceLabel(e.oumis, e.company.code)}
               </Fact>
             )}
             {e.workLocation && <Fact icon={MapPin}>{e.workLocation.name}</Fact>}

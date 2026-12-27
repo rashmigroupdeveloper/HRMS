@@ -175,7 +175,9 @@ jobs:
             # month's punch file (76,000 rows) takes about 1.2 GB, and a restart mid-request ends its database pool, so
             # the import failed with "Cannot use a pool after calling end on the pool". The server has 32 GB.
             pm2 start dist/server.js --name hrms-api --cwd "$APP_DIR/backend" --time --max-memory-restart 3G
-            pm2 start dist/worker.js --name hrms-worker --cwd "$APP_DIR/backend" --time --max-memory-restart 768M
+            # The worker may use up to 2G (the user, 2026-12-27 - was 768M): working out everyone's attendance month again went
+            # over it, so PM2 restarted the worker three times and the recalculation was left FAILED, half done.
+            pm2 start dist/worker.js --name hrms-worker --cwd "$APP_DIR/backend" --time --max-memory-restart 2G
             pm2 save
 
             # ── Health: the API answers and reaches the database; the worker stays up

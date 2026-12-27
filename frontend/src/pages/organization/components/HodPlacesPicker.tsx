@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import type { client } from '@/lib/orpc'
-import { cn, formatMoment } from '@/lib/utils'
+import { cn, formatMoment, plantLabel } from '@/lib/utils'
 import { groupPlaces } from './hod-places'
 
 // Ticks the places an HOD heads (BACKLOG 3e - a place = a department at a plant of a company): companies open and close,
@@ -129,7 +129,7 @@ export function HodPlacesPicker({
                     <li key={plant.id} className="space-y-1.5">
                       <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold">
                         <Checkbox checked={all} indeterminate={!all && plantIds.some((id) => selected.has(id))} onCheckedChange={(checked) => tick(plantIds, checked === true)} />
-                        {plant.plantCode} {plant.name}
+                        {plantLabel(plant)}
                       </label>
                       <div className="flex flex-wrap gap-1.5 pl-6">
                         {plant.places.map((place) => (

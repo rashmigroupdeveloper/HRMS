@@ -12,7 +12,7 @@ import { OrganisationBoard } from '@/pages/organisation/components/OrganisationB
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { client, orpc } from '@/lib/orpc'
-import { cn, formatDate, formatLastDay, formatMoment } from '@/lib/utils'
+import { cn, formatDate, formatLastDay, formatMoment, plantLabel } from '@/lib/utils'
 
 const HEADINGS = ['Employee', 'Designation', 'Department · plant', 'Joined', 'Reports to', 'Work e-mail']
 
@@ -135,7 +135,7 @@ export function MyDepartmentPage() {
                     <TableCell className="whitespace-normal">
                       {e.department}
                       <span className="block text-xs text-muted-foreground">
-                        {e.company} · {e.plant.plantCode} {e.plant.name}
+                        {e.company} · {plantLabel(e.plant)}
                         {e.legalCompany !== e.company && ` · legal ${e.legalCompany}`}
                         {e.costCenter && ` · CC ${e.costCenter.company}:${e.costCenter.code}`}
                       </span>

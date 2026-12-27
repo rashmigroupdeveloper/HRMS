@@ -11,7 +11,7 @@ import { ColleagueCardSkeleton } from '@/components/skeletons/common/ColleagueCa
 import { DirectoryListSkeleton } from '@/components/skeletons/employees/DirectoryListSkeleton'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn, initialsOf } from '@/lib/utils'
+import { cn, initialsOf, plantLabel } from '@/lib/utils'
 import { ColleagueCard } from '@/components/ColleagueCard'
 
 const PAGE_SIZE = 50
@@ -279,7 +279,7 @@ function PlaceFilter({ value, onChange }: { value: Place; onChange: (next: Place
             'filter-plant',
             'Plant',
             value.plantId,
-            (plants.data ?? []).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` })),
+            (plants.data ?? []).map((p) => ({ value: String(p.id), label: plantLabel(p) })),
             !companyId,
             (v) => onChange({ ...value, plantId: v, departmentId: '' }),
           )}

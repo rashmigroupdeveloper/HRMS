@@ -2,7 +2,7 @@ import { ArrowRightLeft, Check, Ellipsis, History, MapPinned, UserMinus } from '
 import { Pill } from '@/components/Pill'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { cn, formatDate, formatLastDay, formatMoment } from '@/lib/utils'
+import { cn, formatDate, formatLastDay, formatMoment, plantLabel } from '@/lib/utils'
 import type { Hod } from './HodDialogs'
 import { HodAvatar } from './HodAvatar'
 import { groupPlaces, type PlaceTotals, plural } from './hod-places'
@@ -31,7 +31,7 @@ export function HodDetail({ hod, totals, compact, onOpen }: { hod: Hod; totals: 
     ...(hod.chosenBy ? [`+${hod.chosenBy} from other departments`] : []),
     plural(now.length, 'place'),
     ...(later.length ? [`${later.length} upcoming`] : []),
-    `Working at ${hod.currentPlant.company.code} · ${hod.currentPlant.plantCode}`,
+    `Working at ${hod.currentPlant.company.code} · ${plantLabel(hod.currentPlant)}`,
   ].join(' · ')
 
   return (
@@ -119,7 +119,7 @@ export function HodDetail({ hod, totals, compact, onOpen }: { hod: Hod; totals: 
                 {company.plants.map((plant) => (
                   <li key={plant.id} className="grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[minmax(8rem,13rem)_minmax(0,1fr)]">
                     <p className="text-xs leading-6">
-                      <span className="text-muted-foreground tabular-nums">{plant.plantCode}</span> <span className="font-medium">{plant.name}</span>
+                      <span className="font-medium">{plantLabel(plant)}</span>
                     </p>
                     <div className="flex flex-wrap gap-1">
                       {wholeHere(plant) ? (

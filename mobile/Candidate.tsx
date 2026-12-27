@@ -19,6 +19,7 @@ const kinds: Record<Offer['joiningType'], Offer['employmentType'][]> = {
   OVERSEAS: ['PERMANENT', 'CONTRACT', 'CONSULTANT', 'TRAINEE'],
 }
 const intakeFields = {
+  Salutation: 'salutation', 'Joining link': 'joiningFormOnAcceptance',
   'First name': 'firstName', 'Middle name': 'middleName', 'Last name': 'lastName', Mobile: 'mobile',
   'Personal email': 'personalEmail', Address: 'address', Vacancy: 'approvedPositionId', Designation: 'designationId',
   'Work location': 'workLocationId', Position: 'positionId',
@@ -119,6 +120,8 @@ function defaults(c: Draft): Record<string, string> {
   const day = (d: Date | null) => d?.toISOString().slice(0, 10) ?? ''
   const stage = (name: string) => String(c.stagePays.find((p) => p.stage === name)?.annualCtc ?? '')
   return {
+    Salutation: c.salutation ?? '',
+    'Joining link': c.joiningFormOnAcceptance ? 'yes' : '',
     'First name': c.firstName,
     'Middle name': c.middleName ?? '',
     'Last name': c.lastName ?? '',
@@ -155,7 +158,7 @@ async function choices(access: Access, draft?: Draft) {
   const me = await verify(access),
     grants = me.dataAccess.ONBOARDING?.WRITE
   const [positions, jobs, requirements, locations, posts] = await Promise.all([
-    access.client.candidates.approvedPositions.list({}),
+    access.client.candidates.approvedPositions.list({ includeClosed: !!draft }),
     access.client.organization.designations.list(),
     access.client.candidates.documents.requirements(),
     access.client.organization.workLocations.list(),
@@ -164,8 +167,8 @@ async function choices(access: Access, draft?: Draft) {
   return {
     positions: positions.filter(
       (p) =>
-        !p.closedAt &&
-        (p.available > 0 || p.id === draft?.approvedPositionId) &&
+        // a full vacancy still takes drafts, as on the web: the seat is taken when the LOI is sent
+        (!p.closedAt || p.id === draft?.approvedPositionId) &&
         (grants === 'ALL' ||
           grants?.some(
             (g) =>
@@ -231,7 +234,7 @@ export function Candidate({
   const saved = useIntakeDraft(draft ? undefined : access, { kind: 'CANDIDATE' }, close, fail)
   const [webFields, setWebFields] = useState<Record<string, string>>({})
   const [initial] = useState<Record<string, string>>(() =>
-    draft ? defaults(draft) : vacancyId ? { Vacancy: String(vacancyId) } : {},
+    draft ? defaults(draft) : { Salutation: 'MR', ...(vacancyId && { Vacancy: String(vacancyId) }) },
   )
   const [extras, request] = useState<NonNullable<Offer['extraRequiredDocuments']>>(
     () => (draft?.extraRequiredDocuments as NonNullable<Offer['extraRequiredDocuments']>) ?? [],
@@ -291,7 +294,7 @@ export function Candidate({
   })()
   const annualCtc = +v('Annual fixed CTC'),
     final = +v('Confirmed CTC') || (trainee && +v('Probation CTC')) || annualCtc
-  const name = [v('First name'), v('Middle name'), v('Last name')].join(' ').trim()
+  const name = [v('First name'), v('Middle name'), v('Last name')].map((part) => part.trim()).filter(Boolean).join(' ')
   const [adding, add] = useState(false)
   const [extra, more] = useState(!!(draft?.middleName || draft?.address)),
     [periodsOpen, expand] = useState(false)
@@ -306,7 +309,6 @@ export function Candidate({
       companyId: String(position?.companyId ?? ''), plantId: String(position?.plantId ?? ''),
       departmentId: String(position?.departmentId ?? ''),
       extraRequiredDocuments: extras.join(','),
-      joiningFormOnAcceptance: webFields.joiningFormOnAcceptance ?? 'yes',
     },
     pay: {
       ...(manual.FIXED && { FIRST: manual.FIXED }),
@@ -380,14 +382,14 @@ export function Candidate({
       </View>
     )
   }
-  function option(label: string, items: string[]) {
+  function option(label: string, items: string[], fallback = items[0]) {
     return (
       <>
         <Text style={ui.label}>{label}</Text>
         <Options
           tint={tint}
           items={items}
-          value={v(label, items[0])}
+          value={v(label, fallback)}
           set={(item) => {
             set(label, item)
             if (label === 'Joining type') set('Employment', kinds[item as Offer['joiningType']][0])
@@ -555,7 +557,7 @@ export function Candidate({
           throw Error('Refresh the approved vacancies.')
         const input: Offer = {
           draftRevision: saved.revision,
-          salutation: (webFields.salutation || undefined) as Offer['salutation'],
+          salutation: (v('Salutation') || undefined) as Offer['salutation'],
           middleName: v('Middle name').trim() || undefined,
           extraRequiredDocuments: extras,
           ...pay,
@@ -578,7 +580,7 @@ export function Candidate({
           proposedJoiningDate: iso(v('Joining date')),
           contractEndDate: hasEnd && v('Contract end') ? iso(v('Contract end')) : undefined,
           offerValidUntil: v('Valid until') ? iso(v('Valid until')) : undefined,
-          joiningFormOnAcceptance: (webFields.joiningFormOnAcceptance ?? 'yes') === 'yes',
+          joiningFormOnAcceptance: v('Joining link') === 'yes',
           performancePayAnnual: +v('Performance pay') || undefined,
           probationMonths: +v(periods[0], '6'),
           noticeMonthsProbation: notice(periods[1]),
@@ -597,6 +599,20 @@ export function Candidate({
           // a notice unchanged (neither its count nor its unit touched) stays as saved
           const noticeOf = (i: number, old: string | null) =>
             values[periods[i]] === undefined && values[periods[i] + ' unit'] === undefined ? old : notice(periods[i], '')
+          // Placement and pay are sent only when one changed: the server checks them against the vacancy again, and a
+          // closed vacancy would then refuse a corrected phone number too.
+          const placed =
+            input.approvedPositionId !== draft.approvedPositionId || input.designationId !== draft.designation.id ||
+            input.workLocationId !== draft.workLocation?.id || input.positionId !== draft.position?.id ||
+            input.companyId !== draft.company.id || input.plantId !== draft.plant.id || input.departmentId !== draft.department?.id ||
+            input.annualCtc !== draft.annualCtc || input.ctcCurrency !== draft.ctcCurrency || input.hiringReason !== draft.hiringReason ||
+            (p.gradeId ?? null) !== (p.gradeId ? (draft.grade?.id ?? null) : null) ||
+            (input.replacementEmployeeCode ?? null) !== (draft.replacementEmployee?.employeeCode ?? null)
+          const kept = placed ? {} : {
+            approvedPositionId: undefined, companyId: undefined, plantId: undefined, departmentId: undefined, designationId: undefined,
+            gradeId: undefined, workLocationId: undefined, positionId: undefined, annualCtc: undefined, ctcCurrency: undefined,
+            hiringReason: undefined, replacementEmployeeCode: undefined,
+          }
           await access.client.candidates.update({
             ...input,
             id: draft.id,
@@ -608,7 +624,6 @@ export function Candidate({
             offerValidUntil: input.offerValidUntil ?? null,
             performancePayAnnual: input.performancePayAnnual ?? null,
             replacementEmployeeCode: input.replacementEmployeeCode ?? null,
-            joiningFormOnAcceptance: draft.joiningFormOnAcceptance,
             gradeId: p.gradeId ?? (p.id === draft.approvedPositionId ? draft.grade?.id : null),
             probationMonths: period(0, draft.probationMonths),
             noticeMonthsProbation: noticeOf(1, draft.noticeMonthsProbation),
@@ -623,6 +638,7 @@ export function Candidate({
                 performancePayAnnual: old?.performancePayAnnual,
               }
             }),
+            ...kept,
           })
           id = draft.id
         } else id = (await access.client.candidates.create(input)).id
@@ -722,6 +738,7 @@ export function Candidate({
         <View style={ui.card} pointerEvents={busy ? 'none' : 'auto'}>
           {stage === 0 ? (
             <>
+              {option('Salutation', ['MR', 'MS', 'MRS', 'DR'], '')}
               <View style={ui.inline}>
                 <View style={{ flex: 1 }}>{field('First name')}</View>
                 <View style={{ flex: 1 }}>{field('Last name', 'Optional')}</View>
@@ -756,9 +773,12 @@ export function Candidate({
                     p.plant.name,
                     p.department.name,
                     p.approvalReference,
-                    p.available + ' open',
+                    p.closedAt ? 'Closed' : p.available > 0 ? p.available + ' open' : 'Full',
                   ].join(' · '),
                 })),
+              )}
+              {position && !draft && position.available <= 0 && (
+                <Text style={ui.label}>No open seat now. You can save a draft; the LOI can be sent once a seat is free.</Text>
               )}
               {!position && recordVacancy && (
                 <Action
@@ -922,7 +942,7 @@ export function Candidate({
             </>
           ) : (
             <>
-              <Text style={ui.title}>{name}</Text>
+              <Text style={ui.title}>{(v('Salutation') ? words(v('Salutation')) + ' ' : '') + name}</Text>
               <Text style={ui.body}>
                 {[v('Mobile'), v('Personal email'), v('Address')].filter(Boolean).join('\n')}
               </Text>
@@ -968,6 +988,17 @@ export function Candidate({
                     }}
                   />
                 ))}
+              <Text style={ui.body}>Joining form</Text>
+              <Tap
+                label="Email the joining form link on acceptance"
+                selected={v('Joining link') === 'yes'}
+                onPress={() => set('Joining link', v('Joining link') === 'yes' ? '' : 'yes')}
+              >
+                <View style={[ui.inline, { padding: 12, borderRadius: 16, backgroundColor: v('Joining link') === 'yes' ? soft : paper }]}>
+                  <Text style={ui.body}>{v('Joining link') === 'yes' ? '✓' : '＋'}</Text>
+                  <Text style={[ui.body, { flex: 1 }]}>Email the link when the candidate accepts</Text>
+                </View>
+              </Tap>
               {!!extras.length && (
                 <Text style={ui.label}>Additional documents · {extras.map(words).join(', ')}</Text>
               )}
@@ -986,7 +1017,7 @@ export function Candidate({
               <Text style={ui.label}>
                 {draft
                   ? 'Changing terms may require a fresh approval. Check each pay stage before saving.'
-                  : 'Saving creates a draft. Letters require approval. The joining form opens on acceptance.'}
+                  : 'Saving creates a draft. Letters require approval.' + (v('Joining link') === 'yes' ? '' : ' HR sends the joining form link after acceptance.')}
               </Text>
               {access &&
                 !breakup.data &&

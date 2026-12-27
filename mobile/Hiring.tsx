@@ -1,5 +1,6 @@
 import { Field, Picker, type PickItem, useEditor, current, type Desk, type Person } from './HrControls'
 import { Checks, type Case } from './Checks'
+import { CloseCandidate, isClosed } from './CloseCandidate'
 import { JoiningEditor, type SampleForm } from './JoiningEditor'
 import { useState, useEffect, useLayoutEffect, useRef, type ComponentProps } from 'react'
 import { Text, TextInput, View } from 'react-native'
@@ -16,7 +17,7 @@ import { Rise, Tap, feedback, Done, Fill, Unfold } from './Motion'
 import { ui, Panorama } from './Workspace'
 import { tints, ink, paper } from './theme'
 
-type Props = ComponentProps<typeof Joining> & { advance: (status: string) => void; top: () => void }
+type Props = ComponentProps<typeof Joining> & { write?: boolean; advance: (status: string) => void; top: () => void }
 async function load(access: Access, id: number) {
   const me = await verify(access),
     api = access.client.candidates
@@ -59,7 +60,7 @@ export function Hiring(props: Props) {
   const { entry, access, tint, guard, top } = props
   const [target, aim] = useState<string>()
   const [hint, explain] = useState<number>()
-  const [tool, showTool] = useState<'form' | 'checks' | 'report'>(),
+  const [tool, showTool] = useState<'form' | 'checks' | 'report' | 'close'>(),
     [cases, setCases] = useState<Case[]>([]),
     [sample, setSample] = useState<SampleForm>({})
   const [editing, editDraft] = useState(false)
@@ -76,9 +77,10 @@ export function Hiring(props: Props) {
     props.saved()
   }
   const status = review ? (data?.c.status ?? entry.status) : 'ACCEPTED'
+  const ended = isClosed(status)
   const joining =
     !review ||
-    !['DRAFT', 'OFFERED', 'LOI_ACCEPTED', 'ACCEPTED', 'REVIEW', 'APPROVED', 'LOI_SENT', 'VERIFIED'].includes(
+    !ended && !['DRAFT', 'OFFERED', 'LOI_ACCEPTED', 'ACCEPTED', 'REVIEW', 'APPROVED', 'LOI_SENT', 'VERIFIED'].includes(
       status,
     )
   const stage = joining
@@ -114,7 +116,7 @@ export function Hiring(props: Props) {
     bump((n) => n + 1)
     top()
   }
-  function launch(next?: 'form' | 'checks' | 'report', key?: string) {
+  function launch(next?: 'form' | 'checks' | 'report' | 'close', key?: string) {
     if (next && guard.current) return guard.current()
     aim(key)
     showTool(next)
@@ -132,6 +134,21 @@ export function Hiring(props: Props) {
         saved={() => {
           showTool(undefined)
           refresh('Doctor’s report saved.')
+        }}
+      />
+    )
+  if (tool === 'close')
+    return (
+      <CloseCandidate
+        {...desk}
+        status={entry.status}
+        date={entry.date}
+        closed={(outcome) => {
+          showTool(undefined)
+          open(true)
+          if (access) return refresh('Closed as ' + words(outcome).toLowerCase())
+          props.advance(outcome)
+          say('Sample · Closed as ' + words(outcome).toLowerCase())
         }}
       />
     )
@@ -158,7 +175,7 @@ export function Hiring(props: Props) {
     )
   return (
     <>
-      {tracking && data && access ? null : tracking ? (
+      {ended || (tracking && data && access) ? null : tracking ? (
         <Rise>
           <View style={[ui.card, { backgroundColor: ink }]}>
             <Rise key={loiStep}>
@@ -198,7 +215,7 @@ export function Hiring(props: Props) {
           ))}
         </View>
       )}
-      <Unfold open={!tracking && hint !== undefined}>
+      <Unfold open={!ended && !tracking && hint !== undefined}>
           <View style={[ui.card, { backgroundColor: soft }]}>
             <Text style={[ui.body, { color: deep }]}>
               {['Hiring approval', 'Letter of intent', 'Formal offer', 'Documents & fitness', 'Joining day'][hint ?? 0]}
@@ -304,9 +321,13 @@ export function Hiring(props: Props) {
             <View style={[ui.card, { backgroundColor: access ? paper : soft, overflow: 'hidden' }]}>
               {!access && <Panorama tint={tint} active subject={stage === 0 ? 'city' : stage === 3 ? 'papers' : 'mail'} />}
               {!access && <Text style={[ui.label, { color: deep }]}>
-                {['Hiring review', 'Letter of intent', 'Formal offer', 'Pre-joining'][stage]}
+                {ended ? 'Hiring ended' : ['Hiring review', 'Letter of intent', 'Formal offer', 'Pre-joining'][stage]}
               </Text>}
-              <Text style={[ui.title, { fontSize: 25 }, !access && { width: '63%' }]}>
+              {/* the sample artwork takes the right third: a long surname gets smaller, never broken inside the word */}
+              <Text style={[ui.title, { fontSize: 25 }, !access && {
+                width: '63%',
+                fontSize: Math.min(25, Math.max(16, 255 / Math.max(...entry.name.split(' ').map((part) => part.length)))),
+              }]}>
                 {data
                   ? [data.c.firstName, data.c.middleName, data.c.lastName].filter(Boolean).join(' ')
                   : entry.name}
@@ -354,6 +375,9 @@ export function Hiring(props: Props) {
             ) : null}
           </View>
         </Rise>
+      )}
+      {!complete && !ended && status !== 'JOINED' && (!access || props.write) && (!!data || !access || joining) && (
+        <Action label="Close candidate" color={soft} run={() => launch('close')} />
       )}
     </>
   )
@@ -403,6 +427,13 @@ function Sample({ entry, advance, join, tint }: Props & { join: () => void }) {
     ],
     VERIFIED: ['Documents verified', 'Ready for the joining checklist.', 'Continue to joining', ''],
   }
+  if (isClosed(entry.status))
+    return (
+      <View style={ui.card}>
+        <Text style={ui.title}>{words(entry.status)}</Text>
+        <Text style={ui.body}>The hiring process has ended. The record stays as history.</Text>
+      </View>
+    )
   const [title, body, action, next] = steps[entry.status]
   return (
     <View style={ui.card}>
@@ -430,6 +461,9 @@ function Work({
   join: () => void
 }) {
   const { c, edit, view, templates, needs, formal, loi, files, check, pack } = data
+  const ended = isClosed(c.status)
+  // closing a vacancy is allowed while drafts are linked to it: the server then refuses their review and letter
+  const vacancyClosed = c.status === 'DRAFT' && !!c.approvedPosition?.closedAt
   const id = c.id,
     api = access.client.candidates,
     r = view?.row
@@ -620,6 +654,33 @@ function Work({
     async (a) => sent(await a.offerLetters.newLink({ id })),
     paper,
   )
+  // Only for a candidate with no hiring review: a managed hire answers online (the server refuses paper for them)
+  const acceptPaper = (
+    <Action
+      label="Accepted on paper"
+      color={paper}
+      run={() =>
+        void execute({
+          title: 'Accepted on paper',
+          detail: '',
+          run: async () => {
+            const file = await pickDocument()
+            if (!file) return ''
+            ask({
+              title: 'Record paper acceptance?',
+              detail: 'Uploads the signed letter ' + file.name + ' and marks the ' + (c.offerNumber ? 'offer' : 'LOI') + ' accepted.',
+              run: async (client) => {
+                await client.documents.upload({ candidateId: id, type: 'SIGNED_OFFER_LETTER', file })
+                await client.accept({ id })
+                return 'Acceptance recorded.'
+              },
+            })
+            return ''
+          },
+        })
+      }
+    />
+  )
   const uploadTypes = pack
     ? [
         ...new Set([
@@ -637,7 +698,7 @@ function Work({
         {view && (
           <View style={ui.card}>
             <Text style={ui.title}>
-              {c.status === 'ACCEPTED' ? 'Joining details' : c.status === 'OFFERED'
+              {ended ? words(c.status) : c.status === 'ACCEPTED' ? 'Joining details' : c.status === 'OFFERED'
                 ? 'Awaiting candidate'
                 : view.ready
                   ? 'Hiring approved'
@@ -650,9 +711,20 @@ function Work({
             </Text>
             <InrLine amount={c.annualCtc} currency={c.ctcCurrency} color={ink} />
             <Text style={ui.label}>{c.personalEmail ?? 'No email on file'}</Text>
+            {ended && (
+              <Text style={ui.body}>
+                Closed{c.closedAt ? ' · ' + dateText(c.closedAt) : ''}
+                {c.closeReason ? '\n' + c.closeReason : ''}
+              </Text>
+            )}
+            {vacancyClosed && (
+              <Text accessibilityRole="alert" style={[ui.body, { color: '#9C3929' }]}>
+                This vacancy is closed. Reopen it under Approved vacancies before submitting or sending a letter.
+              </Text>
+            )}
             {edit && (view.editor.master || !view.editor.approved) && ['DRAFT','OFFERED','LOI_ACCEPTED','ACCEPTED'].includes(c.status) &&
               (c.status !== 'ACCEPTED' || view.editor.master) && <Action label="Edit candidate details" color={soft} run={revise} />}
-            {edit && (view.editor.approved || c.status === 'ACCEPTED') && c.status !== 'JOINED' && (
+            {edit && (view.editor.approved || c.status === 'ACCEPTED') && c.status !== 'JOINED' && !ended && (
               <>
                 <Action label={editDate ? 'Cancel date change' : 'Change joining date'} color={paper} run={() => showDate(!editDate)} />
                 {editDate && <>
@@ -665,7 +737,7 @@ function Work({
               </>
             )}
             {edit && r && view.canSubmit && !needs && <Action label={editSetup ? 'Close approval setup' : 'Edit approval setup'} color={paper} run={() => showSetup(!editSetup)} />}
-            {edit && !c.personalEmail && <Text accessibilityRole="alert" style={ui.body}>Add a personal email for online LOI acceptance.</Text>}
+            {edit && !ended && !c.personalEmail && <Text accessibilityRole="alert" style={ui.body}>Add a personal email for online LOI acceptance.</Text>}
             {r?.replacementComparison && <Facts value={r.replacementComparison} />}
             {!!r?.heldReason && <Text style={ui.body}>{r.heldReason}</Text>}
             {view.changed && <Text style={ui.body}>Terms changed. Confirm the approval route again.</Text>}
@@ -675,7 +747,7 @@ function Work({
                 Revision {r.revision} · {words(r.status)}
               </Text>
             )}
-            {['Reporting manager', 'HOD', ...(needs ? view.route.roles : (r?.roles ?? []))].map((role, i) => {
+            {!(ended && needs) && ['Reporting manager', 'HOD', ...(needs ? view.route.roles : (r?.roles ?? []))].map((role, i) => {
               const done = !needs && r?.signed[i]
               const person =
                 i === 0
@@ -717,7 +789,7 @@ function Work({
                 }
               />
             )}
-            {!needs && !view.ready && (
+            {!needs && !view.ready && !ended && (
               <Text style={ui.body}>The assigned approver can review and decide in Inbox.</Text>
             )}
             {c.status === 'OFFERED' && (
@@ -726,6 +798,7 @@ function Work({
                   Waiting for online acceptance of the {c.offerNumber ? 'offer' : 'LOI'}.
                 </Text>
                 {edit && resend}
+                {edit && !r && acceptPaper}
               </>
             )}
             {pickTemplates && (
@@ -778,7 +851,7 @@ function Work({
                   </>
                 )}
                 {activeSetup &&
-                  view.canSubmit &&
+                  view.canSubmit && !vacancyClosed &&
                   (!view.route.usable || !manager || !hod || !hrHead || !ceo || !!view.documentsMissing || !c.personalEmail ? (
                     <Text style={ui.body}>A manager, HOD, {view.route.roles[0] ?? 'HR Head'}, {view.route.roles[1] ?? 'CEO'}, the review documents and an active approval chain are required.</Text>
                   ) : (
@@ -802,7 +875,7 @@ function Work({
                       },
                     )
                   ))}
-                {view.ready && !editSetup &&
+                {view.ready && !editSetup && !vacancyClosed &&
                   !!templateId &&
                   (formal || loi) &&
                   action(

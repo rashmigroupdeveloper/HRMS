@@ -18,7 +18,9 @@ export function Journey({
 }) {
   const { fontScale } = useWindowDimensions()
   const [width, measure] = useState(0)
-  const large = width > 0 && width < steps.length * 79 * fontScale
+  // One row for as long as the longest label fits its share (about 7.6 a letter), else two by two
+  const share = Math.max(56, ...steps.map((s) => s.length * 7.6)) + 3
+  const large = width > 0 && width < steps.length * share * fontScale
   const [accent, soft, , , deep] = tints[tint]
   // One position drives every line and circle, so going back plays the same way in reverse.
   const position = useSettle(at)

@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatDate, plantLabel } from '@/lib/utils'
 import { LayoffDialog, type LayoffDialogState, type LayoffRegisterItem } from './components/LayoffDialog'
 import { LAYOFF_COLUMNS, LAYOFF_INFO_NOTE, LAYOFF_STATUS, LAYOFF_STATUS_OPTIONS, LAYOFF_TILES, type LayoffStatusFilter } from './components/layoffs-labels'
 
@@ -152,7 +152,7 @@ export function LayoffsPage() {
               <option value="">All plants</option>
               {plantsForCompany.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.plantCode} · {p.name}
+                  {plantLabel(p)}
                 </option>
               ))}
             </select>

@@ -2580,6 +2580,13 @@ Built: a switch per kind of e-mail (the approval notices per request type), the 
   and is recorded as e-mailed (chosen while building - an unlikely case; the list is meant for colleagues).
 - **The mobile app** has no E-mail settings screen.
 
+## Mobile hiring at every width (checked 2026-12-26 in a browser, sample data only)
+
+- [ ] **Try it on real phones:** a small Android, a foldable and an iPhone Duo - folding with the keyboard open, the date
+      picker and the file picker. The browser check covers widths only, not the hinge or the keyboard.
+- [ ] **Try the signed-in actions on a test candidate:** each closing outcome, Accepted on paper (upload, then accept), and a
+      phone-number correction on a draft whose vacancy is closed. The browser build cannot sign in, so these were type-checked only.
+
 ## Mobile Home on foldables and tablets (built 2026-12-23, first version)
 
 - [ ] **Try it on real devices:** frame rate, battery and memory of the pop-up landscape (up to about 25 small moving parts), rotation, large text, VoiceOver /

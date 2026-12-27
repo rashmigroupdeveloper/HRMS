@@ -34,6 +34,14 @@ export function useWide() {
   return { wide, rail: wide && width > height && height < 500 }
 }
 
+// A dialog on a wide screen sits in the right half, beside the page it asks about: in the middle, the fold would run
+// through its text and buttons.
+export function useDialogSide(edge: number) {
+  const { width } = useWindowDimensions()
+  const { wide } = useWide()
+  return { paddingLeft: wide ? (width + FOLD) / 2 : edge, paddingRight: edge }
+}
+
 // On a wide screen a page lies in front of the landscape. `air` is how much of it shows between the header and the page,
 // `lead` the space above the first card. A phone on its side has no height to spare.
 //

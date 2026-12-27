@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import type { AccessLevel } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import { LevelPicker } from './LevelPicker'
+import { plantLabel } from '@/lib/utils'
 
 // The data access of one role given to someone (2026-11-18): rows of company -> plant -> department ("All" at any
 // level) at View or Edit - whose records the role covers. Several rows add up; no row = nobody's records.
@@ -23,7 +24,7 @@ export function DataAccessRows({ rows, onChange, idPrefix }: { rows: DataAccessR
   const companyOptions = [{ value: ALL, label: 'All companies' }, ...(companies.data ?? []).map((c) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))]
   const plantOptions = (companyId: number | null) => [
     { value: ALL, label: 'All plants' },
-    ...(plants.data ?? []).filter((p) => p.company.id === companyId).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` })),
+    ...(plants.data ?? []).filter((p) => p.company.id === companyId).map((p) => ({ value: String(p.id), label: plantLabel(p) })),
   ]
   const departmentOptions = [{ value: ALL, label: 'All departments' }, ...(departments.data ?? []).map((d) => ({ value: String(d.id), label: d.name }))]
 

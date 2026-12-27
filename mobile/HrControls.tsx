@@ -8,7 +8,7 @@ import { type LiveData, Bar } from './Live'
 import { Tap, Pop, Roll, Turn, Unfold, feedback, useFloat, useReduced } from './Motion'
 import { tints, ink, paper, muted, type Tint } from './theme'
 import { ui } from './Workspace'
-import { FOLD } from './layout'
+import { FOLD, useDialogSide } from './layout'
 
 export type Desk = {
   access?: Access
@@ -562,9 +562,10 @@ export function Confirm({
   yes: () => void
   no: () => void
 }) {
+  const side = useDialogSide(20)
   return (
     <Modal transparent visible animationType="fade" onRequestClose={no}>
-      <View style={{ flex: 1, backgroundColor: '#10101070', justifyContent: 'center', padding: 20 }}>
+      <View style={{ flex: 1, backgroundColor: '#10101070', justifyContent: 'center', paddingVertical: 20, ...side }}>
         <Pop calm style={[ui.card, { maxWidth: 460, maxHeight: '100%', width: '100%', alignSelf: 'center' }]}>
           <ScrollView contentContainerStyle={{ gap: 12 }}>
             <Text accessibilityRole="header" style={ui.title}>{title}</Text>

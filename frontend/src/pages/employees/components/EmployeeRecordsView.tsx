@@ -17,7 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn, costCentreLabel, errorMessage, formatDate, toDateInput } from '@/lib/utils'
+import { cn, costCentreLabel, errorMessage, formatDate, toDateInput, plantLabel } from '@/lib/utils'
 import { BulkMisDrawer, type BulkPerson } from './BulkMisDrawer'
 import { HodChoiceDialog } from '@/components/HodChoiceDialog'
 import { EmployeeDetailsDrawer } from './EmployeeDetailsDrawer'
@@ -66,7 +66,7 @@ const COLUMNS = [
   { id: 'company', label: 'Company', sort: 'company' },
   { id: 'department', label: 'Department', sort: 'department' },
   { id: 'costCenter', label: 'Cost centre' },
-  { id: 'oumis', label: 'OUMIS (working)' },
+  { id: 'oumis', label: 'Works in (OUMIS)' },
   { id: 'joined', label: 'Joined', sort: 'joined' },
   { id: 'type', label: 'Employment type' },
   { id: 'workforce', label: 'Workforce' },
@@ -189,7 +189,7 @@ export function EmployeeRecordsView() {
   // a value's name (masters by id; the fixed kinds by their label)
   const names: Record<FilterParam, Map<string, string>> = {
     company: new Map((companies.data ?? []).map((c) => [String(c.id), `${c.code} · ${c.name}`])),
-    plant: new Map((plants.data ?? []).map((p) => [String(p.id), `${p.company.code} · ${p.plantCode} ${p.name}`])),
+    plant: new Map((plants.data ?? []).map((p) => [String(p.id), `${p.company.code} · ${plantLabel(p)}`])),
     location: new Map((locations.data ?? []).map((l) => [String(l.id), l.name])),
     department: new Map((departments.data ?? []).map((d) => [String(d.id), d.name])),
     costCenter: costCenterNames,
@@ -660,7 +660,7 @@ function cellOf(id: ColumnId, e: EmployeeRow) {
       return e.oumis ? (
         <>
           <p>
-            {e.oumis.company.code} · {e.oumis.plant.plantCode}
+            {e.oumis.company.code} · {plantLabel(e.oumis.plant)}
           </p>
           <p className="text-xs text-muted-foreground">{e.oumis.department.name}</p>
         </>

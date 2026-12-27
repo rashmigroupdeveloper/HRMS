@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { useAccess } from '@/hooks/useAccess'
 import { type client, orpc } from '@/lib/orpc'
-import { cn, costCentreLabel, formatDate, formatLastDay, formatMoment, noticeText, relativeDay } from '@/lib/utils'
+import { cn, costCentreLabel, formatDate, formatLastDay, formatMoment, noticeText, relativeDay, plantLabel, workingPlaceLabel } from '@/lib/utils'
 import { EMPLOYMENT_TYPE, JOINING_TYPE, WORKFORCE, SALES_CLASSIFICATION } from '@/lib/choices'
 import { HodChoiceDialog } from './HodChoiceDialog'
 import { InfoCard, Lines, type LineRow } from './ProfileCards'
@@ -38,7 +38,7 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
   const placement: LineRow[] = [
     ['Employee code', <span key="code" className="tabular-nums">{e.employeeCode}</span>],
     ['Company', `${e.company.name} (${e.company.code})`],
-    ['Plant', `${e.plant.plantCode} · ${e.plant.name}`],
+    ['Plant', plantLabel(e.plant)],
     ['Work location', e.workLocation && `${e.workLocation.name} (${e.workLocation.countryCode})`],
     ['Region', e.workLocation?.region?.name],
     ['Location address', e.workLocation?.address && [e.workLocation.address, e.workLocation.postalCode].filter(Boolean).join(' - ')],
@@ -47,7 +47,7 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
     ['Grade', e.grade?.name],
     ['Position', e.position?.name],
     ['Cost centre', e.costCenter && costCentreLabel(e.costCenter)],
-    ['OUMIS (working)', e.oumis && `${e.oumis.company.code} · ${e.oumis.plant.plantCode} ${e.oumis.plant.name} · ${e.oumis.department.name}`],
+    ['Works in (OUMIS)', e.oumis && workingPlaceLabel(e.oumis, e.company.code)],
     ...(self || e.legalView
       ? ([
           [
@@ -55,7 +55,7 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
             holidayList.isPending ? (
               <HolidayListValueSkeleton key="holidays" />
             ) : (
-              (holidayList.data?.holidayList?.name ?? (holidayList.data ? <span key="holidays" className="font-normal text-muted-foreground">None - no holidays</span> : null))
+              (holidayList.data?.holidayList?.name ?? (holidayList.data ? <span key="holidays" className="font-normal text-muted-foreground">Not assigned</span> : null))
             ),
           ],
         ] satisfies LineRow[])
@@ -87,7 +87,7 @@ export function JobOverview({ employee: e, self }: { employee: Employee; self: b
       // who heads it now (until a planned end) and who is appointed next
       <span key="hod">
         {!hod?.holder ? (
-          'None yet - HR approves'
+          <span className="font-normal text-muted-foreground">Not set</span>
         ) : headsOwnPlace ? (
           `${self ? 'You head' : 'Heads'} ${hod.department} here`
         ) : (

@@ -10,7 +10,7 @@ import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { changedValues, type FieldDef, fromFormValues, type Option, toFormValues, toOptions } from '@/lib/form-values'
 import { useAccess, type Where } from '@/hooks/useAccess'
 import { type client, orpc } from '@/lib/orpc'
-import { costCentreLabel } from '@/lib/utils'
+import { costCentreLabel, plantLabel } from '@/lib/utils'
 import { EMPLOYMENT_TYPE, type EmployeeProfile, GENDER, JOINING_TYPE, SALUTATION, WORKFORCE } from './labels'
 
 // "Add employee" (someone who joins without onboarding) and "Edit details" of an employee - the core details only (the
@@ -156,7 +156,7 @@ export function EmployeeDetailsDrawer({
     companyId: (companies.data ?? []).filter((c) => placeable({ companyId: c.id })).map((c) => ({ value: String(c.id), label: `${c.name} (${c.code})` })),
     workLocationId: (locations.data ?? []).map((l) => ({ value: String(l.id), label: `${l.name} (${l.countryCode})` })),
     plantId: companyId
-      ? (plants.data ?? []).filter((p) => placeable({ companyId, plantId: p.id })).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` }))
+      ? (plants.data ?? []).filter((p) => placeable({ companyId, plantId: p.id })).map((p) => ({ value: String(p.id), label: plantLabel(p) }))
       : [],
     departmentId: plantId
       ? (departments.data ?? []).filter((d) => placeable({ companyId, plantId, departmentId: d.id })).map((d) => ({ value: String(d.id), label: d.name }))
@@ -169,7 +169,7 @@ export function EmployeeDetailsDrawer({
       label: `${costCentreLabel(c)}${c.plant ? ` · ${c.plant.plantCode}` : ''}`,
     })),
     oumisPlantId: oumisCompanyId
-      ? (oumisPlants.data ?? []).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` }))
+      ? (oumisPlants.data ?? []).map((p) => ({ value: String(p.id), label: plantLabel(p) }))
       : [],
     oumisDepartmentId: oumisPlantIdNum
       ? (oumisDepartments.data ?? []).map((d) => ({ value: String(d.id), label: d.name }))
@@ -194,10 +194,10 @@ export function EmployeeDetailsDrawer({
       })
     }
     const plant = employee.plant
-    if (!masterOptions.plantId!.some((o) => o.value === String(plant.id))) masterOptions.plantId!.push({ value: String(plant.id), label: `${plant.plantCode} · ${plant.name}` })
+    if (!masterOptions.plantId!.some((o) => o.value === String(plant.id))) masterOptions.plantId!.push({ value: String(plant.id), label: plantLabel(plant) })
     if (employee.oumis) {
       if (oumisCompanyId === employee.oumis.company.id && !masterOptions.oumisPlantId!.some((o) => o.value === String(employee.oumis!.plant.id))) {
-        masterOptions.oumisPlantId!.push({ value: String(employee.oumis.plant.id), label: `${employee.oumis.plant.plantCode} · ${employee.oumis.plant.name}` })
+        masterOptions.oumisPlantId!.push({ value: String(employee.oumis.plant.id), label: plantLabel(employee.oumis.plant) })
       }
       if (oumisPlantIdNum === employee.oumis.plant.id && !masterOptions.oumisDepartmentId!.some((o) => o.value === String(employee.oumis!.department.id))) {
         masterOptions.oumisDepartmentId!.push({ value: String(employee.oumis.department.id), label: employee.oumis.department.name })
@@ -215,7 +215,7 @@ export function EmployeeDetailsDrawer({
     ...(field.name === 'departmentId' && !plantId && { placeholder: 'Choose the plant first' }),
     ...(field.name === 'oumisPlantId' && activeCostCenter?.plant && {
       disabled: true,
-      hint: `Fixed by cost centre ${activeCostCenter.code} (${activeCostCenter.plant.plantCode} · ${activeCostCenter.plant.name}).`,
+      hint: `Fixed by cost centre ${activeCostCenter.code} (${plantLabel(activeCostCenter.plant)}).`,
     }),
     ...(field.name === 'oumisPlantId' && !oumisCompanyId && { placeholder: 'Choose company or cost centre first' }),
     ...(field.name === 'oumisDepartmentId' && !oumisPlantIdNum && { placeholder: 'Choose the OUMIS plant first' }),

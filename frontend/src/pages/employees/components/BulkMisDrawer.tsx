@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { orpc } from '@/lib/orpc'
-import { cn } from '@/lib/utils'
+import { cn, plantLabel } from '@/lib/utils'
 
 export type BulkPerson = { employeeCode: string; name: string; companyCode: string }
 type ActionMode = 'KEEP' | 'SET' | 'CLEAR'
@@ -106,7 +106,7 @@ export function BulkMisDrawer({ people, onClose, onDone }: { people: BulkPerson[
     label: `${c.company.code} · ${c.code} · ${c.name}${c.plant ? ` (${c.plant.plantCode})` : ''}`,
   }))
   const companyOptions = (companies.data ?? []).map((c) => ({ value: String(c.id), label: `${c.code} · ${c.name}` }))
-  const plantOptions = (plants.data ?? []).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` }))
+  const plantOptions = (plants.data ?? []).map((p) => ({ value: String(p.id), label: plantLabel(p) }))
   const deptOptions = (departments.data ?? []).map((d) => ({ value: String(d.id), label: d.name }))
 
   function submit() {
@@ -222,7 +222,7 @@ export function BulkMisDrawer({ people, onClose, onDone }: { people: BulkPerson[
               </Label>
               {ccMode === 'SET' && selectedCc?.plant ? (
                 <p id="bulk-oumis-plant" className="flex h-9 items-center rounded-xl bg-surface-2/80 px-3 text-sm text-foreground">
-                  {selectedCc.company.code} · {selectedCc.plant.plantCode} {selectedCc.plant.name}
+                  {selectedCc.company.code} · {plantLabel(selectedCc.plant)}
                 </p>
               ) : (
                 <Select

@@ -937,6 +937,9 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   changes (as the letter-template page does).
   A drawer submitting an import uses `busy` to prevent X/Esc/Cancel from implying that an in-flight commit can be
   discarded; the discard decision is cleared once it no longer applies (saved, closed or submitting).
+- **A place is written once, by its name** (the user, 2026-12-27: "RML · RML" and "RML · RML1 RML1" were too confusing).
+  A plant is `plantLabel`, a cost centre `costCentreLabel`, where someone works (OUMIS) `workingPlaceLabel` - all in
+  `@/lib/utils` - never `code · name` written in a page: the code shows only when it says something the name does not.
 - **Explanations go behind an info icon** (the user, 2026-12-11). Text that only explains - how something works, an
   example, a reminder of a rule - is never written into a form, dialog or page as a paragraph: put it in `InfoTip`
   (`@/components/InfoTip`, an (i) icon that opens on hover and on click / tap) next to the title or field it explains,
@@ -1720,6 +1723,13 @@ shared rule. Keep batch sign-off inside one review context. Recheck the reviewed
 at most 25 IDs, stage numbers and the displayed step IDs to approveBatch. Keep salary lines separate by stage. Compare monthly
 components in whole paise against rounded annual fixed CTC divided by twelve.
 Use computed attendance halves first, then the approved cover for that half and the work plan.
+**Closing, vacancies and widths (2026-12-26):** a candidate is closed in the app with the website's outcomes per status
+(`closings` in `mobile/CloseCandidate.tsx`), after a fresh record check. Accepted on paper shows only when the candidate
+has no hiring review. A full vacancy still takes a draft. A closed vacancy blocks the review and the LOI, but contact
+details stay editable: an edit sends the placement and pay only when one of them changed. The joining-form link on
+acceptance is HR's choice, off by default. List rows name who acts next (`nextStep` in `mobile/RoleAccess.tsx`, the same
+wording as the website's `candidateNextStep` - change them together). On a wide screen, dialogs sit in the right half
+(`useDialogSide` in `mobile/layout.tsx`), never across the fold.
 
 ### Joining tasks with details (the user, 2026-12-17)
 

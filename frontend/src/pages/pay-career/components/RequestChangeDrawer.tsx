@@ -17,7 +17,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { useStructureBreakup } from '@/hooks/useStructureBreakup'
 import { type BreakupValues, breakupLines, changedValues, type FieldDef, type FormValues, type Option, toFormValues, toOptions } from '@/lib/form-values'
 import { type client, orpc } from '@/lib/orpc'
-import { cn, costCentreLabel, formatDate, formatMoney, fromDateInput, toDateInput } from '@/lib/utils'
+import { cn, costCentreLabel, formatDate, formatMoney, fromDateInput, toDateInput, plantLabel } from '@/lib/utils'
 import { refreshAfterDecision } from '@/pages/approvals/components/request-kinds'
 import { EMPLOYMENT_TYPE, type EmployeeProfile, fullName, JOB_CHANGE_KIND, WORKFORCE } from '../../employees/components/labels'
 
@@ -224,7 +224,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
     covers('JOB_CHANGE_REQUEST', 'WRITE', { companyId: company, ...(plant && { plantId: plant }), ...(department && { departmentId: department }) })
   const named = (rows: { id: number; name: string }[] | undefined) => (rows ?? []).map((r) => ({ value: String(r.id), label: r.name }))
   const options: Record<string, Option[]> = {
-    plantId: (plants.data ?? []).filter((p) => placeable(companyId, p.id)).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` })),
+    plantId: (plants.data ?? []).filter((p) => placeable(companyId, p.id)).map((p) => ({ value: String(p.id), label: plantLabel(p) })),
     departmentId: plantId ? (departments.data ?? []).filter((d) => placeable(companyId, plantId, d.id)).map((d) => ({ value: String(d.id), label: d.name })) : [],
     workLocationId: (locations.data ?? []).map((l) => ({ value: String(l.id), label: `${l.name} (${l.countryCode})` })),
     designationId: named(designations.data),
@@ -234,13 +234,13 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
       value: String(c.id),
       label: `${costCentreLabel(c)}${c.plant ? ` · ${c.plant.plantCode}` : ''}`,
     })),
-    oumisPlantId: oumisCompanyId ? (oumisPlants.data ?? []).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` })) : [],
+    oumisPlantId: oumisCompanyId ? (oumisPlants.data ?? []).map((p) => ({ value: String(p.id), label: plantLabel(p) })) : [],
     oumisDepartmentId: oumisPlantIdNum ? (oumisDepartments.data ?? []).map((d) => ({ value: String(d.id), label: d.name })) : [],
   }
   // what the employee has now stays choosable, even if retired since (not across a company transfer: other lists)
   const sameCompany = companyId === employee.company.id
   for (const [key, held] of [
-    ['plantId', sameCompany && { id: employee.plant.id, name: `${employee.plant.plantCode} · ${employee.plant.name}` }],
+    ['plantId', sameCompany && { id: employee.plant.id, name: plantLabel(employee.plant) }],
     ['departmentId', sameCompany && values.plantId === baseline.plantId && employee.department],
     ['workLocationId', employee.workLocation],
     ['designationId', employee.designation],
@@ -257,7 +257,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
       'oumisPlantId',
       employee.oumis && oumisCompanyId === employee.oumis.company.id && {
         id: employee.oumis.plant.id,
-        name: `${employee.oumis.plant.plantCode} · ${employee.oumis.plant.name}`,
+        name: plantLabel(employee.oumis.plant),
       },
     ],
     [
@@ -271,14 +271,14 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
   // what the employee has now, as shown - from their record (the dropdowns may no longer list it, e.g. after a company change)
   const held: Record<string, string | null | undefined> = {
     companyId: `${employee.company.name} (${employee.company.code})`,
-    plantId: `${employee.plant.plantCode} · ${employee.plant.name}`,
+    plantId: plantLabel(employee.plant),
     departmentId: employee.department?.name,
     workLocationId: employee.workLocation && `${employee.workLocation.name} (${employee.workLocation.countryCode})`,
     designationId: employee.designation?.name,
     gradeId: employee.grade?.name,
     positionId: employee.position?.name,
     costCenterId: employee.costCenter && costCentreLabel(employee.costCenter),
-    oumisPlantId: employee.oumis && `${employee.oumis.plant.plantCode} · ${employee.oumis.plant.name}`,
+    oumisPlantId: employee.oumis && plantLabel(employee.oumis.plant),
     oumisDepartmentId: employee.oumis?.department.name,
     employmentType: EMPLOYMENT_TYPE[employee.employmentType],
     workforceCategory: WORKFORCE[employee.workforceCategory],
@@ -303,7 +303,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
     ...(field.name === 'departmentId' && !plantId && { placeholder: 'Choose the plant first' }),
     ...(field.name === 'oumisPlantId' && activeCostCenter?.plant && {
       disabled: true,
-      hint: `Fixed by cost centre ${activeCostCenter.code} (${activeCostCenter.plant.plantCode} · ${activeCostCenter.plant.name}).`,
+      hint: `Fixed by cost centre ${activeCostCenter.code} (${plantLabel(activeCostCenter.plant)}).`,
     }),
     ...(field.name === 'oumisDepartmentId' && !oumisPlantIdNum && { placeholder: 'Choose the OUMIS plant first' }),
     ...(field.name === 'oumisDepartmentId' && !activeCostCenter?.plant && !!values.oumisPlantId && !values.oumisDepartmentId && {
@@ -481,7 +481,7 @@ export function RequestChangeDrawer({ employee, returned, onClose }: { employee:
             {fullName(employee)} <span className="font-normal text-muted-foreground tabular-nums">{employee.employeeCode}</span>
           </p>
           <p className="truncate text-xs text-muted-foreground">
-            {[employee.designation?.name, employee.department?.name, `${employee.plant.plantCode} ${employee.plant.name}`].filter(Boolean).join(' · ')}
+            {[employee.designation?.name, employee.department?.name, plantLabel(employee.plant)].filter(Boolean).join(' · ')}
           </p>
         </div>
         {canSalary && current && (

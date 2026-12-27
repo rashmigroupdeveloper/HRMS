@@ -11,7 +11,7 @@ import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/co
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { EMPLOYMENT_TYPE, SALARY_REASON, WORKFORCE } from '@/lib/choices'
 import { client, orpc } from '@/lib/orpc'
-import { cn, costCentreLabel, errorMessage, formatDate, formatDateTime, formatMoney, openPdf } from '@/lib/utils'
+import { cn, costCentreLabel, errorMessage, formatDate, formatDateTime, formatMoney, openPdf, plantLabel } from '@/lib/utils'
 import { InputDrawer } from './InputDrawer'
 import { type HoldFix, holdFixes } from './hold-fixes'
 import { AGAIN_NOTE, ALL_ABSENT_NOTE, DAYS_LEGEND, DAYS_NOT_WORKED_OUT, DAY_TOTAL_LABELS, DEDUCTIONS_TITLE, EMPLOYER_TITLE, HOLD_REASON, PAY_TITLE, SALARY_HIDDEN_NOTE, STATUS_CODE, dayCount } from './payroll-labels'
@@ -194,13 +194,13 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
                     <p className="text-xs text-muted-foreground tabular-nums">{s.days} {s.days === 1 ? 'day' : 'days'}</p>
                   </div>
                   <dl className="grid grid-cols-2 gap-2 text-xs">
-                    <div><dt className="text-muted-foreground">Plant</dt><dd>{s.plant.plantCode} · {s.plant.name}</dd></div>
+                    <div><dt className="text-muted-foreground">Plant</dt><dd>{plantLabel(s.plant)}</dd></div>
                     <div><dt className="text-muted-foreground">Department</dt><dd>{s.department.name}</dd></div>
                     <div><dt className="text-muted-foreground">Cost centre</dt><dd>{s.costCenter ? costCentreLabel(s.costCenter) : '—'}</dd></div>
                     {s.oumisPost && (
                       <div>
                         <dt className="text-muted-foreground">OUMIS</dt>
-                        <dd>{s.oumisPost.plant.company.code} · {s.oumisPost.plant.plantCode} · {s.oumisPost.department.name}</dd>
+                        <dd>{s.oumisPost.plant.company.code} · {plantLabel(s.oumisPost.plant)} · {s.oumisPost.department.name}</dd>
                       </div>
                     )}
                     <div><dt className="text-muted-foreground">Type</dt><dd>{EMPLOYMENT_TYPE[s.employmentType]} · {WORKFORCE[s.workforceCategory]}</dd></div>

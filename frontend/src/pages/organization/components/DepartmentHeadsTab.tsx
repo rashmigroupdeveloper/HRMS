@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn, formatMoment } from '@/lib/utils'
+import { cn, formatMoment, plantLabel } from '@/lib/utils'
 import { HodAvatar } from './HodAvatar'
 import { HodDetail } from './HodDetail'
 import { EndHodDialog, HandOverDialog, type Hod, HodHistoryDialog, type HodPerson, HodPlacesDrawer, PlaceHistoryDialog } from './HodDialogs'
@@ -262,7 +262,7 @@ function summaryOf(hod: Hod, totals: PlaceTotals | undefined) {
   const companies = groupPlaces(places, totals)
   const plants = companies.flatMap((c) => c.plants)
   if (companies.every((c) => c.whole)) return `Whole ${companies.map((c) => c.code).join(', ')}`
-  if (plants.length === 1 && places.length <= 2) return `${places.map((p) => p.department.name).join(', ')} · ${plants[0]!.plantCode} ${plants[0]!.name}`
+  if (plants.length === 1 && places.length <= 2) return `${places.map((p) => p.department.name).join(', ')} · ${plantLabel(plants[0]!)}`
   return [plural(places.length, 'place'), plural(plants.length, 'plant'), companies.length === 1 ? companies[0]!.code : plural(companies.length, 'company', 'companies')].join(' · ')
 }
 

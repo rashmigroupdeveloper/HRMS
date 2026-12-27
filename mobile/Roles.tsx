@@ -5,7 +5,7 @@ import { Batch } from './Approvals'
 import { VacancyEditor, Vacancies, initialVacancies } from './Vacancies'
 import { HiringBoard, bucket, startOfWeek } from './HiringBoard'
 import { JoiningTasks, sampleTasks } from './JoiningTasks'
-import { Action, Problem, verify, row, type Role, type Entry } from './RoleAccess'
+import { Action, Problem, verify, row, nextStep, type Role, type Entry } from './RoleAccess'
 import { useMemo, useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { Animated, BackHandler, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -395,6 +395,7 @@ export function RoleDesk({
                                     : bucket(c)}{' '}
                                 · {dateText(c.date)}
                               </Text>
+                              {!!nextStep(c) && <Text style={ui.label}>{nextStep(c)}</Text>}
                               {!beside && <Text style={ui.label}>
                                 Details by {c.createdBy ?? '—'}
                                 {c.vacancyBy ? ' · Vacancy by ' + c.vacancyBy : ' · No approved vacancy'}
@@ -541,7 +542,7 @@ export function RoleDesk({
                 />
               )}
               vacancyId={vacancyId}
-              samplePositions={positions.filter((r) => !r.closedAt && r.available > 0)}
+              samplePositions={positions.filter((r) => !r.closedAt)}
               access={access}
               live={live}
               guard={guard}
@@ -561,6 +562,7 @@ export function RoleDesk({
           ) : entry ? (
             <Hiring
               key={entry.id}
+              write={data?.write}
               top={topOfPage}
               advance={(status) => {
                 if (access) return

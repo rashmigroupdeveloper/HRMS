@@ -1,7 +1,7 @@
 import { ChevronDown, CircleAlert, CircleCheck, History } from 'lucide-react'
 import { useState } from 'react'
 import { Pill } from '@/components/Pill'
-import { cn, formatLastDay, formatMoment } from '@/lib/utils'
+import { cn, formatLastDay, formatMoment, plantLabel } from '@/lib/utils'
 import { HodAvatar } from './HodAvatar'
 import type { HodPlace } from './HodPlacesPicker'
 import { groupPlaces, type PlantGroup, type PlaceTotals, plural } from './hod-places'
@@ -160,7 +160,7 @@ export function HodPlacesMap({
                       appoint={appoint}
                       onHistory={() =>
                         onHistory(
-                          `HOD history · ${plant.plantCode} ${plant.name}`,
+                          `HOD history · ${plantLabel(plant)}`,
                           [...plant.places]
                             .sort((a, b) => Number(!!b.hod) - Number(!!a.hod) || a.department.name.localeCompare(b.department.name))
                             .map((p) => ({ id: p.id, label: p.department.name })),
@@ -227,11 +227,11 @@ function PlantRow({
   return (
     <li className="grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[minmax(8rem,15rem)_minmax(0,1fr)]">
       <p className="flex flex-wrap items-center gap-1 py-0.5 text-xs leading-6">
-        <span className="text-muted-foreground tabular-nums">{plant.plantCode}</span> <span className="font-medium">{plant.name}</span>
+        <span className="font-medium">{plantLabel(plant)}</span>
         <button
           type="button"
           onClick={onHistory}
-          aria-label={`HOD history of ${plant.plantCode} ${plant.name}`}
+          aria-label={`HOD history of ${plantLabel(plant)}`}
           title="HOD history - who headed each department"
           className="ml-0.5 grid size-6 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
         >

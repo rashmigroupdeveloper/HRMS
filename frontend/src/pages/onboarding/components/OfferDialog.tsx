@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button'
 import { useAccess, type Where } from '@/hooks/useAccess'
 import { type StructureChoice, useStructureBreakup } from '@/hooks/useStructureBreakup'
 import { client, orpc } from '@/lib/orpc'
-import { cn, costCentreLabel, formatDate, formatMoney, monthlyOf, periodEnd, periodLength, periodText, sumMoney, toDateInput, todayDay } from '@/lib/utils'
+import { cn, costCentreLabel, formatDate, formatMoney, monthlyOf, periodEnd, periodLength, periodText, sumMoney, toDateInput, todayDay, plantLabel } from '@/lib/utils'
 import { FieldsGrid } from '@/components/FormFields'
 import { type BreakupValues, breakupLines, changedValues, type FieldDef, type FormValues, fromFormValues, isShown, type StagePayValues, stagePaysInput, stagePayValuesOf, stagesAfterFirst, toFormValues } from '@/lib/form-values'
 import { type Candidate, DOCUMENT_TYPE, EMPLOYMENT_TYPE, EMPLOYMENT_TYPES_FOR, FIXED_PERIOD, fullName, JOINING_TYPE, type Option, SALUTATION, STATUS_TONE, statusLabel, toOptions, WORKFORCE } from './labels'
@@ -255,7 +255,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     approvedPositionId:(approvedPositions.data??[]).filter(p=>!p.closedAt || p.id===candidate?.approvedPositionId).map(p=>({value:String(p.id),label:`${p.title} · ${p.company.code} · ${p.approvalReference}`})),
     companyId: (companies.data ?? []).filter((c) => placeable({ companyId: c.id })).map((c) => ({ value: String(c.id), label: `${c.code} · ${c.name}` })),
     plantId: companyId
-      ? (plants.data ?? []).filter((p) => placeable({ companyId, plantId: p.id })).map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` }))
+      ? (plants.data ?? []).filter((p) => placeable({ companyId, plantId: p.id })).map((p) => ({ value: String(p.id), label: plantLabel(p) }))
       : [],
     workLocationId: (locations.data ?? []).map((l) => ({ value: String(l.id), label: `${l.name} (${l.countryCode})` })),
     designationId: (designations.data ?? []).map((d) => ({ value: String(d.id), label: d.name })),

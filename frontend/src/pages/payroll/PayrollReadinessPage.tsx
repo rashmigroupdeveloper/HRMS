@@ -15,7 +15,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn, downloadFile, formatDate, toDateInput, todayDay } from '@/lib/utils'
+import { cn, downloadFile, formatDate, toDateInput, todayDay, plantLabel } from '@/lib/utils'
 import {
   FOLLOWUP_COLUMNS,
   GAP_LABELS,
@@ -312,7 +312,7 @@ export function PayrollReadinessPage() {
                           </TableCell>
                           <TableCell className="px-3 py-2">
                             <p className="font-medium">{item.company.code}</p>
-                            <p className="truncate text-xs text-muted-foreground">{item.plant.plantCode} · {item.plant.name}</p>
+                            <p className="truncate text-xs text-muted-foreground">{plantLabel(item.plant)}</p>
                           </TableCell>
                           <TableCell className="px-3 py-2">
                             <p className="truncate">{item.department}</p>

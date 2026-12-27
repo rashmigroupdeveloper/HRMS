@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import type { AudienceRow } from '../announcement-labels'
+import { plantLabel } from '@/lib/utils'
 
 // Who an announcement is for (the user, 2026-12-16): rows of company -> plant -> department, "All" at any level - the
 // shape of a role's data-access rows. Only what the active role's Announcements Edit can reach is offered; a row it does
@@ -35,7 +36,7 @@ export function AudienceRows({ rows, onChange, idPrefix }: { rows: AudienceRow[]
     ...(reachable(companyId, null, undefined) ? [{ value: ALL, label: 'All plants' }] : []),
     ...(plants.data ?? [])
       .filter((p) => p.company.id === companyId && reachable(companyId, p.id, undefined))
-      .map((p) => ({ value: String(p.id), label: `${p.plantCode} · ${p.name}` })),
+      .map((p) => ({ value: String(p.id), label: plantLabel(p) })),
   ]
   const departmentOptions = (row: AudienceRow) => [
     ...(reachable(row.companyId, row.plantId, null) ? [{ value: ALL, label: 'All departments' }] : []),

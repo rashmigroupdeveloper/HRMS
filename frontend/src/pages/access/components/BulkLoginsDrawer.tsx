@@ -17,7 +17,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn, errorMessage } from '@/lib/utils'
+import { cn, errorMessage, plantLabel } from '@/lib/utils'
 import {
   BULK_LOGINS_NOTE,
   BULK_LOGINS_TITLE,
@@ -290,7 +290,7 @@ export function BulkLoginsDrawer({ onClose }: { onClose: () => void }) {
                 </NativeSelect>
                 <NativeSelect aria-label="Plant" className="w-full [&_select]:h-9 [&_select]:truncate" value={place.plantId} disabled={!companyId} onChange={(e) => refilter({ plantId: e.target.value, departmentId: '' })}>
                   <NativeSelectOption value="">{companyId && plants.isPending ? 'Loading…' : 'All plants'}</NativeSelectOption>
-                  {(plants.data ?? []).filter((p) => covers('ACCESS', 'WRITE', { companyId, plantId: p.id })).map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.plantCode} · {p.name}</NativeSelectOption>)}
+                  {(plants.data ?? []).filter((p) => covers('ACCESS', 'WRITE', { companyId, plantId: p.id })).map((p) => <NativeSelectOption key={p.id} value={p.id}>{plantLabel(p)}</NativeSelectOption>)}
                 </NativeSelect>
                 <NativeSelect aria-label="Department" className="w-full [&_select]:h-9 [&_select]:truncate" value={place.departmentId} disabled={!plantId} onChange={(e) => refilter({ departmentId: e.target.value })}>
                   <NativeSelectOption value="">{plantId && departments.isPending ? 'Loading…' : 'All departments'}</NativeSelectOption>

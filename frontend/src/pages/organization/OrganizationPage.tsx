@@ -7,7 +7,7 @@ import { PillTabsList, PillTabsTrigger } from '@/components/PillTabs'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn } from '@/lib/utils'
+import { cn, plantLabel } from '@/lib/utils'
 import { DepartmentHeadsTab } from './components/DepartmentHeadsTab'
 import { CompanyLogo } from '@/components/CompanyLogo'
 import { CompanyDetail, CompanyTile } from './components/CompanyDetail'
@@ -83,7 +83,7 @@ export function OrganizationPage() {
   // labelled with their company - the backend refuses one of another company
   const plantOptions = (plants.data ?? [])
     .filter((p) => p.isActive)
-    .map((p) => ({ value: String(p.id), label: `${p.company.code} · ${p.plantCode} ${p.name}` }))
+    .map((p) => ({ value: String(p.id), label: `${p.company.code} · ${plantLabel(p)}` }))
   // regions to put a work location in - a retired one is listed (marked) so a location that has it still shows it; the
   // backend refuses choosing it anew
   const regionOptions = (regions.data ?? []).map((r) => ({ value: String(r.id), label: r.isActive ? r.name : `${r.name} (retired)` }))

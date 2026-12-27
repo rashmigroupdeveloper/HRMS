@@ -37,7 +37,7 @@ import { useAccess } from '@/hooks/useAccess'
 import { stagesAfterFirst, UNSET_STAGE, unsetStages } from '@/lib/form-values'
 import { client, orpc } from '@/lib/orpc'
 import { InrEquivalent } from '@/components/InrEquivalent'
-import { cn, errorMessage, formatDate, formatDoneBy, formatMoney, noticeText, sumMoney } from '@/lib/utils'
+import { cn, errorMessage, formatDate, formatDoneBy, formatMoney, noticeText, sumMoney, plantLabel } from '@/lib/utils'
 import { BackgroundChecksTab } from './components/BackgroundChecksTab'
 import { DocumentsTab } from './components/DocumentsTab'
 import { ReviewDocumentsCard } from './components/ReviewDocumentsCard'
@@ -519,7 +519,7 @@ const OFFER_GROUPS: OfferGroup[] = [
       ['Department', (c) => c.department?.name ?? '—'],
       ['Grade', (c) => c.grade?.name ?? '—'],
       ['Company', (c) => `${c.company.name} (${c.company.code})`],
-      ['Plant', (c) => `${c.plant.plantCode} · ${c.plant.name}`],
+      ['Plant', (c) => plantLabel(c.plant)],
       ['Work location', (c) => (c.workLocation ? `${c.workLocation.name} (${c.workLocation.countryCode})` : '—')],
       ['Joining type', (c) => JOINING_TYPE[c.joiningType]],
       ['Employment type', (c) => EMPLOYMENT_TYPE[c.employmentType]],

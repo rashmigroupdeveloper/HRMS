@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { type client, orpc } from '@/lib/orpc'
-import { cn, formatLastDay, formatMoment, fromDateInput, toDateInput } from '@/lib/utils'
+import { cn, formatLastDay, formatMoment, fromDateInput, toDateInput, plantLabel } from '@/lib/utils'
 import { HodAvatar } from './HodAvatar'
 import type { When } from './hod-when'
 import { HodPlacesPicker, type PlantRef } from './HodPlacesPicker'
@@ -374,7 +374,7 @@ export function HodPlacesDrawer({ hod, preselect, focusPlantId, from, onClose }:
       {currentPlant && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface-2/60 px-3 py-2 text-xs">
           <span>
-            Current plant: <span className="font-medium">{currentPlant.company.code} · {currentPlant.plantCode} {currentPlant.name}</span>
+            Current plant: <span className="font-medium">{currentPlant.company.code} · {plantLabel(currentPlant)}</span>
           </span>
           {currentPlantIds.length > 0 && (
             <div className="flex flex-wrap gap-1.5">

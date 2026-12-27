@@ -25,7 +25,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
-import { cn, formatDate, formatDoneBy, fromDateInput, toDateInput, todayDay } from '@/lib/utils'
+import { cn, formatDate, formatDoneBy, fromDateInput, toDateInput, todayDay, plantLabel } from '@/lib/utils'
 import { FILTER_SEARCH, FILTER_SELECT, segment, SEGMENTS, SETUP_ICONS, SETUP_PARTS, UPLOAD_HINT, UPLOAD_SUMMARY, UPLOAD_TITLE, type Shift, WEEKDAYS } from './labels'
 import { AppliesFrom, UpcomingPill } from './AppliesFrom'
 import { HolidayListDrawer, type HolidayListStart } from './HolidayListDrawer'
@@ -615,7 +615,7 @@ function Schedules({ canEdit }: { canEdit: boolean }) {
           <NativeSelectOption value="">{companyId ? 'Every plant' : 'Plant (pick a company)'}</NativeSelectOption>
           {plants.data?.map((p) => (
             <NativeSelectOption key={p.id} value={String(p.id)}>
-              {p.plantCode} {p.name}
+              {plantLabel(p)}
             </NativeSelectOption>
           ))}
         </NativeSelect>

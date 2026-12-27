@@ -219,7 +219,7 @@ const JOB_LABELS = [
   'Grade',
   'Position',
   'Cost centre',
-  'OUMIS (working)',
+  'Works in (OUMIS)',
   // (2026-11-25)
   'Holiday list',
   'Reports to',

@@ -27,11 +27,26 @@ export function formatDate(date: Date | null | undefined): string {
   return date.toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' })
 }
 
-// The code and the name are often the same cost centre written two ways (RDL_SCM_PURCH_MANI and
-// RDL-SCM-PURCH-MANI). Show the name once; add the code only when it says something different.
+// A code and a name are often the same thing written two ways: letters and digits only, capitals
+const plain = (value: string) => value.replace(/[^a-z0-9]/gi, '').toUpperCase()
+
+// A cost centre by its name. Most codes are the name cut short with a made-up ending (RML_SM_DIGI_SOC_BF33 for
+// RML-SM-DIGI-SOCIA-KHAR), so the code is added only when it says something different.
 export function costCentreLabel(centre: { code: string; name: string }) {
-  const fold = (value: string) => value.replace(/_/g, '-').toUpperCase()
-  return fold(centre.code) === fold(centre.name) ? centre.name : `${centre.name} · ${centre.code}`
+  const name = plain(centre.name)
+  const same = name.startsWith(plain(centre.code)) || name.startsWith(plain(centre.code.replace(/_[0-9A-F]{4}$/, '')))
+  return same ? centre.name : `${centre.name} (${centre.code})`
+}
+
+// A plant by its name, never "RML · RML" (the user, 2026-12-27): only an SAP plant number is added - "RML 1 (1102)";
+// a letter code (RML_PROJECT, RML_APPR) only repeats the name
+export function plantLabel(plant: { plantCode: string; name: string }) {
+  return /^\d+$/.test(plant.plantCode) && plant.name !== plant.plantCode ? `${plant.name} (${plant.plantCode})` : plant.name
+}
+
+// Where someone works (OUMIS): the plant and department - the company only when it is not their own
+export function workingPlaceLabel(place: { company: { code: string }; plant: { plantCode: string; name: string }; department: { name: string } }, ownCompanyCode: string) {
+  return [place.company.code !== ownCompanyCode && place.company.code, plantLabel(place.plant), place.department.name].filter(Boolean).join(' · ')
 }
 
 // "11 Nov 2026, 4:35 pm" in the browser's time zone (for moments, not calendar dates)
