@@ -827,6 +827,12 @@ describe('hiring approval: draft to CEO sign-off', () => {
     // a record only: neither the running review nor an approved one is touched, and blanks read NA
     await candidatesService.updateCandidate({id:c.id,existingAnnualCtc:null,dateOfBirth:null},hr)
     const blank = (await sheet(hrHead)).row!
+    expect(blank.getCell(17).value).toBe('HR Ops Team')
+    // no recruiter named: the person who entered the candidate
+    const maker = await prisma.employee.findUniqueOrThrow({where:{id:manager.id},select:{firstName:true,middleName:true,lastName:true}})
+    await prisma.candidate.update({where:{id:c.id},data:{createdById:manager.id}})
+    await candidatesService.updateCandidate({id:c.id,recruiterName:null},hr)
+    expect((await sheet(hrHead)).row!.getCell(17).value).toBe([maker.firstName,maker.middleName,maker.lastName].filter(Boolean).join(' '))
     expect([6,11,13].map(i => blank.getCell(i).value)).toEqual(['NA','NA','NA'])
     expect((await approvalView(c.id,hr)).row).toMatchObject({status:'PENDING',stage:2})
     await candidatesService.updateCandidate({id:c.id,existingAnnualCtc:2_000_000},hr)

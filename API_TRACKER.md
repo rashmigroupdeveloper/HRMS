@@ -2723,7 +2723,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Scope:** only PENDING hiring reviews whose open step is the viewer's own: the HR Head once past the HOD, the CEO once past the HR Head (a review from before 2026-12-18 that names nobody: when the viewer may decide it). Nobody else gets a row, whatever their role.
 - **Input:** none.
 - **Returns:** the file "LOI Pending for approval dated DD Mon YYYY.xlsx" - one sheet in HR's own format, 18 columns (SL No. to Remarks), without the review-notes sheet of the other exports.
-- **What it does:** one row per review. Agreed CTC is the pay the offer finally reaches (confirmed), fixed + performance; % Hike is a formula against Existing CTC; Location is the work location, else the plant; Remarks is "Approved by ..." - who gave the HOD-level approval. An HOD who is also the review's HR Head / CEO and has not approved yet reads "<name> (HOD & HR Head) - approval pending". Anything not recorded is "NA".
+- **What it does:** one row per review. Agreed CTC is the pay the offer finally reaches (confirmed), fixed + performance; % Hike is a formula against Existing CTC; Location is the work location, else the plant; Remarks is "Approved by ..." - who gave the HOD-level approval. An HOD who is also the review's HR Head / CEO and has not approved yet reads "<name> (HOD & HR Head) - approval pending". A blank recruiter is the person who entered the candidate; anything else not recorded is "NA".
 - **Errors:** `401` not logged in.
 
 ### `candidates.recruitment.decide`

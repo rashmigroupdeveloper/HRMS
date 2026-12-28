@@ -420,6 +420,7 @@ function CandidatePanel({ id }: { id: number }) {
         }}
         candidate={c} review={approval.data && {
           ...approval.data.editor,
+          hodName: approval.data.row?.hod.name,
           stageName: approval.data.row?.status === 'PENDING'
             ? ['Reporting Manager', 'HOD', ...approval.data.row.roles][approval.data.row.stage] : undefined,
         }} />

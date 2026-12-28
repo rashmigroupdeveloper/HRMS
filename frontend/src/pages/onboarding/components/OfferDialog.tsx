@@ -17,6 +17,7 @@ import { useSettled } from '@/hooks/useSettled'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { FormError } from '@/components/FormError'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { useAccess, type Where } from '@/hooks/useAccess'
 import { type StructureChoice, useStructureBreakup } from '@/hooks/useStructureBreakup'
 import { client, orpc } from '@/lib/orpc'
@@ -76,14 +77,14 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
     title: 'Background at the interview',
     short: 'Background',
     icon: ClipboardList,
-    hint: 'Optional, and not printed on any letter. The HR Head and CEO see it in the "LOI pending" export; anything left empty shows there as NA.',
+    hint: 'Optional, and not printed on any letter. The HR Head and CEO see it in the "LOI pending" export; anything left empty shows there as NA (the recruiter as whoever entered the candidate).',
     fields: [
       { name: 'dateOfBirth', label: 'Date of birth', type: 'date', max: toDateInput(todayDay()) },
       { name: 'totalExperienceYears', label: 'Total experience (years)', type: 'number', placeholder: 'e.g. 5.5' },
       { name: 'lastCompany', label: 'Last company' },
       { name: 'existingAnnualCtc', label: 'Existing CTC per year', type: 'number', placeholder: 'e.g. 750000', info: 'What the candidate earns now, for a whole year, in the same currency as the offer.' },
       { name: 'finalInterviewer', label: 'Final interviewer', placeholder: 'e.g. Mr. S. K. Patra' },
-      { name: 'recruiterName', label: 'Recruiter name', placeholder: 'e.g. HR Ops Team' },
+      { name: 'recruiterName', label: 'Recruiter name', info: 'The person who enters the candidate, unless you name someone else.' },
     ],
   },
   {
@@ -187,7 +188,7 @@ export function OfferDialog({
   onOpenChange: (open: boolean) => void
   candidate?: Candidate
   initialPositionId?: number
-  review?: { approved: boolean; master: boolean; stageName?: string }
+  review?: { approved: boolean; master: boolean; stageName?: string; hodName?: string }
   onCreated?: (id: number) => void
 }) {
   const position = useQuery({...orpc.candidates.approvedPositions.get.queryOptions({input:{id:initialPositionId??0}}),enabled:open&&!!initialPositionId})
@@ -196,8 +197,9 @@ export function OfferDialog({
   return <OfferForm initialPosition={position.data} candidate={candidate} review={review} onDone={() => onOpenChange(false)} onCreated={onCreated} />
 }
 
-function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { candidate?: Candidate; initialPosition?: ApprovedPosition; review?: { approved: boolean; master: boolean; stageName?: string }; onDone: () => void; onCreated?: (id: number) => void }) {
+function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { candidate?: Candidate; initialPosition?: ApprovedPosition; review?: { approved: boolean; master: boolean; stageName?: string; hodName?: string }; onDone: () => void; onCreated?: (id: number) => void }) {
   const queryClient = useQueryClient()
+  const { covers, me } = useAccess()
   const [expectedUpdatedAt] = useState(candidate?.updatedAt)
   const approvalLocked = !!review?.approved && !review.master
   const mayEditAfterApproval = (name: string) => OPEN_AFTER_APPROVAL.includes(name) || (name === 'departmentId' && !candidate?.department)
@@ -217,7 +219,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
             designationId: candidate.designation.id,
             gradeId: candidate.grade?.id,
           }
-        : { salutation: 'MR', trainingMonths: 6, noticeMonthsTraining: '1M', probationMonths: 6, noticeMonthsProbation: '1M', noticeMonthsConfirmed: '1M',hiringReason:'NEW_POSITION',...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,positionId:initialPosition.positionId,gradeId:initialPosition.gradeId,ctcCurrency:initialPosition.currency}) },
+        : { salutation: 'MR', trainingMonths: 6, noticeMonthsTraining: '1M', probationMonths: 6, noticeMonthsProbation: '1M', noticeMonthsConfirmed: '1M',hiringReason:'NEW_POSITION',recruiterName:me?.name,...(initialPosition&&{approvedPositionId:initialPosition.id,companyId:initialPosition.companyId,plantId:initialPosition.plantId,departmentId:initialPosition.departmentId,workLocationId:initialPosition.workLocationId,positionId:initialPosition.positionId,gradeId:initialPosition.gradeId,ctcCurrency:initialPosition.currency}) },
     ),
   )
   const [values, setValues] = useState(initial)
@@ -274,7 +276,6 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   const duplicates = useQuery({ ...orpc.candidates.duplicates.queryOptions({ input: contact }), enabled: !candidate && !!(contact.mobile || contact.personalEmail), retry: false })
 
   // only where the viewer may place offers (data access - the backend checks the same)
-  const { covers } = useAccess()
   const placeable = (where: Where) => covers('ONBOARDING', 'WRITE', where)
   const masterOptions: Record<string, Option[]> = {
     approvedPositionId:(approvedPositions.data??[]).filter(p=>!p.closedAt || p.id===candidate?.approvedPositionId).map(p=>({value:String(p.id),label:`${p.title} · ${p.company.code} · ${p.approvalReference}`})),
@@ -334,6 +335,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     ...(field.name === 'offerValidUntil' && datesOpen && { min: today, max: values.proposedJoiningDate || undefined, error: dateError }),
     ...(accepted&&!candidate?.approvedPositionId&&['approvedPositionId','hiringReason'].includes(field.name)&&{required:false}),
     ...(COMPULSORY_AT_ONBOARDING.includes(field.name)&&!!candidate?.loiNumber&&!initial[field.name]&&{required:false}),
+    ...(field.name === 'recruiterName' && { placeholder: candidate?.createdBy?.name ?? me?.name }),
     ...(field.name === 'positionId' && { create: createPosition }),
     options: masterOptions[field.name] ?? (field.name === 'employmentType' ? employmentOptions : undefined) ?? field.options,
     ...(field.name === 'contractEndDate' && { required: FIXED_PERIOD.includes(values.employmentType as Candidate['employmentType']) }),
@@ -465,12 +467,16 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     update.mutate({ id: candidate.id, expectedUpdatedAt, ...changes } as UpdateInput)
   }
 
+  // the HOD the final interviewer may be ticked as (the user, 2026-12-28): the review's, else the vacancy's
+  const hodName = review?.hodName ?? selectedPosition?.hod.name
   const set = (name: string, v: string) =>
     setValues((s) => {
       const next = { ...s, [name]: v }
       if(name==='approvedPositionId') {
         const p=approvedPositions.data?.find(p=>String(p.id)===v)
         if(p) Object.assign(next,{companyId:String(p.companyId),plantId:String(p.plantId),departmentId:String(p.departmentId),workLocationId:p.workLocationId?String(p.workLocationId):'',positionId:p.positionId?String(p.positionId):'',gradeId:p.gradeId?String(p.gradeId):'',ctcCurrency:p.currency})
+        // "same as the HOD" follows the vacancy
+        if(p&&hodName&&s.finalInterviewer===hodName) next.finalInterviewer=p.hod.name
       }
       if(name==='hiringReason'&&v==='NEW_POSITION') next.replacementEmployeeCode=''
       // another company has other plants, another plant other departments: pick them again
@@ -769,6 +775,12 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
             )}
             {section.id==='approved'&&<div className="space-y-2 text-xs">{!candidate && approvedPositions.isSuccess && !masterOptions.approvedPositionId!.length && <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">No open approved vacancy yet. Add one first, then choose it here.</p>}<Link className="inline-flex min-h-9 items-center underline underline-offset-4" to="/manage/approved-vacancies" target="_blank" rel="noopener noreferrer">Manage approved vacancies (new tab)</Link>{selectedPosition&&<p className="rounded-xl bg-surface-2 px-3 py-2">{selectedPosition.manager.name} · reporting manager<br/>{formatMoney(selectedPosition.annualCtcMin,selectedPosition.currency)} – {formatMoney(selectedPosition.annualCtcMax,selectedPosition.currency)} annual fixed CTC<br/>{selectedPosition.costCenter ? `Cost centre: ${costCentreLabel(selectedPosition.costCenter)}` : 'Working allocation follows legal placement'}</p>}{values.hiringReason==='REPLACEMENT'&&values.replacementEmployeeCode&&<div>{replacement.isFetching?<Skeleton className="h-4 w-48"/>:replacement.data?<p>{replacement.data.employeeCode} · {replacement.data.name} · {replacement.data.company.name}{replacement.data.salary&&<> · {formatMoney(replacement.data.salary.annualCtc,replacement.data.salary.currency)} annual fixed CTC</>}</p>:null}<FormError error={replacement.error}/></div>}<FormError error={approvedPositions.error}/></div>}
             <FieldsGrid fields={section.fields.map(prepare)} values={values} onChange={set} />
+            {section.id === 'background' && hodName && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-surface-2/60 p-3 text-sm">
+                <Checkbox className="mt-0.5" checked={values.finalInterviewer === hodName} onCheckedChange={(checked) => set('finalInterviewer', checked === true ? hodName : '')} />
+                <span>Final interviewer is the HOD <span className="text-muted-foreground">· {hodName}</span></span>
+              </label>
+            )}
             {section.id === 'dates' && contractShift && (
               <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl bg-gold-soft/55 px-3 py-2 text-sm">
                 <TriangleAlert className="size-4 shrink-0 text-warning-ink" aria-hidden />

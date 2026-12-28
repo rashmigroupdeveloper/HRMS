@@ -33,7 +33,7 @@ const intakeFields = {
   'Existing CTC per year': 'existingAnnualCtc', 'Final interviewer': 'finalInterviewer', 'Recruiter name': 'recruiterName',
 }
 // the background at the interview (2026-12-28): optional, a record only - for the "LOI pending" export on the website
-const background = ['Date of birth', 'Total experience (years)', 'Last company', 'Existing CTC per year', 'Final interviewer', 'Recruiter name'] as const
+const background = ['Date of birth', 'Total experience (years)', 'Last company', 'Existing CTC per year'] as const
 const intakeSteps = ['candidate', 'position', 'pay', 'stages'] as const
 const iso = (v: string) => new Date(v + 'T00:00:00Z')
 const dateOK = (v: string) => Number.isFinite(+iso(v)) && iso(v).toISOString().slice(0, 10) === v
@@ -254,7 +254,7 @@ export function Candidate({
   const saved = useIntakeDraft(draft ? undefined : access, { kind: 'CANDIDATE' }, close, fail)
   const [webFields, setWebFields] = useState<Record<string, string>>({})
   const [initial] = useState<Record<string, string>>(() =>
-    draft ? defaults(draft) : { Salutation: 'MR', ...(vacancyId && { Vacancy: String(vacancyId) }) },
+    draft ? defaults(draft) : { Salutation: 'MR', 'Recruiter name': live?.me.name ?? '', ...(vacancyId && { Vacancy: String(vacancyId) }) },
   )
   const [extras, request] = useState<NonNullable<Offer['extraRequiredDocuments']>>(
     () => (draft?.extraRequiredDocuments as NonNullable<Offer['extraRequiredDocuments']>) ?? [],
@@ -266,7 +266,9 @@ export function Candidate({
   const v = (key: string, fallback = '') => values[key] ?? (initial[key] || fallback)
   const set = (key: string, value: string) => {
     fail('')
-    put((old) => ({ ...old, [key]: value }))
+    // "same as the HOD" follows the vacancy
+    const next = key === 'Vacancy' && position && v('Final interviewer') === position.hod.name ? source?.positions.find((p) => p.id === +value) : undefined
+    put((old) => ({ ...old, [key]: value, ...(next && { 'Final interviewer': next.hod.name }) }))
   }
   const position = source?.positions.find((p) => p.id === +v('Vacancy')),
     job = source?.jobs.find((j) => j.id === +v('Designation'))
@@ -813,8 +815,7 @@ export function Candidate({
                     {field('Total experience (years)', 'e.g. 5.5', true)}
                     {field('Last company', 'Optional')}
                     {field('Existing CTC per year', 'In the offer’s currency', true)}
-                    {field('Final interviewer', 'Optional')}
-                    {field('Recruiter name', 'Optional')}
+                    {field('Recruiter name', draft?.createdBy?.name ?? 'Whoever enters the candidate')}
                   </View>
               </Unfold>
               <Text style={ui.label}>
@@ -857,6 +858,20 @@ export function Candidate({
                   {'\n'}HOD · {position.hod.name}
                 </Text>
               )}
+              {/* 2026-12-28: here, not with the background, as the HOD comes with the vacancy */}
+              {position && (
+                <Tap
+                  label="Final interviewer is the HOD"
+                  selected={v('Final interviewer') === position.hod.name}
+                  onPress={() => set('Final interviewer', v('Final interviewer') === position.hod.name ? '' : position.hod.name)}
+                >
+                  <View style={[ui.inline, { padding: 12, borderRadius: 16, backgroundColor: v('Final interviewer') === position.hod.name ? soft : paper }]}>
+                    <Text style={ui.body}>{v('Final interviewer') === position.hod.name ? '✓' : '＋'}</Text>
+                    <Text style={[ui.body, { flex: 1 }]}>Final interviewer is the HOD</Text>
+                  </View>
+                </Tap>
+              )}
+              {v('Final interviewer') !== position?.hod.name && field('Final interviewer', 'Optional')}
               {picker(
                 'Designation',
                 source.jobs.map((j) => ({ id: j.id, text: j.name })),

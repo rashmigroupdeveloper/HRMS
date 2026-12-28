@@ -386,16 +386,19 @@ function hodRemark(r:Review,nameOf:(id:number)=>string|undefined) {
 export async function exportPendingLois(viewer:CurrentUser) {
   const reviews=await pendingLoiReviews(viewer)
   const people=new Map((await recruitmentRepository.listPeople(reviews.flatMap(r=>[r.hodId,...r.request.steps.flatMap(s=>s.decidedById??[])]))).map(p=>[p.id,`${p.salutation?`${TITLE[p.salutation]} `:''}${fullName(p)}`]))
+  const candidates=new Map((await Promise.all(reviews.map(r=>getCandidate(r.candidateId)))).map(c=>[c.id,c]))
+  // the recruiter is the person who entered the candidate, unless another is named (the user, 2026-12-28)
+  const enteredBy=await employeesService.lookupPeople([...candidates.values()].map(c=>c.createdById))
   const rows:SheetValue[][]=[]
   for(const r of reviews) {
-    const c=await getCandidate(r.candidateId), final=finalPayOf(c)
+    const c=candidates.get(r.candidateId)!, final=finalPayOf(c)
     const agreed=final.annualCtc+(final.performancePayAnnual??0), existing=c.existingAnnualCtc, line=rows.length+2
     rows.push([
       rows.length+1, c.workforceCategory==='WHITE_COLLAR'?'White-Collar':'Blue-Collar', c.company.name, c.workLocation?.name??c.plant.name,
       fullName(c), c.dateOfBirth?yearsOld(c.dateOfBirth):NA, c.department?.name??NA, c.designation.name,
       c.totalExperienceYears===null?NA:`${c.totalExperienceYears} Yrs`, c.lastCompany??NA, existing??NA, agreed,
       existing?{formula:`(L${line}-K${line})/K${line}`,result:(agreed-existing)/existing}:NA,
-      `${c.ctcCurrency} (Annual)`, c.finalInterviewer??NA, c.proposedJoiningDate, c.recruiterName??NA, hodRemark(r,id=>people.get(id)),
+      `${c.ctcCurrency} (Annual)`, c.finalInterviewer??NA, c.proposedJoiningDate, c.recruiterName??enteredBy(c.createdById)?.name??NA, hodRemark(r,id=>people.get(id)),
     ])
   }
   const bytes=await writeBorderedSheet([

@@ -743,7 +743,8 @@ frontend/src/
   the ones waiting with them now - the HR Head's once past the HOD, the CEO's once past the HR Head - in HR's own sheet format - exactly its 18 columns and look, nothing added
   (`candidates.recruitment.exportPendingLois`, `core/excel/bordered-sheet.ts`). Remarks says who gave the HOD-level
   approval (an HOD who is also the HR Head / CEO and still to approve: "<name> (HOD & HR Head) - approval pending"). Its six facts not on the offer (date of birth, total experience, last company, existing CTC, final
-  interviewer, recruiter) are optional on the candidate, "NA" when blank, and a record only: never an offer term, never
+  interviewer, recruiter) are optional on the candidate, "NA" when blank (a blank recruiter is the person who entered the
+  candidate; the final interviewer can be ticked as the HOD - web and mobile), and a record only: never an offer term, never
   on a letter, never reopening a review.
 - **"Same as during probation" (the user, 2026-12-28):** one tick on the onboarding form (web and mobile) makes the
   confirmed pay the probation pay - CTC, performance pay and breakup - and keeps following it until unticked. The offer
