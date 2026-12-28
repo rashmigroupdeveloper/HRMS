@@ -57,7 +57,9 @@ const CAN_CLOSE_FROM: Record<CloseOutcome, readonly CandidateStatus[]> = {
 }
 
 // About the person, not the offer: changing them never means the offer has to be sent again
-const PERSON_FIELDS: ReadonlySet<string> = new Set(['salutation', 'firstName', 'middleName', 'lastName', 'mobile', 'personalEmail', 'address'])
+const PERSON_FIELDS: ReadonlySet<string> = new Set(['salutation', 'firstName', 'middleName', 'lastName', 'mobile', 'personalEmail', 'address',
+  // the background at the interview (2026-12-28): a record only, never on a letter
+  'dateOfBirth', 'totalExperienceYears', 'lastCompany', 'existingAnnualCtc', 'finalInterviewer', 'recruiterName'])
 // Offer settings that are not printed on the letter (changing them while OFFERED keeps the sent letter)
 const OFF_LETTER_FIELDS: ReadonlySet<string> = new Set(['joiningFormOnAcceptance', 'extraRequiredDocuments'])
 

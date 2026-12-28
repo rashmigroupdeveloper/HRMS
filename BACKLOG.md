@@ -522,9 +522,6 @@ sign-in lasts 7 days from signing in (now a security rule).
   `employees.schema.ts` MEDICAL_CONSENT_TEXT and is shown by the joining form).
 - [x] "Offers & candidates" Excel report (`candidates.export`, the "Export" button on Onboarding): status, the
   Letter of Intent's number and status, the offer, dates, CTC, joined as.
-- [?] The candidate's background at the interview (old: current CTC, expected CTC, total experience, previous
-  company). **Ask HR:** is it needed in the HRMS (and for what), or does it stay in recruitment? Added and taken out
-  again on 2026-11-16 - not to be copied from the old HRMS without a purpose.
 - [?] Salary during probation as a % (old: e.g. 80%, printed on the letter and used for the first salary). **Ask HR:**
   is probation pay reduced at all, and how - a % of the whole salary, or certain components? The first salary part waits
   for payroll.

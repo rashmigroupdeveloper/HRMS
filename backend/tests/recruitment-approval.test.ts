@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs'
 import { PDFDocument } from 'pdf-lib'
 import { signaturePng } from './helpers/signature.js'
 import { once } from 'node:events'
@@ -18,7 +19,7 @@ import { approvalsService } from '#modules/approvals'
 import { saveChain } from '../src/modules/approvals/chains/chains.service.js'
 import { completeJoining, getChecklist } from '../src/modules/candidates/joining/joining.service.js'
 import { getJoiningForm, saveJoiningFormFor } from '../src/modules/candidates/joining-form/joining-form.service.js'
-import { approveHiringBatch, approvalView, approverOptions, decideApproval, decideReviewDocument, recruitmentInbox, reviewDocuments, submitApproval } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
+import { approveHiringBatch, approvalView, approverOptions, countPendingLois, decideApproval, decideReviewDocument, exportPendingLois, recruitmentInbox, reviewDocuments, submitApproval } from '../src/modules/candidates/recruitment-approvals/recruitment-approvals.service.js'
 import { createRole, giveLogin } from './helpers/approvals.js'
 import { createCompany, createDepartment, createEmployee, createPlant } from './helpers/organization.js'
 import { row as scopeRow, userWith } from './helpers/users.js'
@@ -788,5 +789,73 @@ describe('hiring approval: draft to CEO sign-off', () => {
       expect((await approvalView(c.id,hr)).row?.status).toBe('APPROVED')
     } finally { env.MASTER_CONTROL_ACCOUNT_ID = prior; stub.mockRestore() }
   })
-
+  it('gives the HR Head and CEO the sheet of the LOIs past the HOD, and nobody else', async () => {
+    const c = await candidate(), tag = `Last company ${c.id}`
+    await prisma.employee.update({where:{id:hod.id},data:{salutation:'MR'}})
+    await candidatesService.updateCandidate({id:c.id,dateOfBirth:new Date('1990-01-01'),totalExperienceYears:5.5,lastCompany:tag,existingAnnualCtc:2_000_000,finalInterviewer:'Mr. S. K. Patra',recruiterName:'HR Ops Team'},hr)
+    const review = await submit(c.id,false)
+    const sheet = async (who: ReturnType<typeof userWith>) => {
+      const file = await exportPendingLois(who), book = new ExcelJS.Workbook()
+      await book.xlsx.load(await file.arrayBuffer())
+      expect(book.worksheets).toHaveLength(1)
+      const ws = book.worksheets[0]!, rows = (ws.getRows(2,Math.max(1,ws.rowCount-1)) ?? [])
+      return { name: file.name, header: (ws.getRow(1).values as unknown[]).slice(1), row: rows.find(r => r.getCell(10).value === tag) }
+    }
+    // not yet past the HOD
+    expect((await sheet(ceo)).row).toBeUndefined()
+    const before = (await countPendingLois(hrHead)).count
+    const user = (e: { id: number; employeeCode: string }) => userWith(e,[])
+    await decideApproval(review.id,0,'APPROVE',undefined,user(manager))
+    await decideApproval(review.id,1,'APPROVE',undefined,user(hod))
+    expect((await countPendingLois(hrHead)).count).toBe(before+1)
+    const checkRow = async (who: ReturnType<typeof userWith>) => {
+      const { name, header, row } = await sheet(who)
+      expect(name).toMatch(/^LOI Pending for approval dated \d{2} [A-Z][a-z]{2} \d{4}\.xlsx$/)
+      expect(header).toEqual(['SL No.','Category','Hiring Division','Location','Name of Candidate','Age (Yrs)','Department','Designation','Total Exp.','Last Company','Existing CTC','Agreed CTC','% Hike','CTC Currency','Final Interviewer','DOJ','Recruiter Name','Remarks'])
+      const n = row!.number, hodName = (await prisma.employee.findUniqueOrThrow({where:{id:hod.id},select:{firstName:true,middleName:true,lastName:true}}))
+      expect(row!.getCell(9).value).toBe('5.5 Yrs')
+      expect(row!.getCell(11).value).toBe(2_000_000)
+      // the confirmed pay, not the probation pay
+      expect(row!.getCell(12).value).toBe(2_600_000)
+      expect(row!.getCell(13).value).toMatchObject({formula:`(L${n}-K${n})/K${n}`,result:0.3})
+      expect(row!.getCell(14).value).toBe('INR (Annual)')
+      expect(row!.getCell(18).value).toBe(`Approved by Mr. ${[hodName.firstName,hodName.middleName,hodName.lastName].filter(Boolean).join(' ')}`)
+    }
+    await checkRow(hrHead)
+    // with the HR Head: not the CEO's yet; a CEO of another company, the HOD and HR are not the review's HR Head / CEO
+    for (const who of [ceo,outside,user(hod),hr]) expect((await sheet(who)).row).toBeUndefined()
+    // a record only: neither the running review nor an approved one is touched, and blanks read NA
+    await candidatesService.updateCandidate({id:c.id,existingAnnualCtc:null,dateOfBirth:null},hr)
+    const blank = (await sheet(hrHead)).row!
+    expect([6,11,13].map(i => blank.getCell(i).value)).toEqual(['NA','NA','NA'])
+    expect((await approvalView(c.id,hr)).row).toMatchObject({status:'PENDING',stage:2})
+    await candidatesService.updateCandidate({id:c.id,existingAnnualCtc:2_000_000},hr)
+    await hrHeadApproves(review.id,c.id)
+    // past the HR Head: the CEO's now, off the HR Head's
+    expect((await sheet(hrHead)).row).toBeUndefined()
+    await checkRow(ceo)
+    await decideApproval(review.id,3,'APPROVE',undefined,ceo)
+    expect((await sheet(ceo)).row).toBeUndefined()
+    await candidatesService.updateCandidate({id:c.id,recruiterName:'Navneet Singh'},hr)
+    expect(await approvalView(c.id,hr)).toMatchObject({changed:false,row:{status:'APPROVED'}})
+  })
+  it('says in the sheet that an HOD who is also the HR Head or CEO is still to approve', async () => {
+    const remark = async (who: ReturnType<typeof userWith>, tag: string) => {
+      const book = new ExcelJS.Workbook()
+      await book.xlsx.load(await (await exportPendingLois(who)).arrayBuffer())
+      const ws = book.worksheets[0]!
+      return (ws.getRows(2,Math.max(1,ws.rowCount-1)) ?? []).find(r => r.getCell(10).value === tag)?.getCell(18).value
+    }
+    for (const [who,title] of [[hrHead,'HR Head'],[ceo,'CEO']] as const) {
+      const c = await candidate(), tag = `Same person ${c.id}`
+      await candidatesService.updateCandidate({id:c.id,lastCompany:tag},hr)
+      const review = await submit(c.id,false)
+      const row = await prisma.recruitmentApproval.update({where:{id:review.id},data:{hodId:who.employeeId},select:{requestId:true}})
+      const stepNo = title === 'HR Head' ? 3 : 4
+      await prisma.approvalRequestStep.updateMany({where:{requestId:row.requestId,stepNo:{lt:3}},data:{status:'SKIPPED'}})
+      await prisma.approvalRequestStep.updateMany({where:{requestId:row.requestId,stepNo:3},data:{status:'OPEN'}})
+      await prisma.approvalRequestStep.updateMany({where:{requestId:row.requestId,stepNo},data:{approverId:who.employeeId}})
+      expect(await remark(hrHead,tag)).toMatch(new RegExp(`\\(HOD & ${title}\\) - approval pending$`))
+    }
+  })
 })

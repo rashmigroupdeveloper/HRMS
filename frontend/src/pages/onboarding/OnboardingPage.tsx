@@ -39,6 +39,7 @@ const OPEN: CandidateStatus[] = ['DRAFT', 'OFFERED', 'LOI_ACCEPTED', 'ACCEPTED']
 // and the candidate table; a candidate opens on its own page (CandidatePage).
 export function OnboardingPage() {
   const candidates = useQuery(orpc.candidates.list.queryOptions())
+  const pendingLois = useQuery(orpc.candidates.recruitment.pendingLois.queryOptions())
   const [params, setParams] = useSearchParams()
   const filter = params.get('stage')
   const location = useLocation()
@@ -101,6 +102,14 @@ export function OnboardingPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" nativeButton={false} render={<Link to="/manage/approved-vacancies" />}>Approved vacancies</Button>
+          {/* HR's own sheet of the LOIs waiting with the viewer - the HR Head, then the CEO those reviews name (2026-12-28) */}
+          {!!pendingLois.data?.count && (
+            <ExportButton
+              label={`LOI pending (${pendingLois.data.count})`}
+              load={() => client.candidates.recruitment.exportPendingLois()}
+              title="Export the LOIs approved by the HOD and pending with the HR Head or CEO"
+            />
+          )}
           {/* The report follows the selected stage. */}
           <ExportButton
             load={() => client.candidates.export({ statuses: statuses ?? undefined, ids: shown.map(r => r.id) })}

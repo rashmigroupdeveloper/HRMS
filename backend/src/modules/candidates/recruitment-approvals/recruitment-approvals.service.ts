@@ -10,6 +10,8 @@ import { approvalsService } from '#modules/approvals'
 import { accountsService } from '#modules/accounts'
 import { env } from '#core/config/env'
 import { sendMail } from '#core/mail/mailer'
+import { type SheetValue, writeBorderedSheet } from '#core/excel/bordered-sheet'
+import { today, yearsOld } from '#shared/utils/dates'
 import { employeesService } from '#modules/employees'
 import { letterTemplatesService } from '#modules/letter-templates'
 import { z } from 'zod'
@@ -357,6 +359,54 @@ export async function recruitmentInbox(viewer:CurrentUser,input?:{requestId?:num
   }
   return output
 }
+// --- "LOI pending for approval" (the user, 2026-12-28): HR's own sheet, column for column, for the HR Head and CEO ---
+// The reviews waiting with the viewer now (the user, 2026-12-28): the HR Head's once the HOD step is done, the CEO's once
+// the HR Head has approved. A review from before 2026-12-18 names nobody: whoever may decide it.
+async function pendingLoiReviews(viewer:CurrentUser) {
+  const toDecide=(await approvalsService.listToDecide(viewer)).filter(r=>r.feature==='HIRING').map(r=>r.id)
+  const unnamed=(await recruitmentRepository.listForRequests(toDecide)).filter(r=>r.hrHeadId===null&&r.ceoId===null)
+  const named=await recruitmentRepository.listPendingNamed(viewer.employeeId)
+  const withMe=(r:Review)=>{const open=r.request.steps.find(s=>s.status==='OPEN')?.stepNo;return open===3?r.hrHeadId===viewer.employeeId:open===4&&r.ceoId===viewer.employeeId}
+  return [...named.filter(withMe),...unnamed.filter(r=>stageOf(r)>=2)].filter(r=>r.request.status==='PENDING').sort((a,b)=>+a.createdAt-+b.createdAt)
+}
+export async function countPendingLois(viewer:CurrentUser) {
+  return {count:(await pendingLoiReviews(viewer)).length}
+}
+const TITLE={MR:'Mr.',MS:'Ms.',MRS:'Mrs.',DR:'Dr.'} as const
+const NA='NA'
+// Who gave the HOD-level approval. An HOD who is also the HR Head / CEO approves once, at that step: until then the
+// remark says so (the user, 2026-12-28), never "NA".
+function hodRemark(r:Review,nameOf:(id:number)=>string|undefined) {
+  const steps=r.request.steps, own=steps.find(s=>s.stepNo===2)
+  const step=own?.status==='SKIPPED'?steps.find(s=>s.stepNo>2&&s.approverId===r.hodId):own
+  if(step?.status==='APPROVED')return `Approved by ${nameOf(step.decidedById??0)??NA}`
+  const hod=nameOf(r.hodId)
+  return hod?`${hod} (HOD${step&&step.stepNo>2?` & ${step.stepNo===3?'HR Head':'CEO'}`:''}) - approval pending`:NA
+}
+export async function exportPendingLois(viewer:CurrentUser) {
+  const reviews=await pendingLoiReviews(viewer)
+  const people=new Map((await recruitmentRepository.listPeople(reviews.flatMap(r=>[r.hodId,...r.request.steps.flatMap(s=>s.decidedById??[])]))).map(p=>[p.id,`${p.salutation?`${TITLE[p.salutation]} `:''}${fullName(p)}`]))
+  const rows:SheetValue[][]=[]
+  for(const r of reviews) {
+    const c=await getCandidate(r.candidateId), final=finalPayOf(c)
+    const agreed=final.annualCtc+(final.performancePayAnnual??0), existing=c.existingAnnualCtc, line=rows.length+2
+    rows.push([
+      rows.length+1, c.workforceCategory==='WHITE_COLLAR'?'White-Collar':'Blue-Collar', c.company.name, c.workLocation?.name??c.plant.name,
+      fullName(c), c.dateOfBirth?yearsOld(c.dateOfBirth):NA, c.department?.name??NA, c.designation.name,
+      c.totalExperienceYears===null?NA:`${c.totalExperienceYears} Yrs`, c.lastCompany??NA, existing??NA, agreed,
+      existing?{formula:`(L${line}-K${line})/K${line}`,result:(agreed-existing)/existing}:NA,
+      `${c.ctcCurrency} (Annual)`, c.finalInterviewer??NA, c.proposedJoiningDate, c.recruiterName??NA, hodRemark(r,id=>people.get(id)),
+    ])
+  }
+  const bytes=await writeBorderedSheet([
+    {header:'SL No.',align:'center'},{header:'Category'},{header:'Hiring Division'},{header:'Location'},{header:'Name of Candidate',bold:true},
+    {header:'Age (Yrs)',align:'center'},{header:'Department'},{header:'Designation'},{header:'Total Exp.',align:'center'},{header:'Last Company'},
+    {header:'Existing CTC',align:'right',numFmt:'#,##0'},{header:'Agreed CTC',numFmt:'#,##0'},{header:'% Hike',align:'center',numFmt:'0%'},
+    {header:'CTC Currency',align:'center'},{header:'Final Interviewer'},{header:'DOJ',align:'center',numFmt:'d-mmm-yy'},{header:'Recruiter Name'},{header:'Remarks'},
+  ],rows)
+  const day=today().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}).replace('Sept','Sep')
+  return new File([new Uint8Array(bytes)],`LOI Pending for approval dated ${day}.xlsx`,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+}
 // One pending hiring review, read-only, for an active Super Admin / verified Master Control about to override it (the
 // user, 2026-12-19: they see what they approve) - the reviewer's view of its step; a held review shows the step it is
 // stuck at. Nobody else: 404, as for a review one cannot see.
@@ -401,7 +451,9 @@ export async function requireApprovedOffer(c:Candidate,tx:DbClient) {
 // department and the documents asked for, which HR still changes.
 // what HR still changes after the CEO's approval: the joining date, the documents asked for and (the user, 2026-12-22) the
 // whole "Dates, probation and notice" section - recorded on the review, nobody e-mailed
-const OPEN_AFTER_APPROVAL = new Set(['proposedJoiningDate','offerValidUntil','contractEndDate','trainingMonths','noticeMonthsTraining','probationMonths','noticeMonthsProbation','noticeMonthsConfirmed','extraRequiredDocuments','joiningFormOnAcceptance'])
+const OPEN_AFTER_APPROVAL = new Set(['proposedJoiningDate','offerValidUntil','contractEndDate','trainingMonths','noticeMonthsTraining','probationMonths','noticeMonthsProbation','noticeMonthsConfirmed','extraRequiredDocuments','joiningFormOnAcceptance',
+  // the background at the interview (2026-12-28) - a record, not something the CEO approved
+  'dateOfBirth','totalExperienceYears','lastCompany','existingAnnualCtc','finalInterviewer','recruiterName'])
 export async function assertMayChange(current:Candidate, changed:string[], master:boolean, tx:DbClient) {
   const row=await recruitmentRepository.findCurrent(current.id,tx)
   if(!row||row.request.status!=='APPROVED')return

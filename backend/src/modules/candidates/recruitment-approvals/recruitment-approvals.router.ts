@@ -14,6 +14,9 @@ export const recruitmentApprovalsRouter = {
     loiPreview: authedProcedure.input(schemas.loiPreview).handler(({ input, context }) => offerLetters.previewReviewLoi(input.requestId, context.user)),
     // with requestId (2026-12-19): one pending review for a Super Admin / Master Control about to override it (in the service)
     inbox: authedProcedure.input(schemas.inbox).handler(({ input, context }) => recruitment.recruitmentInbox(context.user, input)),
+    // the "LOI pending for approval" sheet (2026-12-28): the HR Head / CEO the reviews name (worked out in the service)
+    pendingLois: authedProcedure.handler(({ context }) => recruitment.countPendingLois(context.user)),
+    exportPendingLois: authedProcedure.handler(({ context }) => recruitment.exportPendingLois(context.user)),
     approveBatch: authedProcedure.input(schemas.batch)
       .handler(({ input, context }) => recruitment.approveHiringBatch(input.items, context.user)),
     // the review's documents (2026-12-18): anyone who sees the review; the HR Head approves them (checked in the service)

@@ -4,7 +4,9 @@ import { Button } from '@/components/ui/button'
 import { cn, downloadFile } from '@/lib/utils'
 
 // A consistent report action. Each caller supplies its own typed, authorized API and current filters.
-export function ExportButton({ load, disabled, className, title = 'Export to Excel for review and printing', compact = false }: {
+export function ExportButton({ load, disabled, className, title = 'Export to Excel for review and printing', label = 'Export', compact = false }: {
+  // label: names the file when a page offers more than one export
+  label?: string
   // compact: a 32px button for a dense toolbar (the Salaries table, 2026-12-19)
   load: () => Promise<Blob>; disabled?: boolean; className?: string; title?: string; compact?: boolean
 }) {
@@ -17,7 +19,7 @@ export function ExportButton({ load, disabled, className, title = 'Export to Exc
       try { await downloadFile(load, setError) } finally { setPending(false) }
     }}>
       <Download aria-hidden className="size-4 transition-transform duration-150 group-hover/export:-translate-y-0.5 motion-reduce:transform-none" />
-      <span>{pending ? 'Exporting…' : 'Export'}</span>
+      <span>{pending ? 'Exporting…' : label}</span>
     </Button>
     {error && <span role="alert" className="max-w-72 text-right text-xs text-negative-ink">{error}</span>}
   </span>

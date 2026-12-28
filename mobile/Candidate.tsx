@@ -26,10 +26,14 @@ const intakeFields = {
   Reason: 'hiringReason', 'Employee code': 'replacementEmployeeCode', 'Joining type': 'joiningType',
   Employment: 'employmentType', Workforce: 'workforceCategory', 'Joining date': 'proposedJoiningDate',
   'Contract end': 'contractEndDate', 'Valid until': 'offerValidUntil', 'Annual fixed CTC': 'annualCtc',
-  'Performance pay': 'performancePayAnnual', 'Confirmed CTC': 'confirmedCtc', 'Probation CTC': 'probationCtc',
+  'Performance pay': 'performancePayAnnual', 'Confirmed CTC': 'confirmedCtc', 'Same pay': 'confirmedSameAsProbation', 'Probation CTC': 'probationCtc',
   'Probation months': 'probationMonths', 'Training months': 'trainingMonths', 'Notice during training': 'noticeMonthsTraining',
   'Notice during probation': 'noticeMonthsProbation', 'Notice after confirmation': 'noticeMonthsConfirmed',
+  'Date of birth': 'dateOfBirth', 'Total experience (years)': 'totalExperienceYears', 'Last company': 'lastCompany',
+  'Existing CTC per year': 'existingAnnualCtc', 'Final interviewer': 'finalInterviewer', 'Recruiter name': 'recruiterName',
 }
+// the background at the interview (2026-12-28): optional, a record only - for the "LOI pending" export on the website
+const background = ['Date of birth', 'Total experience (years)', 'Last company', 'Existing CTC per year', 'Final interviewer', 'Recruiter name'] as const
 const intakeSteps = ['candidate', 'position', 'pay', 'stages'] as const
 const iso = (v: string) => new Date(v + 'T00:00:00Z')
 const dateOK = (v: string) => Number.isFinite(+iso(v)) && iso(v).toISOString().slice(0, 10) === v
@@ -116,6 +120,15 @@ function PayRange({ low, high, pay, currency, tint }: { low: number; high: numbe
   )
 }
 type Draft = Awaited<ReturnType<typeof rpc.candidates.get>>
+// the saved confirmed pay equals the probation pay - a trainee's planned one, else the offer's own (2026-12-28)
+function samePayOf(c: Draft) {
+  const confirmed = c.stagePays.find((p) => p.stage === 'CONFIRMED')
+  const planned = c.stagePays.find((p) => p.stage === 'PROBATION')
+  const probation = c.employmentType !== 'TRAINEE' ? { ...c, lines: c.salaryLines } : planned
+  const key = (p: { annualCtc: number; performancePayAnnual: number | null; lines: { monthlyAmount: number; salaryComponent: { id: number } }[] }) =>
+    JSON.stringify([p.annualCtc, p.performancePayAnnual ?? 0, p.lines.map((l) => [l.salaryComponent.id, l.monthlyAmount]).sort((a, b) => a[0] - b[0])])
+  return !!confirmed && !!probation && key(confirmed) === key(probation)
+}
 function defaults(c: Draft): Record<string, string> {
   const day = (d: Date | null) => d?.toISOString().slice(0, 10) ?? ''
   const stage = (name: string) => String(c.stagePays.find((p) => p.stage === name)?.annualCtc ?? '')
@@ -128,6 +141,12 @@ function defaults(c: Draft): Record<string, string> {
     Mobile: c.mobile,
     'Personal email': c.personalEmail ?? '',
     Address: c.address ?? '',
+    'Date of birth': day(c.dateOfBirth),
+    'Total experience (years)': String(c.totalExperienceYears ?? ''),
+    'Last company': c.lastCompany ?? '',
+    'Existing CTC per year': String(c.existingAnnualCtc ?? ''),
+    'Final interviewer': c.finalInterviewer ?? '',
+    'Recruiter name': c.recruiterName ?? '',
     Vacancy: String(c.approvedPositionId ?? ''),
     Designation: String(c.designation?.id ?? ''),
     'Work location': String(c.workLocation?.id ?? ''),
@@ -143,6 +162,7 @@ function defaults(c: Draft): Record<string, string> {
     'Annual fixed CTC': String(c.annualCtc),
     'Performance pay': String(c.performancePayAnnual ?? ''),
     'Confirmed CTC': stage('CONFIRMED'),
+    'Same pay': samePayOf(c) ? 'yes' : '',
     'Probation CTC': stage('PROBATION'),
     'Probation months': String(c.probationMonths ?? ''),
     'Training months': String(c.trainingMonths ?? ''),
@@ -293,10 +313,13 @@ export function Candidate({
     return { was, now: periodLength(iso(now0), iso(end0)), keeps }
   })()
   const annualCtc = +v('Annual fixed CTC'),
-    final = +v('Confirmed CTC') || 0
+    // "same as during probation" (the user, 2026-12-28): the confirmed pay follows the probation pay
+    samePay = v('Same pay') === 'yes',
+    confirmedCtc = samePay ? v(employmentType === 'TRAINEE' ? 'Probation CTC' : 'Annual fixed CTC') : v('Confirmed CTC'),
+    final = +confirmedCtc || 0
   const name = [v('First name'), v('Middle name'), v('Last name')].map((part) => part.trim()).filter(Boolean).join(' ')
   const [adding, add] = useState(false)
-  const [extra, more] = useState(!!(draft?.middleName || draft?.address)),
+  const [extra, more] = useState(!!(draft?.middleName || draft?.address || background.some((label) => initial[label]))),
     [periodsOpen, expand] = useState(false)
   const [manual, editPay] = useState<Record<string, Amounts>>({})
   const readIntake = (): IntakeDetails => ({
@@ -304,6 +327,7 @@ export function Candidate({
     values: {
       ...webFields,
       ...Object.fromEntries(Object.entries(intakeFields).map(([label, field]) => [field, v(label)])),
+      confirmedCtc,
       joiningType, employmentType, workforceCategory,
       hiringReason: v('Reason', 'NEW_POSITION'),
       companyId: String(position?.companyId ?? ''), plantId: String(position?.plantId ?? ''),
@@ -321,7 +345,7 @@ export function Candidate({
     put(Object.fromEntries(Object.entries(intakeFields).map(([label, field]) => [label, fields[field] ?? ''])))
     request((fields.extraRequiredDocuments ?? '').split(',').filter(Boolean) as NonNullable<Offer['extraRequiredDocuments']>)
     editPay(Object.fromEntries(Object.entries({ FIXED: pay?.FIRST, PROBATION: pay?.PROBATION, CONFIRMED: pay?.CONFIRMED }).filter((entry): entry is [string, Amounts] => entry[1] !== undefined)))
-    more(!!(fields.middleName || fields.address))
+    more(!!(fields.middleName || fields.address || background.some((label) => fields[intakeFields[label]])))
     const step = intakeSteps.findIndex(item => item === section)
     move(step < 0 ? ({ approved: 1, dates: 2, documents: 2, after: 3 }[section] ?? 0) : step)
     top()
@@ -368,7 +392,9 @@ export function Candidate({
           placeholderTextColor={muted}
           placeholder={placeholder}
           keyboardType={
-            numeric
+            label === 'Total experience (years)'
+              ? 'decimal-pad'
+              : numeric
               ? 'number-pad'
               : label === 'Personal email'
                 ? 'email-address'
@@ -447,7 +473,8 @@ export function Candidate({
   const notice = (label: string, fallback = '1') => +v(label, fallback) + (unitOf(label) === 'DAYS' ? 'D' : 'M')
   const stages: NonNullable<Offer['stagePays']> = []
   if (trainee && v('Probation CTC')) stages.push({ stage: 'PROBATION', annualCtc: +v('Probation CTC'), performancePayAnnual: Number(webFields.probationPerformance) || undefined })
-  if (v('Confirmed CTC')) stages.push({ stage: 'CONFIRMED', annualCtc: +v('Confirmed CTC'), performancePayAnnual: Number(webFields.confirmedPerformance) || undefined })
+  const confirmedPerformance = !samePay ? webFields.confirmedPerformance : trainee ? (webFields.probationPerformance ?? draft?.stagePays.find((p) => p.stage === 'PROBATION')?.performancePayAnnual) : v('Performance pay')
+  if (confirmedCtc) stages.push({ stage: 'CONFIRMED', annualCtc: +confirmedCtc, performancePayAnnual: Number(confirmedPerformance) || undefined })
   const pay = { annualCtc, joiningType, employmentType, workforceCategory }
   const recalc =
     !draft ||
@@ -492,12 +519,14 @@ export function Candidate({
     return { amounts, parts: Array.from(new Map([...used, ...parts].map((c) => [c.id, c])).values()) }
   })
   const salaries = plans.map((p, i) => {
-    const base = breakup.data?.amounts[i],
-      values = manual[p.stage] ?? base?.values ?? {}
+    // the same pay has the same breakup
+    const from = samePay && p.stage === 'CONFIRMED' ? (trainee ? 'PROBATION' : 'FIXED') : p.stage
+    const base = breakup.data?.amounts[from === p.stage ? i : plans.findIndex((plan) => plan.stage === from)],
+      values = manual[from] ?? base?.values ?? {}
     return {
       ...p,
       values,
-      mode: manual[p.stage] ? 'Manual' : (base?.mode ?? 'Optional'),
+      mode: manual[from] ? 'Manual' : (base?.mode ?? 'Optional'),
       ...totals(values, p.annualCtc),
     }
   })
@@ -511,6 +540,12 @@ export function Candidate({
         !/^\S+@\S+\.\S+$/.test(v('Personal email').trim()))
     )
       return fail('Enter a first name, mobile with country code or 10 digits, and email.')
+    if (stage === 0) {
+      const born = v('Date of birth').trim(), years = v('Total experience (years)').trim(), earns = v('Existing CTC per year').trim()
+      if (born && (!dateOK(born) || +iso(born) >= Date.now())) return fail('Use YYYY-MM-DD for the date of birth. It must be in the past.')
+      if (years && (!/^\d{1,2}(\.\d)?$/.test(years) || +years > 60)) return fail('Enter the total experience in years, e.g. 5.5.')
+      if (earns && (!/^\d+$/.test(earns) || +earns <= 0)) return fail('Enter the existing CTC as a whole annual amount.')
+    }
     if (stage === 1 && (!position || !job || !workLocationId || !postId || (replacement && !v('Employee code').trim())))
       return fail('Choose a vacancy, designation, work location and position. Replacements also need an employee code.')
     if (stage === 2) {
@@ -522,8 +557,8 @@ export function Candidate({
         return fail('Use YYYY-MM-DD for dates. The contract must end after joining.')
       if (v('Valid until') && v('Valid until') > v('Joining date'))
         return fail('"Valid until" must be on or before the joining date.')
-      if (!v('Confirmed CTC') || !Number.isInteger(+v('Confirmed CTC')) || +v('Confirmed CTC') <= 0)
-        return fail('Enter the confirmed CTC.')
+      if (!Number.isInteger(final) || final <= 0)
+        return fail(samePay && trainee ? 'Enter the probation CTC.' : 'Enter the confirmed CTC.')
       if (
         !position ||
         !Number.isInteger(annualCtc) ||
@@ -571,6 +606,12 @@ export function Candidate({
           mobile: v('Mobile').trim(),
           personalEmail: v('Personal email').trim(),
           address: v('Address').trim() || undefined,
+          dateOfBirth: v('Date of birth').trim() ? iso(v('Date of birth').trim()) : undefined,
+          totalExperienceYears: v('Total experience (years)').trim() ? +v('Total experience (years)') : undefined,
+          lastCompany: v('Last company').trim() || undefined,
+          existingAnnualCtc: +v('Existing CTC per year') || undefined,
+          finalInterviewer: v('Final interviewer').trim() || undefined,
+          recruiterName: v('Recruiter name').trim() || undefined,
           companyId: p.companyId,
           plantId: p.plantId,
           departmentId: p.departmentId,
@@ -622,6 +663,12 @@ export function Candidate({
             middleName: input.middleName ?? null,
             lastName: input.lastName ?? null,
             address: input.address ?? null,
+            dateOfBirth: input.dateOfBirth ?? null,
+            totalExperienceYears: input.totalExperienceYears ?? null,
+            lastCompany: input.lastCompany ?? null,
+            existingAnnualCtc: input.existingAnnualCtc ?? null,
+            finalInterviewer: input.finalInterviewer ?? null,
+            recruiterName: input.recruiterName ?? null,
             contractEndDate: input.contractEndDate ?? null,
             offerValidUntil: input.offerValidUntil ?? null,
             performancePayAnnual: input.performancePayAnnual ?? null,
@@ -637,7 +684,7 @@ export function Candidate({
               const old = draft.stagePays.find((p) => p.stage === s.stage)
               return {
                 ...s,
-                performancePayAnnual: old?.performancePayAnnual,
+                performancePayAnnual: samePay && s.stage === 'CONFIRMED' ? (s.performancePayAnnual ?? null) : old?.performancePayAnnual,
               }
             }),
             ...kept,
@@ -748,7 +795,7 @@ export function Candidate({
               {field('Mobile')}
               {field('Personal email', 'For letters and acceptance')}
               <Action
-                label={extra ? 'Hide optional details' : 'Middle name & address · Optional'}
+                label={extra ? 'Hide optional details' : 'Middle name, address & background · Optional'}
                 color={paper}
                 run={() => more(!extra)}
               />
@@ -756,6 +803,18 @@ export function Candidate({
                   <View style={{ gap: 10 }}>
                     {field('Middle name', 'Optional')}
                     {field('Address', 'Postal address for the letter')}
+                    <DayField
+                      label="Date of birth"
+                      value={v('Date of birth')}
+                      change={(x) => set('Date of birth', x)}
+                      tint={tint}
+                      maximum={new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}
+                    />
+                    {field('Total experience (years)', 'e.g. 5.5', true)}
+                    {field('Last company', 'Optional')}
+                    {field('Existing CTC per year', 'In the offer’s currency', true)}
+                    {field('Final interviewer', 'Optional')}
+                    {field('Recruiter name', 'Optional')}
                   </View>
               </Unfold>
               <Text style={ui.label}>
@@ -879,7 +938,23 @@ export function Candidate({
               )}
               {field('Performance pay', 'Optional · annual', true)}
               {trainee && field('Probation CTC', 'Optional · annual', true)}
-              {field('Confirmed CTC', 'Required · annual', true)}
+              <Tap
+                label="Confirmed pay is the same as during probation"
+                selected={samePay}
+                onPress={() => {
+                  // unticked: the pay it had stays, to change from there
+                  if (samePay) set('Confirmed CTC', confirmedCtc)
+                  set('Same pay', samePay ? '' : 'yes')
+                }}
+              >
+                <View style={[ui.inline, { padding: 12, borderRadius: 16, backgroundColor: samePay ? soft : paper }]}>
+                  <Text style={ui.body}>{samePay ? '✓' : '＋'}</Text>
+                  <Text style={[ui.body, { flex: 1 }]}>
+                    Confirmed pay is the same as during probation{samePay && final > 0 ? ` · ${money(final)}` : ''}
+                  </Text>
+                </View>
+              </Tap>
+              {!samePay && field('Confirmed CTC', 'Required · annual', true)}
               <Action
                 label={periodsOpen ? 'Hide service periods' : 'Review service periods'}
                 run={() => expand(!periodsOpen)}
@@ -962,7 +1037,7 @@ export function Candidate({
                 {v('Valid until') ? ' · Valid until ' + v('Valid until') : ''}
               </Text>
               {(!access || breakup.data) &&
-                salaries.map((s) => (
+                salaries.filter((s) => !(samePay && s.stage === 'CONFIRMED')).map((s) => (
                   <Salary
                     key={s.stage}
                     access={access}
@@ -990,6 +1065,7 @@ export function Candidate({
                     }}
                   />
                 ))}
+              {samePay && <Text style={ui.body}>After confirmation · the same pay as during probation</Text>}
               <Text style={ui.body}>Joining form</Text>
               <Tap
                 label="Email the joining form link on acceptance"

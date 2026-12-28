@@ -2,6 +2,7 @@ import { type Dispatch, type SetStateAction, useEffect } from 'react'
 import { InfoTip } from '@/components/InfoTip'
 import { SalaryBreakupFields } from '@/components/SalaryBreakupFields'
 import { SalaryStructurePicker, SalaryStructureStatus } from '@/components/SalaryStructurePicker'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useStructureBreakup } from '@/hooks/useStructureBreakup'
@@ -31,6 +32,7 @@ export function StagePayFields({
   disabled,
   warnUnset,
   requiredStages,
+  sameAsProbation,
 }: {
   stages: StageKey[]
   values: StagePayValues
@@ -46,24 +48,44 @@ export function StagePayFields({
   warnUnset?: boolean
   // stages whose CTC must be typed (an offer's confirmed pay - the user, 2026-12-27)
   requiredStages?: StageKey[]
+  // an offer (the user, 2026-12-28): one tick for "the confirmed pay is the probation pay" - `values` then already hold it
+  sameAsProbation?: { checked: boolean; onChange: (checked: boolean) => void }
 }) {
   return (
     <div className="space-y-4">
       {stages.map((stage, index) => (
-        <StageBlock
-          key={stage}
-          stage={stage}
-          value={values[stage]}
-          // the stage before: the first's, or the probation pay typed above
-          previous={index === 0 ? firstAnnual : Number(values[stages[index - 1]!].annualCtc) || firstAnnual}
-          onChange={(change) => onChange((v) => ({ ...v, [stage]: { ...v[stage], ...change } }))}
-          components={components}
-          currency={currency}
-          kind={kind}
-          disabled={disabled}
-          warnUnset={warnUnset}
-          required={!!requiredStages?.includes(stage)}
-        />
+        <div key={stage} className="space-y-3">
+          {stage === 'CONFIRMED' && sameAsProbation && (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-surface-2/60 p-3 text-sm">
+              <Checkbox className="mt-0.5" checked={sameAsProbation.checked} disabled={disabled} onCheckedChange={(checked) => sameAsProbation.onChange(checked === true)} />
+              <span>
+                <span className="font-medium">Pay after confirmation is the same as during probation</span>
+                {sameAsProbation.checked && (
+                  <span className="block text-xs text-muted-foreground">
+                    {Number(values.CONFIRMED.annualCtc) > 0
+                      ? `${formatMoney(Number(values.CONFIRMED.annualCtc), currency)} a year${Number(values.CONFIRMED.performancePayAnnual) > 0 ? ` + ${formatMoney(Number(values.CONFIRMED.performancePayAnnual), currency)} performance pay` : ''}, with the same breakup`
+                      : 'Enter the pay during probation first'}
+                  </span>
+                )}
+              </span>
+            </label>
+          )}
+          {!(stage === 'CONFIRMED' && sameAsProbation?.checked) && (
+            <StageBlock
+              stage={stage}
+              value={values[stage]}
+              // the stage before: the first's, or the probation pay typed above
+              previous={index === 0 ? firstAnnual : Number(values[stages[index - 1]!].annualCtc) || firstAnnual}
+              onChange={(change) => onChange((v) => ({ ...v, [stage]: { ...v[stage], ...change } }))}
+              components={components}
+              currency={currency}
+              kind={kind}
+              disabled={disabled}
+              warnUnset={warnUnset}
+              required={!!requiredStages?.includes(stage)}
+            />
+          )}
+        </div>
       ))}
     </div>
   )

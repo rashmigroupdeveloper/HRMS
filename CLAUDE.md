@@ -739,6 +739,15 @@ frontend/src/
  Master Control account see it (`candidatesService.seesPhoto`; `candidates.documents.photo`, and the `PHOTO` through
  `documents.download`); HR with Onboarding Edit covering the candidate may add or change it (`uploadPhoto`) without seeing
  it - "Photo added"; everyone else sees initials. From DRAFT to ACCEPTED.
+- **The "LOI pending" sheet (the user, 2026-12-28):** on Onboarding, the HR Head / CEO named on hiring reviews download
+  the ones waiting with them now - the HR Head's once past the HOD, the CEO's once past the HR Head - in HR's own sheet format - exactly its 18 columns and look, nothing added
+  (`candidates.recruitment.exportPendingLois`, `core/excel/bordered-sheet.ts`). Remarks says who gave the HOD-level
+  approval (an HOD who is also the HR Head / CEO and still to approve: "<name> (HOD & HR Head) - approval pending"). Its six facts not on the offer (date of birth, total experience, last company, existing CTC, final
+  interviewer, recruiter) are optional on the candidate, "NA" when blank, and a record only: never an offer term, never
+  on a letter, never reopening a review.
+- **"Same as during probation" (the user, 2026-12-28):** one tick on the onboarding form (web and mobile) makes the
+  confirmed pay the probation pay - CTC, performance pay and breakup - and keeps following it until unticked. The offer
+  saves the confirmed pay as always; the tick itself is kept only in an intake draft, and is shown again when the two are equal.
 - **The candidate's signature (the user, 2026-12-23):** accepting a Letter of Intent or formal offer online needs the
  candidate's signature - a photo cleaned in their browser (`pages/offer-response/components/signature-image.ts`; the photo
  itself is never sent) or drawn. Every letter of the two kinds has a "Candidate's signature" box beside the company's

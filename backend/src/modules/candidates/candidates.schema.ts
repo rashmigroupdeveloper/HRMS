@@ -45,6 +45,12 @@ export const stagePaysSchema = z
 // Training before probation, in months (a trainee's offer; 6 by default in the form)
 const trainingMonthsSchema = z.number().int().min(1).max(36)
 
+// The candidate's background at the interview (2026-12-28) - a record for the "LOI pending for approval" sheet, never an
+// offer term
+const birthDateSchema = z.date().refine((d) => d >= new Date('1900-01-01') && d < new Date(), 'The date of birth must be in the past')
+const experienceYearsSchema = z.number().min(0).max(60).multipleOf(0.1, 'Use at most one decimal, e.g. 5.5')
+const backgroundTextSchema = z.string().trim().min(1).max(150)
+
 export const candidateIdInput = z.object({ id: idSchema })
 
 // the mobile / e-mail typed on a new offer, checked against the employees before it is saved
@@ -75,6 +81,13 @@ export const createCandidateInput = z.object({
   mobile: mobileSchema,
   personalEmail: emailSchema.optional(),
   address: addressSchema.optional(),
+  // background at the interview (2026-12-28)
+  dateOfBirth: birthDateSchema.optional(),
+  totalExperienceYears: experienceYearsSchema.optional(),
+  lastCompany: backgroundTextSchema.optional(),
+  existingAnnualCtc: annualCtcSchema.optional(),
+  finalInterviewer: backgroundTextSchema.optional(),
+  recruiterName: backgroundTextSchema.optional(),
   // offer terms
   companyId: idSchema,
   // a plant of the company (company -> plant -> department, 2026-11-18)
@@ -127,6 +140,13 @@ export const updateCandidateInput = z.object({
   mobile: mobileSchema.optional(),
   personalEmail: emailSchema.nullable().optional(),
   address: addressSchema.nullable().optional(),
+  // background at the interview (2026-12-28)
+  dateOfBirth: birthDateSchema.nullable().optional(),
+  totalExperienceYears: experienceYearsSchema.nullable().optional(),
+  lastCompany: backgroundTextSchema.nullable().optional(),
+  existingAnnualCtc: annualCtcSchema.nullable().optional(),
+  finalInterviewer: backgroundTextSchema.nullable().optional(),
+  recruiterName: backgroundTextSchema.nullable().optional(),
   // offer terms
   companyId: idSchema.optional(),
   plantId: idSchema.optional(),

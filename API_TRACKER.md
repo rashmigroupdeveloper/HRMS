@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 664**
+**Total APIs: 666**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -756,6 +756,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 662 | `mailSettings.blockAddress` | E-mail settings: Edit (all companies) | Add an address that never gets e-mail |
 | 663 | `mailSettings.unblockAddress` | E-mail settings: Edit (all companies) | Take an address off that list |
 | 664 | `employees.hods.assign` | Employees: Edit | Give employees an HOD picked as a person among those who head a department now - or their own department's HOD again |
+| 665 | `candidates.recruitment.pendingLois` | Logged-in employee | How many LOIs wait with the viewer now, as the HR Head (past the HOD) or the CEO (past the HR Head) |
+| 666 | `candidates.recruitment.exportPendingLois` | Logged-in employee | Those LOIs as HR's own "LOI Pending for approval" Excel sheet |
 | 605 | `candidates.intakeDrafts.get` | Onboarding: Edit | The caller's saved candidate, vacancy or Complete joining form, or none |
 | 606 | `candidates.intakeDrafts.save` | Onboarding: Edit | Save that form on this login, replacing the previous copy |
 | 607 | `candidates.intakeDrafts.discard` | Onboarding: Edit | Delete the caller's saved form when it is still the copy they opened |
@@ -2567,6 +2569,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   | `offerValidUntil` | Date | no (needed to send) | on or before `proposedJoiningDate` |
   | `salutation` | `MR` / `MS` / `MRS` / `DR` | no (the letter needs it) | |
   | `address` | string | no (the letter needs it) | 1-300 chars - printed under the name |
+  | `dateOfBirth`, `totalExperienceYears`, `lastCompany`, `existingAnnualCtc`, `finalInterviewer`, `recruiterName` | date / number / string / integer / string / string | no (2026-12-28) | the background at the interview: a past date; 0-60 years with one decimal; names up to 150 chars; the CTC whole units a year in the offer's currency. A record only, for `candidates.recruitment.exportPendingLois` - never an offer term, not on a letter |
   | `probationMonths` | number | no (the letter needs it) | 0-24 |
   | `noticeMonthsProbation`, `noticeMonthsConfirmed` | string \| number | no (the letter needs them) | notice during probation / after confirmation, in months or days (2026-12-22): `"1M"` / `"30D"` (case and spaces ignored), a number alone is months; at most 24M or 730D. Saved and returned as `"1M"` / `"30D"`; the letter prints "one month" / "30 days" |
   | `salaryLines` | `[{ salaryComponentId, monthlyAmount }]` | no (the letter needs it) | active salary components (earnings / employer contributions - never a `DEDUCTION`), each once; per month, up to 2 decimals (paise - 2026-11-24); **the monthly total must equal `annualCtc` / 12 to the paisa** (5,84,000 -> 48,666.67) |
@@ -2602,7 +2605,8 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   `noticeMonths...`). `salaryLines` replaces the whole breakup (`[]` removes it); `salaryStructureId` (2026-12-19) is checked
   again whenever the lines, the CTC or it change - kept only while the lines are exactly what it gives (left out: the
   recorded one is checked); it is never an offer term. The breakup must still add up to the
-  (new) CTC.
+  (new) CTC. The background at the interview (2026-12-28) can be changed or cleared in every status until joining: it
+  never reopens a hiring review, moves an offer back to DRAFT or is locked by the CEO's approval.
 - **Returns:** the updated candidate, approved position link and nullable hiring reason/replacement identity.
 - **A change keeps the hiring review in its place (the user, 2026-12-18 - replaces "a change supersedes the review"):** a change by someone in the chain after the steps above them approved opens those steps again (from the one above them); anyone else's change leaves the review at its step. A new round of the request starts (its steps copied, earlier approvals kept in the history), the change is recorded (`RecruitmentChange`) and those who already approved are e-mailed what changed - a salary only "higher" / "lower". After the CEO's approval only Master Control changes the offer (`403`), except the "Dates, probation and notice" section - `proposedJoiningDate`, `offerValidUntil`, `contractEndDate`, `trainingMonths`, `noticeMonthsTraining`, `probationMonths`, `noticeMonthsProbation`, `noticeMonthsConfirmed` (the user, 2026-12-22; it was the joining date alone) - filling a missing department and the documents asked for; the approval stays, the change is recorded on the review and nobody is e-mailed. An accepted offer still changes only the joining date and the documents asked for. **An edit may not break the review's LOI (the user, 2026-12-22):** while the review is pending or approved with an LOI template and no formal offer was sent or accepted, an edit after which that LOI can no longer be written ("The letter needs: ...") is refused with `400` "This change cannot be saved - the hiring review's Letter of Intent could not be made with it. ..." and nothing is saved; an LOI that already failed before the edit does not stop it, and a review without an LOI template (sent before 2026-12-13) is not checked. A review sent back or one whose vacancy or legal placement changes during review requires route confirmation and resubmission. The write rechecks the CEO lock inside the audited transaction. A stale edit returns `409`. Master Control may revise an open accepted offer. A material change to issued terms requires fresh candidate acceptance of the revised letter before joining.
 - **Work location and position (2026-12-18):** `workLocationId` and `positionId` take a number, never `null` - once given
@@ -2703,6 +2707,24 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   actor, steps, action, reason, override), changes (made while it ran), heldReason, vacancyMismatch, submittedAt }.
   Anyone else, or a review not pending, `404 NOT_FOUND`. Scope: the override authority of `approvals.listAllPending` -
   not limited by data access.
+
+### `candidates.recruitment.pendingLois`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/pendingLois` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
+- **Access:** Logged-in employee.
+- **Scope:** as `candidates.recruitment.exportPendingLois`.
+- **Input:** none.
+- **Returns:** `{ count }`.
+- **What it does:** counts the rows of that sheet; the Onboarding page shows its "LOI pending" button only when there are any.
+- **Errors:** `401` not logged in.
+
+### `candidates.recruitment.exportPendingLois`
+- **HTTP:** `POST /api/rpc/candidates/recruitment/exportPendingLois` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
+- **Access:** Logged-in employee.
+- **Scope:** only PENDING hiring reviews whose open step is the viewer's own: the HR Head once past the HOD, the CEO once past the HR Head (a review from before 2026-12-18 that names nobody: when the viewer may decide it). Nobody else gets a row, whatever their role.
+- **Input:** none.
+- **Returns:** the file "LOI Pending for approval dated DD Mon YYYY.xlsx" - one sheet in HR's own format, 18 columns (SL No. to Remarks), without the review-notes sheet of the other exports.
+- **What it does:** one row per review. Agreed CTC is the pay the offer finally reaches (confirmed), fixed + performance; % Hike is a formula against Existing CTC; Location is the work location, else the plant; Remarks is "Approved by ..." - who gave the HOD-level approval. An HOD who is also the review's HR Head / CEO and has not approved yet reads "<name> (HOD & HR Head) - approval pending". Anything not recorded is "NA".
+- **Errors:** `401` not logged in.
 
 ### `candidates.recruitment.decide`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`

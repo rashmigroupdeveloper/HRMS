@@ -537,6 +537,13 @@ const OFFER_GROUPS: OfferGroup[] = [
       ['Mobile', (c) => c.mobile],
       ['Personal email', (c) => c.personalEmail ?? '—', true],
       ['Address', (c) => c.address ?? '—', true],
+      // the background at the interview (2026-12-28), as far as HR filled it
+      ['Date of birth', (c) => formatDate(c.dateOfBirth), false, (c) => !!c.dateOfBirth],
+      ['Total experience', (c) => `${c.totalExperienceYears} years`, false, (c) => c.totalExperienceYears !== null],
+      ['Last company', (c) => c.lastCompany, false, (c) => !!c.lastCompany],
+      ['Existing CTC', (c) => formatMoney(c.existingAnnualCtc ?? 0, c.ctcCurrency), false, (c) => c.existingAnnualCtc !== null],
+      ['Final interviewer', (c) => c.finalInterviewer, false, (c) => !!c.finalInterviewer],
+      ['Recruiter', (c) => c.recruiterName, false, (c) => !!c.recruiterName],
     ],
   },
   {

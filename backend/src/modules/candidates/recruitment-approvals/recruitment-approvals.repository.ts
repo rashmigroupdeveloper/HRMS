@@ -13,7 +13,7 @@ function current<T extends { request: { currentRound: number; steps: { roundNo: 
   return { ...row, request: { ...row.request, steps: row.request.steps.filter(s => s.roundNo === row.request.currentRound) } }
 }
 const currentOrNull = <T extends { request: { currentRound: number; steps: { roundNo: number }[] } }>(row: T | null) => row && current(row)
-const personSelect = { id: true, firstName: true, middleName: true, lastName: true, employeeCode: true } as const
+const personSelect = { id: true, salutation: true, firstName: true, middleName: true, lastName: true, employeeCode: true } as const
 export function findCurrent(candidateId: number, db: DbClient = prisma) {
   return db.recruitmentApproval.findFirst({ where: { candidateId }, orderBy: { revision: 'desc' }, select: reviewSelect }).then(currentOrNull)
 }
@@ -38,6 +38,11 @@ export function listHistory(candidateId: number, db: DbClient = prisma) {
 // data access: only request IDs authorized by the shared approval engine for this viewer are passed here.
 export function listForRequests(requestIds: number[], db: DbClient = prisma) {
   return db.recruitmentApproval.findMany({where:{requestId:{in:requestIds}},orderBy:{createdAt:'asc'},select:reviewSelect}).then(rows => rows.map(current))
+}
+// data access: the pending reviews that name this person as their HR Head or CEO - a relationship, not data access rows
+// (2026-12-28, the "LOI pending for approval" sheet).
+export function listPendingNamed(employeeId: number, db: DbClient = prisma) {
+  return db.recruitmentApproval.findMany({where:{request:{status:'PENDING'},OR:[{hrHeadId:employeeId},{ceoId:employeeId}]},orderBy:{createdAt:'asc'},select:reviewSelect}).then(rows => rows.map(current))
 }
 // data access: names/codes for recorded reviewers and decision actors, after candidate/request visibility is checked.
 export function listPeople(ids: number[], db: DbClient = prisma) {

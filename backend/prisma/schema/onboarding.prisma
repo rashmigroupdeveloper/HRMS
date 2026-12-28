@@ -36,6 +36,20 @@ model Candidate {
   // Postal address printed under the name on the offer letter
   address       String?
 
+  // --- Background at the interview (approved by the user 2026-12-28): for the HR Head's and CEO's "LOI pending for
+  // approval" sheet. All optional. A record only - never printed on a letter, never part of the hiring review's terms,
+  // and changeable until the candidate joins or is closed ---
+  // The sheet's "Age"; the joining form asks the candidate for their own date of birth again later
+  dateOfBirth          DateTime? @map("date_of_birth") @db.Date
+  // Years, with one decimal (5.5)
+  totalExperienceYears Decimal?  @map("total_experience_years") @db.Decimal(3, 1)
+  lastCompany          String?   @map("last_company")
+  // What the candidate earns a year now, in whole units of ctcCurrency
+  existingAnnualCtc    Int?      @map("existing_annual_ctc")
+  // Names as HR writes them - either may be a team ("HR Ops Team") or someone without an employee record
+  finalInterviewer     String?   @map("final_interviewer")
+  recruiterName        String?   @map("recruiter_name")
+
   // --- Offer terms: printed on the offer letter, copied to the employee on the joining day ---
   companyId             Int               @map("company_id")
   // A plant of the offer's company (decided 2026-11-18: company -> plant -> department, as VBMS)

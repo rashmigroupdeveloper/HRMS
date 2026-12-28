@@ -6,7 +6,7 @@ import { NewCandidatePhoto } from './CandidatePhoto'
 import { type ReviewDocumentChoice, uploadReviewDocuments } from './review-documents'
 import { useIntakeDraft, useProtectIntakeDraft } from './useIntakeDraft'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BriefcaseBusiness, CalendarRange, Check, FileCheck2, FileText, Lock, type LucideIcon, PenLine, Send, TrendingUp, TriangleAlert, UserRound, Wallet, X } from 'lucide-react'
+import { BriefcaseBusiness, CalendarRange, Check, ClipboardList, FileCheck2, FileText, Lock, type LucideIcon, PenLine, Send, TrendingUp, TriangleAlert, UserRound, Wallet, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { OfferDialogSkeleton } from '@/components/skeletons/onboarding/OfferDialogSkeleton'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -22,7 +22,7 @@ import { type StructureChoice, useStructureBreakup } from '@/hooks/useStructureB
 import { client, orpc } from '@/lib/orpc'
 import { cn, costCentreLabel, formatDate, formatMoney, monthlyOf, periodEnd, periodLength, periodText, sumMoney, toDateInput, todayDay, plantLabel } from '@/lib/utils'
 import { FieldsGrid } from '@/components/FormFields'
-import { type BreakupValues, breakupLines, changedValues, type FieldDef, type FormValues, fromFormValues, isShown, type StagePayValues, stagePaysInput, stagePayValuesOf, stagesAfterFirst, toFormValues } from '@/lib/form-values'
+import { type BreakupValues, breakupLines, changedValues, type FieldDef, type FormValues, fromFormValues, isShown, type StagePayValue, type StagePayValues, stagePaysInput, stagePayValuesOf, stagesAfterFirst, toFormValues } from '@/lib/form-values'
 import { type Candidate, DOCUMENT_TYPE, EMPLOYMENT_TYPE, EMPLOYMENT_TYPES_FOR, FIXED_PERIOD, fullName, JOINING_TYPE, type Option, SALUTATION, STATUS_TONE, statusLabel, toOptions, WORKFORCE } from './labels'
 import { SalaryBreakupFields } from '@/components/SalaryBreakupFields'
 import { StagePayFields } from '@/components/StagePayFields'
@@ -32,7 +32,9 @@ type CreateInput = Parameters<typeof client.candidates.create>[0]
 type UpdateInput = Parameters<typeof client.candidates.update>[0]
 
 // About the person - editable in every open status
-const PERSON = ['salutation', 'firstName', 'middleName', 'lastName', 'mobile', 'personalEmail', 'address']
+// the background at the interview (2026-12-28): optional, a record only - never on a letter, never locked by an approval
+const BACKGROUND = ['dateOfBirth', 'totalExperienceYears', 'lastCompany', 'existingAnnualCtc', 'finalInterviewer', 'recruiterName']
+const PERSON = ['salutation', 'firstName', 'middleName', 'lastName', 'mobile', 'personalEmail', 'address', ...BACKGROUND]
 // Still changeable once the offer is accepted
 const CHANGEABLE_WHEN_ACCEPTED = ['proposedJoiningDate', 'extraRequiredDocuments']
 // a notice period in months or days (2026-12-22) - a number and Months / Days beside it (2026-12-23), saved as "1M" / "30D"
@@ -40,7 +42,7 @@ const CHANGEABLE_WHEN_ACCEPTED = ['proposedJoiningDate', 'extraRequiredDocuments
 const NOTICE_INFO = 'Type the number and choose Months or Days beside it. The letter prints it as "one month" or "30 days".'
 // what HR still changes after the CEO's approval (the user, 2026-12-22: the whole "Dates, probation and notice" section) -
 // the same list as OPEN_AFTER_APPROVAL in recruitment-approvals.service.ts, change both together
-const OPEN_AFTER_APPROVAL = ['proposedJoiningDate', 'offerValidUntil', 'contractEndDate', 'trainingMonths', 'noticeMonthsTraining', 'probationMonths', 'noticeMonthsProbation', 'noticeMonthsConfirmed', 'extraRequiredDocuments', 'joiningFormOnAcceptance']
+const OPEN_AFTER_APPROVAL = ['proposedJoiningDate', 'offerValidUntil', 'contractEndDate', 'trainingMonths', 'noticeMonthsTraining', 'probationMonths', 'noticeMonthsProbation', 'noticeMonthsConfirmed', 'extraRequiredDocuments', 'joiningFormOnAcceptance', ...BACKGROUND]
 const ID_FIELDS = ['approvedPositionId', 'companyId', 'plantId', 'workLocationId', 'positionId', 'departmentId', 'designationId', 'gradeId']
 // compulsory for a new candidate, its review and its LOI (2026-12-18); a candidate whose LOI went out before keeps none
 const COMPULSORY_AT_ONBOARDING = ['workLocationId', 'positionId']
@@ -67,6 +69,21 @@ const SECTIONS: { id: string; title: string; short: string; icon: LucideIcon; hi
       { name: 'mobile', label: 'Mobile', required: true, placeholder: '10-digit mobile' },
       { name: 'personalEmail', label: 'Personal email', type: 'email', placeholder: 'name@example.com', info: 'The letter and the candidate’s link are e-mailed here.' },
       { name: 'address', label: 'Address (printed on the letter)', type: 'textarea', wide: true, placeholder: 'House, street, city, state - PIN' },
+    ],
+  },
+  {
+    id: 'background',
+    title: 'Background at the interview',
+    short: 'Background',
+    icon: ClipboardList,
+    hint: 'Optional, and not printed on any letter. The HR Head and CEO see it in the "LOI pending" export; anything left empty shows there as NA.',
+    fields: [
+      { name: 'dateOfBirth', label: 'Date of birth', type: 'date', max: toDateInput(todayDay()) },
+      { name: 'totalExperienceYears', label: 'Total experience (years)', type: 'number', placeholder: 'e.g. 5.5' },
+      { name: 'lastCompany', label: 'Last company' },
+      { name: 'existingAnnualCtc', label: 'Existing CTC per year', type: 'number', placeholder: 'e.g. 750000', info: 'What the candidate earns now, for a whole year, in the same currency as the offer.' },
+      { name: 'finalInterviewer', label: 'Final interviewer', placeholder: 'e.g. Mr. S. K. Patra' },
+      { name: 'recruiterName', label: 'Recruiter name', placeholder: 'e.g. HR Ops Team' },
     ],
   },
   {
@@ -207,7 +224,15 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   const [initialBreakup] = useState(() => breakupOf(candidate))
   // the planned pay of the later stages (2026-12-12)
   const [initialStages] = useState(() => stagePayValuesOf(candidate?.stagePays))
-  const [stages, setStages] = useState(initialStages)
+  const [typedStages, setStages] = useState(initialStages)
+  // "Pay after confirmation is the same as during probation" (the user, 2026-12-28): the confirmed pay then follows the
+  // probation pay - a trainee's planned one, else the offer's own. Ticked already when the saved offer has them equal.
+  const [samePay, setSamePay] = useState(() => {
+    if (!candidate || !(Number(initialStages.CONFIRMED.annualCtc) > 0)) return false
+    const probation = candidate.employmentType === 'TRAINEE' ? initialStages.PROBATION : { annualCtc: initial.annualCtc ?? '', performancePayAnnual: initial.performancePayAnnual ?? '', breakup: initialBreakup }
+    const key = (s: StagePayValue) => JSON.stringify([Number(s.annualCtc) || 0, Number(s.performancePayAnnual) || 0])
+    return key(probation) === key(initialStages.CONFIRMED) && sameBreakup(probation.breakup, initialStages.CONFIRMED.breakup)
+  })
 
   const approvedPositions = useQuery(orpc.candidates.approvedPositions.list.queryOptions({input:{includeClosed:!!candidate}}))
   const selectedPosition = approvedPositions.data?.find(p=>String(p.id)===values.approvedPositionId) ?? (initialPosition && String(initialPosition.id)===values.approvedPositionId ? initialPosition : undefined)
@@ -365,6 +390,9 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   const pending = create.isPending || update.isPending || draft.busy || uploading
   const breakupChanged = !sameBreakup(initialBreakup, breakup)
   const trainee = values.employmentType === 'TRAINEE'
+  const stages: StagePayValues = samePay
+    ? { ...typedStages, CONFIRMED: trainee ? typedStages.PROBATION : { annualCtc: values.annualCtc ?? '', performancePayAnnual: values.performancePayAnnual ?? '', breakup } }
+    : typedStages
   const stagesKey = (s: StagePayValues) => JSON.stringify(stagePaysInput(s, stagesAfterFirst(trainee)))
   const stagesChanged = stagesKey(stages) !== stagesKey(initialStages)
   const dirty = fields.some((f) => (values[f.name] ?? '') !== (initial[f.name] ?? '')) || breakupChanged || stagesChanged || staged.length > 0 || !!photo
@@ -399,7 +427,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   const showGap = (name: string) => {
     if (name === 'confirmedCtc') {
       goTo('stages')
-      setTimeout(() => document.getElementById('stage-CONFIRMED-ctc')?.focus({ preventScroll: true }), 400)
+      setTimeout(() => (document.getElementById('stage-CONFIRMED-ctc') ?? document.getElementById('stage-PROBATION-ctc'))?.focus({ preventScroll: true }), 400)
       return
     }
     const section = SECTIONS.find((s) => s.fields.some((f) => f.name === name))
@@ -507,6 +535,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   const money = (n: number) => formatMoney(n, currency)
   const readDraft = () => ({
     values: { ...values, salaryStructureChoice: structure.choice,
+      confirmedSameAsProbation: samePay ? 'yes' : '',
       probationCtc: stages.PROBATION.annualCtc, confirmedCtc: stages.CONFIRMED.annualCtc,
       probationPerformance: stages.PROBATION.performancePayAnnual, confirmedPerformance: stages.CONFIRMED.performancePayAnnual },
     section: active, pay: {
@@ -599,6 +628,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
           const choice = saved.salaryStructureChoice ?? 'auto'
           structure.choose(/^(auto|none|[1-9]\d*)$/.test(choice) ? choice as StructureChoice : 'auto')
           if (pay?.FIRST) structure.restore(pay.FIRST)
+          setSamePay(saved.confirmedSameAsProbation === 'yes')
           setStages({
             PROBATION: { annualCtc: saved.probationCtc ?? '', performancePayAnnual: saved.probationPerformance ?? '', breakup: pay?.PROBATION ?? {} },
             CONFIRMED: { annualCtc: saved.confirmedCtc ?? '', performancePayAnnual: saved.confirmedPerformance ?? '', breakup: pay?.CONFIRMED ?? {} },
@@ -820,6 +850,14 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
                 disabled={accepted || approvalLocked}
                 requiredStages={accepted || approvalLocked ? [] : ['CONFIRMED']}
                 warnUnset={ctc > 0 && trainee}
+                sameAsProbation={{
+                  checked: samePay,
+                  // unticked: the pay it had stays, to change from there
+                  onChange: (checked) => {
+                    if (!checked) setStages((v) => ({ ...v, CONFIRMED: stages.CONFIRMED }))
+                    setSamePay(checked)
+                  },
+                }}
               />
             )}
           </div>

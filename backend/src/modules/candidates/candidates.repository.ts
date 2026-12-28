@@ -92,6 +92,13 @@ const vacancyCreatorSelect = {
 const candidateDetailSelect = {
   ...candidateSelect,
   approvedPosition: { select: vacancyCreatorSelect },
+  // background at the interview (2026-12-28) - not shown in lists
+  dateOfBirth: true,
+  totalExperienceYears: true,
+  lastCompany: true,
+  existingAnnualCtc: true,
+  finalInterviewer: true,
+  recruiterName: true,
   createdById: true,
   updatedById: true,
   offerSentById: true,
@@ -168,6 +175,7 @@ export function list(
 type DetailRecord = Prisma.CandidateGetPayload<{ select: typeof candidateDetailSelect }>
 const withAmounts = (row: DetailRecord) => ({
   ...row,
+  totalExperienceYears: row.totalExperienceYears === null ? null : Number(row.totalExperienceYears),
   salaryLines: linesAsNumbers(row.salaryLines),
   stagePays: row.stagePays.map((s) => ({ ...s, lines: linesAsNumbers(s.lines) })),
 })
