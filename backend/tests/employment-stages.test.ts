@@ -75,6 +75,8 @@ describe('employment stages', () => {
     // a permanent offer starts at probation: no training, no probation pay of its own
     await expect(offer({ joiningType: 'REGULAR', employmentType: 'PERMANENT', trainingMonths: 6 })).rejects.toThrow('Only a trainee offer has training months')
     await expect(offer({ joiningType: 'REGULAR', employmentType: 'PERMANENT', stagePays: [{ stage: 'PROBATION', annualCtc: 700_000 }] })).rejects.toThrow('probation pay of its own')
+    await expect(offer({ trainingMonths: 6, stagePays: [] })).rejects.toThrow('pay after confirmation')
+    await expect(offer({ joiningType: 'REGULAR', employmentType: 'PERMANENT', stagePays: [] })).rejects.toThrow('pay after confirmation')
 
     const c = await offer({ trainingMonths: 6, noticeMonthsTraining: '1M', probationMonths: 6, stagePays: [{ stage: 'PROBATION', annualCtc: 840_000 }, { stage: 'CONFIRMED', annualCtc: 1_200_000, performancePayAnnual: 120_000 }] })
     expect(c.trainingMonths).toBe(6)

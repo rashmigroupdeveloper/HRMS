@@ -34,7 +34,7 @@ import { CandidatePageSkeleton } from '@/components/skeletons/onboarding/Candida
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
-import { stagesAfterFirst, UNSET_STAGE, unsetStages } from '@/lib/form-values'
+import { missingConfirmedPay, stagesAfterFirst, UNSET_STAGE, unsetStages } from '@/lib/form-values'
 import { client, orpc } from '@/lib/orpc'
 import { InrEquivalent } from '@/components/InrEquivalent'
 import { cn, errorMessage, formatDate, formatDoneBy, formatMoney, noticeText, sumMoney, plantLabel } from '@/lib/utils'
@@ -373,6 +373,7 @@ function CandidatePanel({ id }: { id: number }) {
 
       {tab === 'offer' && <RecruitmentApprovalPanel key={approval.data?.row?.id ?? 'new'} id={id} view={approval.data} error={approval.error} loading={approval.isPending} onRetry={()=>void approval.refetch()}
         unsetStages={unsetStages({ trainee: c.employmentType === 'TRAINEE', probationMonths: c.probationMonths, given: c.stagePays.map((s) => s.stage) })}
+        missingConfirmed={missingConfirmedPay(c.stagePays.map((s) => s.stage))}
         action={!canChange ? undefined : canSendLoi ? { label: c.loiNumber ? 'Send revised Letter of Intent' : 'Send Letter of Intent', run: () => setSending('LETTER_OF_INTENT') }
           : canSendFullOffer ? { label: c.offerNumber ? 'Send revised offer' : 'Send full offer', run: () => setSending('OFFER_LETTER') } : undefined}
         secondaryAction={canChange && canSkipOffer ? { label: 'Skip offer · send joining form', run: () => setSkipping(true) } : undefined} />}
@@ -593,6 +594,7 @@ function OfferDetails({ c }: { c: Candidate }) {
   const letters = useQuery(orpc.candidates.offerLetters.list.queryOptions({ input: { id: c.id } }))
   const moments = momentsOf(c, letters.data?.find((l) => l.kind === 'LETTER_OF_INTENT'))
   const unset = unsetStages({ trainee: c.employmentType === 'TRAINEE', probationMonths: c.probationMonths, given: c.stagePays.map((s) => s.stage) })
+  const confirmedMissing = missingConfirmedPay(c.stagePays.map((s) => s.stage))
   const group = ({ title, icon, columns, rows }: OfferGroup, index: number) => (
     <DetailCard id={`offer-${index}`} key={title} title={title} icon={icon}>
       {title === 'Candidate' && <CandidatePhotoField candidate={c} />}
@@ -663,9 +665,9 @@ function OfferDetails({ c }: { c: Candidate }) {
               </tbody>
             </table>
           )}
-          {/* the planned pay of the later stages (2026-12-12): the figures above are the first stage's; a stage left
-              without one is shown with a warning (optional - the user, 2026-12-13) */}
-          {(c.stagePays.length > 0 || unset.length > 0) && (
+          {/* the planned pay of the later stages (2026-12-12): the figures above are the first stage's; a trainee's
+              probation pay left unset is shown with a warning; confirmed pay is required (the user, 2026-12-27) */}
+          {(c.stagePays.length > 0 || unset.length > 0 || confirmedMissing) && (
             <dl className="mt-4 grid gap-3 border-t border-dashed pt-3 sm:grid-cols-2">
               <div className="flex min-w-0 flex-col">
                 <dt className="text-xs text-muted-foreground">{c.employmentType === 'TRAINEE' ? 'During training' : 'During probation'}</dt>
@@ -673,7 +675,7 @@ function OfferDetails({ c }: { c: Candidate }) {
               </div>
               {stagesAfterFirst(c.employmentType === 'TRAINEE').map((stage) => {
                 const s = c.stagePays.find((p) => p.stage === stage)
-                if (!s && !unset.includes(stage)) return null
+                if (!s && !unset.includes(stage) && !(stage === 'CONFIRMED' && confirmedMissing)) return null
                 return (
                   <div key={stage} className="flex min-w-0 flex-col">
                     <dt className="text-xs text-muted-foreground">{stage === 'PROBATION' ? 'During probation' : 'After confirmation'}</dt>
@@ -682,7 +684,7 @@ function OfferDetails({ c }: { c: Candidate }) {
                         {money(s.annualCtc)} a year{s.performancePayAnnual ? ` + ${money(s.performancePayAnnual)} performance pay` : ''}
                       </dd>
                     ) : (
-                      <dd className="text-sm text-warning-ink">{UNSET_STAGE[stage]}</dd>
+                      <dd className={cn('text-sm', stage === 'CONFIRMED' ? 'text-negative-ink' : 'text-warning-ink')}>{stage === 'CONFIRMED' ? 'Required - enter it with Edit → Stage pay' : UNSET_STAGE[stage]}</dd>
                     )}
                   </div>
                 )

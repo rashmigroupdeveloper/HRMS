@@ -28,7 +28,15 @@ export async function createApprovedCandidate(input: Input, viewer: CurrentUser,
     companyId:input.companyId,plantId:input.plantId,departmentId,managerId:reviewers?.managerId??employee!.id,hodId:reviewers?.hodId??employee!.id,
     annualCtcMin:1,annualCtcMax:2_000_000_000,currency:input.ctcCurrency??'INR',openings:1,...createdBy(0),
   },select:{id:true}})
-  return candidatesService.createCandidate({...(await testCandidateMasters()),...input,departmentId,approvedPositionId:position.id,hiringReason:'NEW_POSITION'},viewer)
+  return candidatesService.createCandidate({
+    ...(await testCandidateMasters()),
+    ...input,
+    departmentId,
+    approvedPositionId: position.id,
+    hiringReason: 'NEW_POSITION',
+    // confirmed pay is required on an HRMS offer (2026-12-27); tests that pass their own stage pay keep it
+    stagePays: input.stagePays ?? [{ stage: 'CONFIRMED', annualCtc: input.annualCtc, performancePayAnnual: input.performancePayAnnual ?? null, salaryLines: [] }],
+  }, viewer)
 }
 
 // A shared Letter of Intent template for hiring reviews (the review is sent with one since 2026-12-13) - made once per run

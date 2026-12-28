@@ -30,6 +30,7 @@ export function StagePayFields({
   kind,
   disabled,
   warnUnset,
+  requiredStages,
 }: {
   stages: StageKey[]
   values: StagePayValues
@@ -43,6 +44,8 @@ export function StagePayFields({
   disabled?: boolean
   // an offer: a stage left empty says what that means (optional, with a warning - the user, 2026-12-13)
   warnUnset?: boolean
+  // stages whose CTC must be typed (an offer's confirmed pay - the user, 2026-12-27)
+  requiredStages?: StageKey[]
 }) {
   return (
     <div className="space-y-4">
@@ -59,6 +62,7 @@ export function StagePayFields({
           kind={kind}
           disabled={disabled}
           warnUnset={warnUnset}
+          required={!!requiredStages?.includes(stage)}
         />
       ))}
     </div>
@@ -75,6 +79,7 @@ function StageBlock({
   kind,
   disabled,
   warnUnset,
+  required,
 }: {
   stage: StageKey
   value: StagePayValue
@@ -85,6 +90,7 @@ function StageBlock({
   kind: StageKind
   disabled?: boolean
   warnUnset?: boolean
+  required?: boolean
 }) {
   const annual = Number(value.annualCtc) || 0
   const tooLow = annual > 0 && annual < previous
@@ -105,27 +111,31 @@ function StageBlock({
     <div className="space-y-3 rounded-xl border border-border/70 p-3">
       <p className="flex items-center gap-1.5 text-sm font-medium">
         {STAGE_TITLE[stage]}
+        {required && <span className="text-negative-ink">*</span>}
         <InfoTip label={`About ${STAGE_TITLE[stage].toLowerCase()}`}>
-          Optional - leave it empty if it is not decided. It is printed on the letter where the template asks for it, and
-          pre-fills the {stage === 'PROBATION' ? 'training' : 'probation'} review, which can work the breakup out again from the
-          salary structure then; it is never paid by itself. It cannot be less than the stage before.
+          {required
+            ? `Required. It is printed on the letter where the template asks for it, and pre-fills the ${stage === 'PROBATION' ? 'training' : 'probation'} review, which can work the breakup out again from the salary structure then; it is never paid by itself. It cannot be less than the stage before.`
+            : `Optional - leave it empty if it is not decided. It is printed on the letter where the template asks for it, and pre-fills the ${stage === 'PROBATION' ? 'training' : 'probation'} review, which can work the breakup out again from the salary structure then; it is never paid by itself. It cannot be less than the stage before.`}
         </InfoTip>
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor={`stage-${stage}-ctc`}>Annual CTC (fixed)</Label>
+          <Label htmlFor={`stage-${stage}-ctc`}>Annual CTC (fixed){required && <span className="text-negative-ink"> *</span>}</Label>
           <Input
             id={`stage-${stage}-ctc`}
             inputMode="numeric"
             value={value.annualCtc}
             disabled={disabled}
-            placeholder="optional"
-            aria-invalid={tooLow || undefined}
+            placeholder={required ? 'e.g. 840000' : 'optional'}
+            required={required}
+            aria-required={required || undefined}
+            aria-invalid={tooLow || (required && !annual) || undefined}
             onChange={(e) => onChange({ annualCtc: e.target.value.replace(/\D/g, '').slice(0, 10) })}
           />
           {annual > 0 && !tooLow && <p className="text-xs text-muted-foreground">{formatMoney(monthlyOf(annual), currency)} a month</p>}
           {tooLow && <p className="text-xs text-negative-ink">At least {formatMoney(previous, currency)} - the stage before</p>}
-          {warnUnset && !annual && <p className="text-xs text-warning-ink">{UNSET_STAGE[stage]}</p>}
+          {required && !annual && !disabled && <p className="text-xs text-negative-ink">Enter {STAGE_TITLE[stage].toLowerCase()}</p>}
+          {warnUnset && !required && !annual && <p className="text-xs text-warning-ink">{UNSET_STAGE[stage]}</p>}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`stage-${stage}-perf`}>Performance pay per year</Label>

@@ -14,7 +14,7 @@ import { employeesService } from '#modules/employees'
 import { letterTemplatesService } from '#modules/letter-templates'
 import { z } from 'zod'
 import { noticeText, parseNotice } from '#shared/utils/notice'
-import { assertCanSend, finalPayOf, getCandidate, getCandidateFor, seesPhoto } from '../candidates.service.js'
+import { assertCanSend, finalPayOf, getCandidate, getCandidateFor, hasConfirmedPay, seesPhoto } from '../candidates.service.js'
 import * as recruitmentRepository from './recruitment-approvals.repository.js'
 import * as documentsService from '../documents/documents.service.js'
 import * as offerLettersService from '../offer-letters/offer-letters.service.js'
@@ -278,6 +278,8 @@ export async function submitApproval(id:number,managerId:number,hodId:number,loi
     if(!c.personalEmail)conflict('Enter the candidate’s personal email so they can confirm the LOI and offer online.')
     if(!c.department)conflict('Set the candidate’s department before submitting.')
     assertCanSend(c)
+    // checked here, not when a letter is sent: an offer approved before the rule still goes out (the user, 2026-12-27)
+    if(!hasConfirmedPay(c.stagePays))throw new ORPCError('BAD_REQUEST',{message:'Enter the pay after confirmation'})
     if (!await eligibleReviewer(managerId, false, tx)) conflict('The vacancy’s reporting manager needs an active login.')
     if (!await eligibleReviewer(hodId, true, tx)) conflict('Choose a current appointed HOD with an active login from any company.')
     const steps=await approvalsService.hiringChain(c.company.id)

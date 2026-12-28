@@ -27,8 +27,9 @@ const salaryLinesSchema = z
   .refine((lines) => new Set(lines.map((l) => l.salaryComponentId)).size === lines.length, 'Each salary component can appear only once')
 
 // The planned pay of the stages after the offer's first (employment stages, approved by the user 2026-12-12): PROBATION
-// (a trainee's offer only) and CONFIRMED, each at most once - each optional. Sent as a whole: it replaces the offer's
-// stage pay ([] removes it). Each stage's fixed CTC is at least the one before (checked in the service)
+// (a trainee's offer only, optional) and CONFIRMED (required on an HRMS offer - the user, 2026-12-27), each at most once.
+// Sent as a whole: it replaces the offer's stage pay ([] removes it). Each stage's fixed CTC is at least the one before
+// (checked in the service)
 export const stagePaysSchema = z
   .array(
     z.object({

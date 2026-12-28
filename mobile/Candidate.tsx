@@ -293,7 +293,7 @@ export function Candidate({
     return { was, now: periodLength(iso(now0), iso(end0)), keeps }
   })()
   const annualCtc = +v('Annual fixed CTC'),
-    final = +v('Confirmed CTC') || (trainee && +v('Probation CTC')) || annualCtc
+    final = +v('Confirmed CTC') || 0
   const name = [v('First name'), v('Middle name'), v('Last name')].map((part) => part.trim()).filter(Boolean).join(' ')
   const [adding, add] = useState(false)
   const [extra, more] = useState(!!(draft?.middleName || draft?.address)),
@@ -522,6 +522,8 @@ export function Candidate({
         return fail('Use YYYY-MM-DD for dates. The contract must end after joining.')
       if (v('Valid until') && v('Valid until') > v('Joining date'))
         return fail('"Valid until" must be on or before the joining date.')
+      if (!v('Confirmed CTC') || !Number.isInteger(+v('Confirmed CTC')) || +v('Confirmed CTC') <= 0)
+        return fail('Enter the confirmed CTC.')
       if (
         !position ||
         !Number.isInteger(annualCtc) ||
@@ -877,7 +879,7 @@ export function Candidate({
               )}
               {field('Performance pay', 'Optional · annual', true)}
               {trainee && field('Probation CTC', 'Optional · annual', true)}
-              {field('Confirmed CTC', 'Optional · annual', true)}
+              {field('Confirmed CTC', 'Required · annual', true)}
               <Action
                 label={periodsOpen ? 'Hide service periods' : 'Review service periods'}
                 run={() => expand(!periodsOpen)}

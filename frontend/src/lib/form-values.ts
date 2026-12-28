@@ -134,8 +134,9 @@ export function breakupLines(values: BreakupValues) {
 
 // ---- Employment stages (2026-12-12): the planned pay of the later stages ----
 // Employment stages (approved by the user 2026-12-12): the planned pay of the stages after the one an offer starts at -
-// probation (a trainee's offer only) and after confirmation. Each optional ("can be left"); each stage's fixed CTC at least
-// the one before (the backend checks it too). Edited with StagePayFields (an offer, and an employee's planned pay).
+// probation (a trainee's offer only, optional) and after confirmation (required on the onboarding form - the user,
+// 2026-12-27). Each stage's fixed CTC at least the one before (the backend checks it too). Edited with StagePayFields
+// (an offer, and an employee's planned pay).
 export type StageKey = 'PROBATION' | 'CONFIRMED'
 export type StagePayValue = { annualCtc: string; performancePayAnnual: string; breakup: BreakupValues }
 export type StagePayValues = Record<StageKey, StagePayValue>
@@ -161,16 +162,18 @@ export function stagePayValuesOf(saved: Saved[] | undefined): StagePayValues {
 
 // The stages an offer plans after its first: a trainee's offer probation and confirmed, any other confirmed alone
 export const stagesAfterFirst = (trainee: boolean): StageKey[] => (trainee ? ['PROBATION', 'CONFIRMED'] : ['CONFIRMED'])
-// The later stages an offer leaves without a planned pay - optional, shown with a warning (the user, 2026-12-13): a trainee's
-// probation and confirmed pay, another offer's confirmed pay when it has a probation (nothing to confirm without one)
+// A trainee's probation pay left unset - optional, shown with a warning (the user, 2026-12-13). Confirmed pay is required
+// on the offer (the user, 2026-12-27), so it is not listed here.
 export function unsetStages(o: { trainee: boolean; probationMonths: number | null; given: string[] }): StageKey[] {
-  return o.trainee || o.probationMonths ? stagesAfterFirst(o.trainee).filter((s) => !o.given.includes(s)) : []
+  return o.trainee && !o.given.includes('PROBATION') ? ['PROBATION'] : []
 }
-// what an unset stage means, in a few words
+// what an unset optional stage means, in a few words
 export const UNSET_STAGE: Record<StageKey, string> = {
   PROBATION: 'Not set - stays at the training pay unless the training review changes it',
-  CONFIRMED: 'Not set - stays as it is unless the confirmation review changes it',
+  CONFIRMED: 'Required on the offer',
 }
+// an offer still without confirmed pay (an older draft, or an ATS intake) - sending and the form need it
+export const missingConfirmedPay = (given: string[]) => !given.includes('CONFIRMED')
 // What the API takes: only the stages given, with a CTC typed
 export function stagePaysInput(values: StagePayValues, stages: StageKey[]) {
   return stages

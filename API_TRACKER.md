@@ -2521,7 +2521,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Scope:** Onboarding Edit at the candidate's legal company, plant and department and the linked approved vacancy. Existing receipts are readable for replay only within that Edit scope.
 - **Input:** `selectionId` UUID, `approvalReference` string up to 150 characters, and `terms` using the same candidate identity, placement, fixed pay, employment and replacement fields as `candidates.create`. Dates in the packet are YYYY-MM-DD. Optional fields are middle and last name, e-mail, grade, currency, replacement code, contract end date and training months. Position, work location, approved vacancy and proposed joining date are required.
 - **Returns:** ATS selection UUID, HRMS candidate ID and registered approved position ID.
-- **What it does:** Creates an ordinary HRMS candidate DRAFT with an atomic selection receipt. An identical retry returns the same candidate, and no hiring review, letter, signature or joining action starts from this API.
+- **What it does:** Creates an ordinary HRMS candidate DRAFT with an atomic selection receipt. An identical retry returns the same candidate, and no hiring review, letter, signature or joining action starts from this API. The packet has no stage pay: HR enters the required confirmed pay on the onboarding form before sending the review (2026-12-27).
 - **Errors:** Disabled integration, invalid credential or scoped role, invalid candidate terms, vacancy-reference mismatch or conflicting receipt reuse.
 
 ### `candidates.ats.progress`
@@ -2581,12 +2581,14 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **What it does:** records a new offer as a draft, with its salary breakup.
 - **Errors:** `400` invalid input, a date / location rule above, a plant / department rule above, an employment type that
   does not fit the joining type, a missing (or, for permanent, an unwanted) contract end date, or a breakup that does not
-  add up to the CTC · `409 CONFLICT` unknown company or master id, or `draftRevision` is not the current CANDIDATE intake draft (the offer is not saved and the draft stays).
+  add up to the CTC, or missing confirmed pay (`Enter the pay after confirmation` - 2026-12-27) · `409 CONFLICT` unknown company or master id, or `draftRevision` is not the current CANDIDATE intake draft (the offer is not saved and the draft stays).
 - **Employment stages (approved by the user 2026-12-12):** input also `trainingMonths` (int 1-36 - a `TRAINEE` offer only, and
   required for one; it replaces the contract end date, which a trainee offer no longer has), `noticeMonthsTraining` ("1M" / "30D"
   as the other notices - 2026-12-22; a trainee offer only) and `stagePays` ([{ stage: PROBATION | CONFIRMED, annualCtc, performancePayAnnual?, salaryLines? }], each
   stage once; PROBATION only on a trainee offer; the whole list replaces). The offer's own salary is the first stage's (training
-  for a trainee, else probation); each stage's fixed CTC is at least the one before (`400`). The approved vacancy's CTC range is
+  for a trainee, else probation); each stage's fixed CTC is at least the one before (`400`). **CONFIRMED is required**
+  (the user, 2026-12-27): an HRMS create without it is refused (`400` "Enter the pay after confirmation"). A trainee's
+  PROBATION pay stays optional. The approved vacancy's CTC range is
   checked against the pay the offer finally reaches (the confirmed pay, else the last stage given). Stage pay is an offer term:
   it moves a sent offer back to Draft and changes the hiring review's terms.
 
@@ -2630,7 +2632,10 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   required for one; it replaces the contract end date, which a trainee offer no longer has), `noticeMonthsTraining` ("1M" / "30D"
   as the other notices - 2026-12-22; a trainee offer only) and `stagePays` ([{ stage: PROBATION | CONFIRMED, annualCtc, performancePayAnnual?, salaryLines? }], each
   stage once; PROBATION only on a trainee offer; the whole list replaces). The offer's own salary is the first stage's (training
-  for a trainee, else probation); each stage's fixed CTC is at least the one before (`400`). The approved vacancy's CTC range is
+  for a trainee, else probation); each stage's fixed CTC is at least the one before (`400`). **CONFIRMED is required**
+  (the user, 2026-12-27): saving stage pay, or saving an offer that already has confirmed pay, cannot leave it out (`400`).
+  An older draft or an ATS intake without it can still change other fields; sending the hiring review is refused
+  until it is entered (an offer approved before the rule can still be sent). A trainee's PROBATION pay stays optional. The approved vacancy's CTC range is
   checked against the pay the offer finally reaches (the confirmed pay, else the last stage given). Stage pay is an offer term:
   it moves a sent offer back to Draft and changes the hiring review's terms.
   An offer no longer a trainee's drops its training months, training notice and probation pay when saved.
@@ -2662,7 +2667,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Input:** `{id, managerId, hodId, hrHeadId?, ceoId?, expected: approval id or null, expectedCandidate: ISO datetime}` with positive integer IDs. `hrHeadId` / `ceoId` (2026-12-18): the HR Head and CEO of this review - needed when the role has several eligible holders (`409` "Choose the ..."), taken by themselves when there is one; two different people.
 - **Returns:** New review id and revision; existing approvals retained in history.
 - **What it does:** Revalidate approved-position linkage, approved terms and fixed manager; the candidate's work location and position are compulsory and must match the vacancy's where it names them (`400`, 2026-12-18). Save the selected HOD on this review only. Check their current group-wide appointment and active login at submission and decision. For replacement, freeze old salary as of past leaving date/today and proposed salary, separate performance pay and monthly lines in the encrypted submission; matching-currency fixed difference and percent (only positive old CTC) are calculated. Return preserves the captured evidence; resubmit captures a new revision. Save encrypted terms in the shared ApprovalSubmission, link review metadata to a candidate-subject ApprovalRequest, and route via configured Hiring / LOI chain. Mandatory checks never skip, delegate, auto-decide or use fallback. Changes supersede the prior shared request; history remains retained.
-- **Errors:** 400 the LOI template is not an active one of the company, or the LOI cannot be written (2026-12-22, below) · 409 incomplete route, stale version, absent email, duplicate review, an HR Head / CEO to choose or the same person on both, or the review's documents missing.
+- **Errors:** 400 the LOI template is not an active one of the company, the LOI cannot be written (2026-12-22, below), or the pay after confirmation is missing (2026-12-27) · 409 incomplete route, stale version, absent email, duplicate review, an HR Head / CEO to choose or the same person on both, or the review's documents missing.
 - **2026-12-18 (the user):** the review needs its documents - the last 3 months' payslips, an education document with its qualification written, or another document (`OTHER_DOCUMENT`) saying what it is: at least one (the "other document" alone since 2026-12-19, the user) (`candidates.documents.upload`). **One approval a person, at the highest step:** a person on several steps (the manager who is the HOD, an HR Head / CEO who is the manager or HOD) approves once, at their highest step; the lower steps are raised `SKIPPED`, each with why. The HR Head and CEO are named on the review (`RecruitmentApproval.hrHeadId / ceoId`) and only they decide those steps, with their role active. Replaces the 2026-12-13 "one approval signs a role step ahead" (`alsoSigns`).
 - **The LOI of the review (the user, 2026-12-13):** input also `loiTemplateId` - an active Letter of Intent template of the
   candidate's company or a shared one (`400` otherwise). Kept in the round's encrypted submission snapshot; once approved

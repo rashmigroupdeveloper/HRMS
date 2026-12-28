@@ -148,11 +148,12 @@ function checkSalaryLines(lines: SalaryLineInput[], annualCtc: number) {
 
 // --- Employment stages (approved by the user 2026-12-12) ---
 // A trainee's offer starts at the trainee stage (its own salary is the training pay), then probation, then confirmation;
-// every other offer starts at probation (its own salary is the probation pay). The later stages' planned pay is optional
-// and each stage's fixed CTC is at least the one before.
+// every other offer starts at probation (its own salary is the probation pay). A trainee's probation pay stays optional.
+// The confirmed pay is required on an HRMS offer (the user, 2026-12-27). Each stage's fixed CTC is at least the one before.
 type StagePayInput = z.infer<typeof stagePaysSchema>[number]
 const STAGE_PAY_NAME = { PROBATION: 'probation', CONFIRMED: 'confirmed' } as const
-async function checkStages(t: { employmentType: EmploymentType; trainingMonths: number | null | undefined; annualCtc: number; stagePays: StagePayInput[] }) {
+export const hasConfirmedPay = (stagePays: { stage: string }[]) => stagePays.some((s) => s.stage === 'CONFIRMED')
+async function checkStages(t: { employmentType: EmploymentType; trainingMonths: number | null | undefined; annualCtc: number; stagePays: StagePayInput[]; requireConfirmed?: boolean }) {
   const trainee = t.employmentType === 'TRAINEE'
   if (!trainee && t.trainingMonths != null) badRequest('Only a trainee offer has training months')
   if (!trainee && t.stagePays.some((s) => s.stage === 'PROBATION')) {
@@ -169,6 +170,7 @@ async function checkStages(t: { employmentType: EmploymentType; trainingMonths: 
     await checkSalaryLines(row.salaryLines ?? [], row.annualCtc)
     previous = { label: `the ${STAGE_PAY_NAME[stage]} pay`, annualCtc: row.annualCtc }
   }
+  if (t.requireConfirmed && !hasConfirmedPay(t.stagePays)) badRequest('Enter the pay after confirmation')
 }
 // The pay the offer finally reaches - the confirmed pay, else the last stage given, else the offer's own (2026-12-12): the
 // approved vacancy's CTC range and a replacement's salary comparison are about it
@@ -487,7 +489,8 @@ async function createDraft({ draftRevision, salaryLines = [], stagePays = [], re
   // a record only (2026-12-19): the structure the form used, when the lines are exactly what it gives
   const salaryStructureId = await salaryStructuresService.structureUsed(structureAsked, input.annualCtc, salaryLines)
   if (input.employmentType !== 'TRAINEE' && input.noticeMonthsTraining != null) badRequest('Only a trainee offer has a notice period during training')
-  await checkStages({ employmentType: input.employmentType, trainingMonths: input.trainingMonths, annualCtc: input.annualCtc, stagePays })
+  // ATS intake may create a draft without stage pay; HR fills the confirmed pay on the next HRMS save (2026-12-27)
+  await checkStages({ employmentType: input.employmentType, trainingMonths: input.trainingMonths, annualCtc: input.annualCtc, stagePays, requireConfirmed: !ats })
   if (input.extraRequiredDocuments) input.extraRequiredDocuments = [...new Set(input.extraRequiredDocuments)]
   return prisma.$transaction(async (tx) => {
     await serializeAuditedDecision(tx)
@@ -669,6 +672,9 @@ export async function updateCandidate({ id, expectedUpdatedAt, salaryLines, stag
     trainingMonths: changes.trainingMonths === undefined ? current.trainingMonths : changes.trainingMonths,
     annualCtc: changes.annualCtc ?? current.annualCtc,
     stagePays: stagesAfter,
+    // an accepted offer's stage pay is locked; otherwise a save of the stage pay, or of an offer that already has
+    // confirmed pay, cannot leave it out (the user, 2026-12-27)
+    requireConfirmed: !accepted && (stagesChanged || hasConfirmedPay(currentStages)),
   })
 
   // A sent letter no longer matches - the offer must be sent again (as a new revision of the letter). The joining-form

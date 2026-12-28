@@ -805,9 +805,12 @@ review's decision, never automatic** - the durations are a minimum; the planned 
 for arrears. An offer whose employment type is Trainee has `trainingMonths` (typed per offer, 6 by default) and a training
 notice (1 month by default) instead of a contract end date; its own salary is the training pay, every other offer's the
 probation pay. **The pay of each later stage is fixed on the offer** (`CandidateStagePay`: PROBATION for a trainee,
-CONFIRMED - each optional, changeable later; one left unset - when the offer has a probation, or is a trainee's - is shown
-with a warning on the offer form, the candidate page, when sending the hiring review and to every reviewer, who sees each
-stage's CTC whatever the LOI prints - the user, 2026-12-13): each stage's fixed CTC is at least the one before; the approved vacancy's
+optional, changeable later; CONFIRMED required on an HRMS offer - the user, 2026-12-27, replacing "each optional" of
+2026-12-13). A trainee's probation pay left unset is shown with a warning on the offer form, the candidate page, when
+sending the hiring review and to every reviewer. An offer without confirmed pay cannot be saved from the onboarding form
+or sent for hiring review; an ATS draft may arrive without it and HR fills it before the review. An offer the CEO approved
+before this rule can still be sent.
+Reviewers see each stage's CTC whatever the LOI prints. Each stage's fixed CTC is at least the one before; the approved vacancy's
 range is checked against the confirmed pay (else the last stage given); it is a hiring-review term and is printed on the
 letters (fields and the `stage_pay_table` / `confirmed_ctc_table` blocks). Joining copies it to `EmployeeStagePay` (HR with
 Salary Edit may change it, never their own - `employees.saveStagePay`), where it only pre-fills the review. Each stage's

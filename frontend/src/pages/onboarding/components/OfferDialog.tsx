@@ -389,11 +389,19 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
 
   // the first required field still empty (or a date that cannot be saved): its section is brought into view and the field
   // focused, instead of sending what the server would refuse
+  const confirmedMissing = !(accepted || approvalLocked) && !(Number(stages.CONFIRMED.annualCtc) > 0)
   const firstGap = () => {
     if (dateError) return 'offerValidUntil'
-    return fields.find((f) => f.required && !f.disabled && isShown(f, values) && !(values[f.name] ?? '').trim())?.name
+    const field = fields.find((f) => f.required && !f.disabled && isShown(f, values) && !(values[f.name] ?? '').trim())?.name
+    if (field) return field
+    if (confirmedMissing) return 'confirmedCtc'
   }
   const showGap = (name: string) => {
+    if (name === 'confirmedCtc') {
+      goTo('stages')
+      setTimeout(() => document.getElementById('stage-CONFIRMED-ctc')?.focus({ preventScroll: true }), 400)
+      return
+    }
     const section = SECTIONS.find((s) => s.fields.some((f) => f.name === name))
     if (section) goTo(section.id)
     setTimeout(() => document.getElementById(`field-${name}`)?.focus({ preventScroll: true }), 400)
@@ -449,9 +457,9 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
 
   // required fields still empty, per section - the step bar, the section badges and the footer show them
   const missing: Record<string, number> = Object.fromEntries(
-    SECTIONS.map((s) => [s.id, s.fields.map(prepare).filter((f) => f.required && isShown(f, values) && !(values[f.name] ?? '').trim()).length]),
+    SECTIONS.map((s) => [s.id, s.fields.map(prepare).filter((f) => f.required && isShown(f, values) && !(values[f.name] ?? '').trim()).length + (s.id === 'stages' && confirmedMissing ? 1 : 0)]),
   )
-  const hasRequired = (id: string) => SECTIONS.find((s) => s.id === id)!.fields.some((f) => f.required)
+  const hasRequired = (id: string) => id === 'stages' || SECTIONS.find((s) => s.id === id)!.fields.some((f) => f.required)
   const totalMissing = Object.values(missing).reduce((a, b) => a + b, 0)
   // a step is done (green tick) when its required fields are filled; a step with nothing required (Documents, After
   // acceptance) once every step before it is done
@@ -810,7 +818,8 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
                   workforceCategory: values.workforceCategory as Candidate['workforceCategory'] | '',
                 }}
                 disabled={accepted || approvalLocked}
-                warnUnset={ctc > 0 && (trainee || !!Number(values.probationMonths))}
+                requiredStages={accepted || approvalLocked ? [] : ['CONFIRMED']}
+                warnUnset={ctc > 0 && trainee}
               />
             )}
           </div>

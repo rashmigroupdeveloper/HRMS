@@ -2,7 +2,7 @@ import { ReplacementComparison } from '@/pages/onboarding/components/Replacement
 import { Check, FileText } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { stagesAfterFirst, UNSET_STAGE, unsetStages } from '@/lib/form-values'
+import { missingConfirmedPay, stagesAfterFirst, UNSET_STAGE, unsetStages } from '@/lib/form-values'
 import { client } from '@/lib/orpc'
 import { formatDate, formatDateTime, noticeText, openPdf } from '@/lib/utils'
 import { hiringMoney, type HiringReview } from './hiring-review'
@@ -17,16 +17,18 @@ export function HiringTerms({ row, readOnly = false }: { row: HiringReview; read
   const [loiError, setLoiError] = useState<string | null>(null)
   // the monthly breakup's sum, to the paisa (the user, 2026-12-13)
   const monthlyTotal = Math.round(row.pay.lines.reduce((sum, l) => sum + l.monthly, 0) * 100) / 100
-  // the CTC of each stage, the confirmed one too - the LOI may not mention it (the user, 2026-12-13); a later stage without
-  // a planned pay says so (optional, with a warning)
+  // the CTC of each stage, the confirmed one too - the LOI may not mention it (the user, 2026-12-13); a trainee's
+  // probation pay left unset says so; confirmed pay is required (the user, 2026-12-27)
   const trainee = row.employmentType === 'TRAINEE'
-  const unset = unsetStages({ trainee, probationMonths: row.terms.probationMonths, given: row.pay.stages.map((s) => s.stage) })
+  const given = row.pay.stages.map((s) => s.stage)
+  const unset = unsetStages({ trainee, probationMonths: row.terms.probationMonths, given })
+  const confirmedMissing = missingConfirmedPay(given)
   const stageRows: StageRow[] = [
     { label: trainee ? 'During training' : 'During probation', annual: row.pay.annual, performance: row.pay.performance, unset: null },
     ...stagesAfterFirst(trainee).flatMap((stage): StageRow[] => {
       const label = stage === 'PROBATION' ? 'During probation' : 'After confirmation'
       const s = row.pay.stages.find((p) => p.stage === stage)
-      return s ? [{ label, annual: s.annual, performance: s.performance, unset: null }] : unset.includes(stage) ? [{ label, annual: 0, performance: null, unset: UNSET_STAGE[stage] }] : []
+      return s ? [{ label, annual: s.annual, performance: s.performance, unset: null }] : unset.includes(stage) || (stage === 'CONFIRMED' && confirmedMissing) ? [{ label, annual: 0, performance: null, unset: stage === 'CONFIRMED' ? 'Required - not set on the offer' : UNSET_STAGE[stage] }] : []
     }),
   ]
   const terms = [

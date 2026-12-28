@@ -42,7 +42,7 @@ describe('approved positions linked to onboarding',()=>{
     input={title:'Approved executive vacancy',approvalReference:`AP-${company.code}`,approvedOn:new Date('2026-01-01'),...place,managerId:manager.id,hodId:hod.id,annualCtcMin:600000,annualCtcMax:900000,currency:'INR',openings:1}
     await prisma.employeeSalary.create({data:{employeeId:old.id,effectiveFrom:new Date('2026-01-01'),annualCtc:600000,performancePayAnnual:50000,currency:'INR',reason:'OTHER',...createdBy(0)}})
   })
-  const candidateInput=(approvedPositionId:number)=>({...masters,approvedPositionId,hiringReason:'NEW_POSITION' as const,firstName:'Synthetic candidate',mobile:'9000000501',personalEmail:'synthetic@demo.example',companyId:company.id,plantId:plant.id,departmentId:department.id,designationId,joiningType:'OVERSEAS' as const,employmentType:'PERMANENT' as const,workforceCategory:'WHITE_COLLAR' as const,annualCtc:720000,performancePayAnnual:60000,proposedJoiningDate:new Date('2099-01-15'),offerValidUntil:new Date('2099-01-10')})
+  const candidateInput=(approvedPositionId:number)=>({...masters,approvedPositionId,hiringReason:'NEW_POSITION' as const,firstName:'Synthetic candidate',mobile:'9000000501',personalEmail:'synthetic@demo.example',companyId:company.id,plantId:plant.id,departmentId:department.id,designationId,joiningType:'OVERSEAS' as const,employmentType:'PERMANENT' as const,workforceCategory:'WHITE_COLLAR' as const,annualCtc:720000,performancePayAnnual:60000,proposedJoiningDate:new Date('2099-01-15'),offerValidUntil:new Date('2099-01-10'),stagePays:[{stage:'CONFIRMED' as const,annualCtc:720000,performancePayAnnual:60000,salaryLines:[]}]})
   it('consumes resumed vacancy and candidate drafts only on successful creation', async () => {
     const viewer = { ...hr, accountId: -200000 - company.id }
     const vacancyKey = { kind: 'VACANCY' } as const
@@ -57,7 +57,7 @@ describe('approved positions linked to onboarding',()=>{
     const candidateKey = { kind: 'CANDIDATE' } as const
     const candidate = await drafts.save(viewer, candidateKey, { section: 'position', values: { approvedPositionId: String(position.id) } }, null)
     const offer = { ...candidateInput(position.id), draftRevision: candidate.revision }
-    await expect(candidatesService.createCandidate({ ...offer, annualCtc: 2 }, viewer)).rejects.toThrow('approved pay range')
+    await expect(candidatesService.createCandidate({ ...offer, annualCtc: 2, stagePays: [{ stage: 'CONFIRMED', annualCtc: 2, salaryLines: [] }] }, viewer)).rejects.toThrow('approved pay range')
     expect(await drafts.get(viewer, candidateKey)).toMatchObject({ revision: candidate.revision })
     expect(await candidatesService.createCandidate(offer, viewer)).toMatchObject({ status: 'DRAFT' })
     expect(await drafts.get(viewer, candidateKey)).toBeNull()
@@ -181,7 +181,7 @@ describe('approved positions linked to onboarding',()=>{
   })
   it('enforces designation, annual fixed CTC and replacement identity without exposing pay in recruiter lookup',async()=>{
     const p=await positions.createPosition(hr,input),base=candidateInput(p.id)
-    await expect(candidatesService.createCandidate({...base,annualCtc:900001},hr)).rejects.toThrow('approved pay range')
+    await expect(candidatesService.createCandidate({...base,annualCtc:900001,stagePays:[{stage:'CONFIRMED',annualCtc:900001,salaryLines:[]}]},hr)).rejects.toThrow('approved pay range')
     await expect(candidatesService.createCandidate({...base,designationId:999999999},hr)).rejects.toThrow('designation')
     await expect(candidatesService.createCandidate({...base,hiringReason:'REPLACEMENT'},hr)).rejects.toThrow('replaced employee ID')
     await expect(candidatesService.createCandidate({...base,hiringReason:'REPLACEMENT',replacementEmployeeCode:'MISSING'},hr)).rejects.toThrow('Replacement employee not found')

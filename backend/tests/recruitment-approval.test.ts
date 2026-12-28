@@ -80,6 +80,8 @@ describe('hiring approval: draft to CEO sign-off', () => {
       firstName:'QA candidate',lastName:company.code,mobile:'9000000500',personalEmail:'candidate-loi@demo.example',companyId:company.id,plantId:plant.id,departmentId:department.id,designationId:designation.id,
       joiningType:'OVERSEAS',employmentType:'PERMANENT',workforceCategory:'WHITE_COLLAR',annualCtc:2_400_000,
       proposedJoiningDate:new Date('2099-01-15'),offerValidUntil:new Date('2099-01-10'),
+      // above every probation pay these tests change to
+      stagePays:[{stage:'CONFIRMED',annualCtc:2_600_000,salaryLines:[]}],
     },hr,{managerId:same?hod.id:manager.id,hodId:hod.id})
     // the review's documents (2026-12-18): payslips
     await attachReviewPayslip(c.id)
@@ -192,6 +194,9 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect((await approverOptions(c.id,'hod','',hr)).suggested?.id).toBe(hod.id)
     await expect(offerLettersService.sendOffer(c.id,loi,hr)).rejects.toThrow('CEO approval')
     await expect(offerLettersService.sendOffer(c.id,offer,hr)).rejects.toThrow('CEO approval')
+    // the ATS packet has no confirmed pay: HR enters it before the review (the user, 2026-12-27)
+    await expect(submit(c.id,true)).rejects.toThrow('pay after confirmation')
+    await candidatesService.updateCandidate({ id: c.id, stagePays: [{ stage: 'CONFIRMED', annualCtc: 2_400_000, salaryLines: [] }] }, hr)
     const r = await submit(c.id,true)
     await progress('HIRING_REVIEW')
     // the manager is the HOD: one approval, at the HOD step - the manager step is skipped with why (2026-12-18)

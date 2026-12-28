@@ -80,10 +80,12 @@ function withTrailing(text: string, icon: React.ReactNode) {
   return <>{text.slice(0, cut)}<span className="whitespace-nowrap">{text.slice(cut)}{icon}</span></>
 }
 
-export function RecruitmentApprovalPanel({ id, view, error, loading, action, secondaryAction, onRetry, unsetStages = [] }: {
+export function RecruitmentApprovalPanel({ id, view, error, loading, action, secondaryAction, onRetry, unsetStages = [], missingConfirmed = false }: {
   id: number
-  // the later stages the offer has no planned pay for - sending warns (optional - the user, 2026-12-13)
+  // a trainee's probation pay left unset - sending warns (optional - the user, 2026-12-13)
   unsetStages?: StageKey[]
+  // confirmed pay missing - the review cannot be sent (the user, 2026-12-27)
+  missingConfirmed?: boolean
   view: View | undefined
   error: unknown
   loading: boolean
@@ -348,11 +350,12 @@ export function RecruitmentApprovalPanel({ id, view, error, loading, action, sec
           {skipPreview.map((text) => <p key={text} className="flex items-center gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm"><UserRoundCheck className="size-4 shrink-0" /> {text}</p>)}
           {hrHeadPick && ceoPick && hrHeadPick.id === ceoPick.id && <p className="text-sm text-negative-ink">{stages[2]} and {stages[3]} must be two different people.</p>}
           {view?.documentsMissing && <p className="flex items-start gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm text-warning-ink"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{view.documentsMissing} under Hiring review documents first.</p>}
+          {missingConfirmed && <p className="flex items-start gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm text-negative-ink"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />Enter the pay after confirmation with Edit → Stage pay before sending the review.</p>}
           {unsetStages.length > 0 && <p className="flex items-start gap-2 rounded-xl bg-gold-soft/55 p-3 text-sm text-warning-ink"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{unsetStages.map((s) => STAGE_TITLE[s]).join(' and ')} not set on the offer - reviewers see it as not set. Add it with Edit → Stage pay if it is decided.</p>}
           {row && !needsNew && <p className="text-xs text-muted-foreground">Changing a reviewer or the LOI template restarts approval.</p>}
           <FormError error={send.error} />
         </form>
-        <DialogFooter><DialogCancel disabled={send.isPending} /><Button type="submit" form={`hiring-approvers-${id}`} variant="gold" disabled={!manager || !hod || !hrHeadPick || !ceoPick || hrHeadPick.id === ceoPick.id || !!view?.documentsMissing || !loiId || (!needsNew && !changed)}>Submit for approval <ChevronRight aria-hidden /></Button></DialogFooter>
+        <DialogFooter><DialogCancel disabled={send.isPending} /><Button type="submit" form={`hiring-approvers-${id}`} variant="gold" disabled={!manager || !hod || !hrHeadPick || !ceoPick || hrHeadPick.id === ceoPick.id || !!view?.documentsMissing || missingConfirmed || !loiId || (!needsNew && !changed)}>Submit for approval <ChevronRight aria-hidden /></Button></DialogFooter>
         </>}
       </FormDialog>}
     </section>
