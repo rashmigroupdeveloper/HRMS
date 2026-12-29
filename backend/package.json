@@ -47,6 +47,7 @@
     "set:test-passwords": "node --conditions=development --import tsx scripts/set-test-passwords.ts",
     "rename-stored-files": "node --conditions=development --import tsx scripts/rename-stored-files.ts",
     "backfill-job-records": "node --conditions=development --import tsx scripts/backfill-job-records.ts",
+    "places:build": "node --conditions=development --import tsx scripts/build-places.ts",
     "check:api-tracker": "node --conditions=development --import tsx scripts/check-api-tracker.ts",
     "check:data-access": "node --conditions=development --import tsx scripts/check-data-access.ts",
     "test": "vitest run"

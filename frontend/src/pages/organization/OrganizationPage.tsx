@@ -1,12 +1,13 @@
 import { Navigate, useSearchParams } from 'react-router'
 import { organizationTabs } from './components/organization-tabs'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { FormError } from '@/components/FormError'
 import { PillTabsList, PillTabsTrigger } from '@/components/PillTabs'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
+import { countriesQuery, findPin } from '@/lib/places'
 import { cn, plantLabel } from '@/lib/utils'
 import { DepartmentHeadsTab } from './components/DepartmentHeadsTab'
 import { CompanyLogo } from '@/components/CompanyLogo'
@@ -94,6 +95,27 @@ export function OrganizationPage() {
   }
   // companies in use that miss employer details or their employee code series - a dot on the tab
   const companiesNeedingWork = (companies.data ?? []).filter((c) => c.isActive && (lacksEmployerDetails(c) || c.nextEmployeeNumber === null)).length
+
+  // the place library behind the address fields: a country's own regions and words, and the state of an Indian PIN code
+  const queryClient = useQueryClient()
+  const places = useQuery(countriesQuery()).data
+  const placesOf = (v: Record<string, string>) => places?.[v.countryCode || 'IN']
+  const regionPlaces = {
+    labelFor: (v: Record<string, string>) => placesOf(v)?.region,
+    suggestionsFor: (v: Record<string, string>) => placesOf(v)?.states.map((name) => ({ value: name, label: name })),
+  }
+  const postalLabel = (v: Record<string, string>) => placesOf(v)?.postal
+  const inIndia = (v: Record<string, string>) => (v.countryCode || 'IN') === 'IN'
+  const regionOfPin = async (pin: string) => {
+    const place = await findPin(queryClient, pin)
+    return place && ((v: Record<string, string>): Record<string, string> => (inIndia(v) ? { region: place.state } : {}))
+  }
+  // a work location's state decides professional tax and LWF: filled in while empty, never changed by a PIN code
+  const stateCodeOfPin = async (pin: string) => {
+    const state = (await findPin(queryClient, pin))?.state
+    const code = INDIAN_STATE_OPTIONS.find((o) => o.label === `${state} (${o.value})`)?.value
+    return code ? ((v: Record<string, string>): Record<string, string> => (inIndia(v) && !v.stateCode ? { stateCode: code } : {})) : undefined
+  }
 
   const nameOnly = (singular: string, api: NameOnlyApi) => ({
     singular,
@@ -270,12 +292,14 @@ export function OrganizationPage() {
                 defaultValue: 'IN',
                 clears: ['region'],
               },
-              { section: 'Address', name: 'region', label: 'State / region', required: true, optionsFor: regionChoices, placeholder: 'e.g. Dubai' },
+              { section: 'Address', name: 'region', label: 'State / region', required: true, optionsFor: regionChoices, ...regionPlaces, placeholder: 'e.g. Dubai' },
               {
                 section: 'Address',
                 name: 'postalCode',
                 label: 'PIN / postal code',
                 placeholder: 'e.g. 700017',
+                labelFor: postalLabel,
+                fillsLater: regionOfPin,
                 // abroad there may be no postal code
                 requiredWhen: (v) => (v.countryCode || 'IN') === 'IN',
                 hint: 'Required for India (6 digits)',
@@ -394,7 +418,9 @@ export function OrganizationPage() {
               { name: 'address', label: 'Address', multiline: true, wide: true, clearable: true },
               {
                 name: 'postalCode',
-                label: 'PIN code',
+                label: 'PIN / postal code',
+                labelFor: postalLabel,
+                fillsLater: stateCodeOfPin,
                 clearable: true,
                 hint: 'In India: 6 digits',
               },
@@ -528,8 +554,8 @@ export function OrganizationPage() {
                 defaultValue: 'IN',
                 clears: ['region'],
               },
-              { section: 'Address', name: 'region', label: 'State / region', optionsFor: regionChoices, placeholder: 'e.g. Dubai' },
-              { section: 'Address', name: 'postalCode', label: 'PIN / postal code', placeholder: 'e.g. 721301' },
+              { section: 'Address', name: 'region', label: 'State / region', optionsFor: regionChoices, ...regionPlaces, placeholder: 'e.g. Dubai' },
+              { section: 'Address', name: 'postalCode', label: 'PIN / postal code', placeholder: 'e.g. 721301', labelFor: postalLabel, fillsLater: regionOfPin },
             ]}
             toValues={(p) => ({
               companyId: String(p.company.id),

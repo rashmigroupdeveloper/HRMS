@@ -21,7 +21,7 @@ export function ApprovedPositionsPage() {
   const [search, setSearch] = useState('')
   const [includeClosed, setIncludeClosed] = useState(false)
   const [editing, setEditing] = useState<ApprovedPosition | 'new' | null>(null)
-  // a vacancy a candidate uses: only a Super Admin or Master Control edits it, its manager and HOD locked (2026-12-18)
+  // a vacancy a candidate uses: only a Super Admin or Master Control edits it (2026-12-18), its manager and HOD only Master Control (2026-12-29)
   const me = useCurrentUser().data
   const overrides = Boolean(me?.isSuperAdmin || me?.canMasterControl)
   const { can, covers } = useAccess()

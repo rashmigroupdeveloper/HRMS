@@ -698,7 +698,12 @@ export async function updateCandidate({ id, expectedUpdatedAt, salaryLines, stag
       conflict('This candidate changed. Refresh to compare your edits with the latest details.')
     }
     await assertMayChange(fresh, changed, master, tx)
-    if (changes.approvedPositionId && changes.approvedPositionId !== fresh.approvedPositionId && fresh.loiNumber) conflict('An issued letter reserves its approved vacancy. Withdraw this candidate and create a new candidate for a different vacancy.')
+    // an issued letter reserves a seat: only Master Control moves it, to a vacancy with one free (the user, 2026-12-29);
+    // the hiring review is then sent again for the new vacancy (keepReviewInPlace)
+    if (changes.approvedPositionId && changes.approvedPositionId !== fresh.approvedPositionId && fresh.loiNumber) {
+      if (!master) conflict('An issued letter reserves its approved vacancy - only Master Control can move this candidate to a different vacancy.')
+      await approvedPositionsService.assertCapacity(changes.approvedPositionId, id, tx)
+    }
     const vacancyTermsChanged = ['approvedPositionId', 'companyId', 'plantId', 'departmentId', 'designationId', 'gradeId', 'workLocationId', 'positionId', 'annualCtc', 'ctcCurrency', 'hiringReason'].some(k => k in changes) || replacementEmployeeCode !== undefined || stagesChanged
     const approved = vacancyTermsChanged && (changes.approvedPositionId || fresh.approvedPositionId) ? await approvedPositionsService.validateCandidate(viewer, {
       approvedPositionId: changes.approvedPositionId ?? fresh.approvedPositionId,

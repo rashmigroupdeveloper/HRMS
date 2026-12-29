@@ -50,7 +50,7 @@ async function schedule(at?: number) {
   })
 }
 const refused = 'Allow notifications in device settings to receive reminders.'
-async function askToNotify() {
+export async function askToNotify() {
   const n = await import('expo-notifications')
   if ((await n.getPermissionsAsync()).granted) return true
   // Android 13 and later shows its question only once the app has a channel.

@@ -126,6 +126,7 @@ export function FieldInput({
             onChange={onChange}
             options={field.options ?? []}
             allowCustom={field.allowCustom}
+            keepTyped={field.keepTyped}
             create={field.create}
             disabled={off}
             placeholder={field.placeholder ?? (field.allowCustom ? 'Type or pick…' : 'Type to search…')}

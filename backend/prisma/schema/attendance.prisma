@@ -453,6 +453,91 @@ enum PunchSource {
   @@map("punch_source")
 }
 
+// How someone may punch from the mobile app or the website (the user, 2026-12-29 - Attendance setup > Geofencing). The
+// biometric machines work whatever this says.
+enum PunchMode {
+  // no mobile punches - biometric only
+  OFF
+  // each punch is made inside the assigned work location's fence
+  GEOFENCED
+  // punch in anywhere from the mobile app, the route is recorded until the punch out (TrackingSession)
+  TRACKED
+
+  @@map("punch_mode")
+}
+
+// One employee's own punch mode, winning over their work location's (`WorkLocation.punchMode`). No row = follows the
+// location. Not dated: it only decides whether the next punch is taken, never how a past day is judged.
+model EmployeePunchMode {
+  id          Int       @id @default(autoincrement())
+  employeeId  Int       @unique @map("employee_id")
+  mode        PunchMode
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int       @map("created_by_id")
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int       @map("updated_by_id")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("employee_punch_modes")
+}
+
+enum TrackingEnd {
+  // the employee punched out
+  PUNCHED_OUT
+  // nobody punched out: stopped by the system 16 hours after the punch in. No punch is made up - the day needs review
+  STOPPED
+
+  @@map("tracking_end")
+}
+
+// Tracked duty (approved by the user, 2026-12-29): one stretch from a tracked employee's punch in to their punch out,
+// while the mobile app records the route. Who ended it is `endReason` (the employee, or the system).
+model TrackingSession {
+  id         Int          @id @default(autoincrement())
+  employeeId Int          @map("employee_id")
+  // the punch in's and the punch out's own times (the server's clock)
+  startedAt  DateTime     @map("started_at") @db.Timestamptz(3)
+  endedAt    DateTime?    @map("ended_at") @db.Timestamptz(3)
+  endReason  TrackingEnd? @map("end_reason")
+
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int      @map("created_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int      @map("updated_by_id")
+
+  employee Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  points   TrackingPoint[]
+
+  @@index([employeeId, startedAt])
+  @@index([endedAt, startedAt])
+  @@map("tracking_sessions")
+}
+
+// The route: where the phone was during one tracked stretch. The only employee GPS coordinates kept, deleted after 90
+// days by a job, and left out of the change history (core/audit - it is never deleted) - the user, 2026-12-29.
+model TrackingPoint {
+  id             Int      @id @default(autoincrement())
+  sessionId      Int      @map("session_id")
+  // the phone's clock when it was there: points kept offline arrive later
+  capturedAt     DateTime @map("captured_at") @db.Timestamptz(3)
+  latitude       Float
+  longitude      Float
+  accuracyMeters Float    @map("accuracy_meters")
+
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int      @map("created_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int      @map("updated_by_id")
+
+  session TrackingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  // the same point sent twice is kept once
+  @@unique([sessionId, capturedAt])
+  @@index([capturedAt])
+  @@map("tracking_points")
+}
+
 // Raw direction approved 2026-12-03 from the Recognition Logs sample. UNKNOWN is an unlabelled new
 // punch; null on Punch is reserved for timestamp-only history, whose original calculation is retained.
 enum PunchDirection {
@@ -487,7 +572,7 @@ model PunchUpload {
 // (mobile, a file without Device Name) is one per code + time (the index is NULLS NOT DISTINCT, in the migration). Raw data - not in the change history
 // (the upload is). employeeId null: historical unplaced code; new imports require a known employee.
 model Punch {
-  // Self-service evidence only. Do not retain the employee's coordinates.
+  // Self-service evidence only. Do not retain the employee's coordinates (a tracked punch's place is a TrackingPoint).
   workLocationId Int? @map("work_location_id")
   workLocation WorkLocation? @relation(fields: [workLocationId], references: [id], onDelete: Restrict)
   distanceMeters Float? @map("distance_meters")

@@ -1,0 +1,56 @@
+# EAS upload exclusions. This file replaces every .gitignore, so those rules are copied first.
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+*.tsbuildinfo
+
+# Generated Prisma client (rebuilt by `npm run db:generate`)
+backend/src/generated/
+backend/var/storage/
+
+# Environment files (commit only the .example versions)
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Real company data (salaries, employee lists, punches) - never committed (the user, 2026-11-24): it lives in private/
+private/
+/Payslip/
+/Payslip*.pdf
+/Letter Head/
+/LOGO/
+/*.xlsx
+/*.xls
+/*.csv
+
+# Uploaded / stored files
+backend/storage/
+backend/storage-test/
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.local
+
+# Locally generated private keys must never enter Git
+/*.pem
+
+# From mobile/.gitignore. Prefixed because this root file replaces subdirectory gitignores.
+mobile/.expo/
+mobile/ios/
+mobile/android/
+
+# Documented Expo rule: exclude the shallow Git metadata from the project archive.
+.git

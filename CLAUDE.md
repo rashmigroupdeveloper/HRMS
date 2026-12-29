@@ -21,6 +21,7 @@ Every file you create, edit, or move must fit the structure below.
 ```
 HRMS_NEW/
 ├─ mobile/                      Expo + React Native self-service and role workspaces. Signed-in and sample mode share one interface, separate package and lockfile
+├─ .easignore                   (added 2026-12-29) EAS upload exclusions: copies .gitignore, plus Git history and the mobile native folders
 ├─ .github/workflows/deploy.yml   (added 2026-12-10) the only CI / deploy file: a push to the `release` branch runs the
 │                     section 6 checks except the tests (run those locally), then deploys that commit to the cPanel server over SSH (steps inline - no
 │                     deploy scripts or PM2 file in the repo); server addresses and keys are GitHub secrets only
@@ -134,6 +135,7 @@ frontend/src/
 ├─ app/                          router.tsx (every page registered here), query-client.ts
 ├─ lib/                          orpc.ts (typed API client), utils.ts, form-values.ts (field-list forms),
 │                                choices.ts (dropdown lists used by several pages: countries, states, banks...),
+│                                places.ts (2026-12-29: the place library - states, cities, PIN codes from public/places/),
 │                                sheet-columns.ts (the choices of the shared "what is each column" table),
 │                                pretend-clock.ts (development only, 2026-12-09: the browser follows the pretend date)
 ├─ hooks/                        (when needed) hooks used by several features
@@ -181,6 +183,7 @@ frontend/src/
 | New environment variable | zod schema in `core/config/env.ts` + `backend/.env.example` |
 | New page | `frontend/src/pages/<feature>/<Name>Page.tsx` + route in `app/router.tsx` under `/ess/` (Employee self-service) or `/manage/` (the role portal), or both (section 5). Read `Crextio-HR-Dashboard-DESIGN.md` first and implement with `frontend/src/index.css` tokens |
 | UI primitive (dialog, table, input...) | `npx shadcn@latest add <name>` (run in `frontend/`) -> `components/ui/` |
+| An address in a form (country, state / province, city, PIN code) | web: `components/AddressFields.tsx` over the place library `lib/places.ts` (2026-12-29); mobile: `mobile/Places.tsx`. The lists are static files in `frontend/public/places/` (GeoNames, CC BY 4.0 - keep its README's credit), made only by `npm run places:build -w backend` - never edited by hand, no table, no API. Suggestions only: any text may be typed, except an Indian state |
 | Loading placeholder (skeleton) for a page or section | the skeleton of that page's own layout -> `components/skeletons/<feature>/<Name>Skeleton.tsx` (not in `pages/<feature>/components/` - the user, 2026-11-21); the skeleton of UI several modules share -> `components/skeletons/common/`; built on `ui/skeleton` (section 5) - never `animate-pulse` boxes drawn in a page |
 | Component for one feature | `frontend/src/pages/<feature>/components/` |
 | Component for several features | `frontend/src/components/` |
@@ -253,7 +256,8 @@ frontend/src/
   attendance days, a pay run's people / salary copy (payroll stage 2, decided 2026-11-26 - each refresh is recorded
   on the run instead) and a pay run's days and worked-out lines (stage 3, approved 2026-11-27 - its copy of the locked
   attendance and the amounts worked out from it; each working-out is recorded on the run) and a run's arrear notes (stage
-  7, approved with the table 2026-11-28 - rebuilt with its pay, like its lines). People's decisions are never left out;
+  7, approved with the table 2026-11-28 - rebuilt with its pay, like its lines). A tracked employee's GPS points (`TrackingPoint`, approved
+ 2026-12-29) are left out because they are deleted after 90 days and the history never is. People's decisions are never left out;
   adding a model there needs the user's approval.
 - **Stored files - findable without the database** (decided 2026-11-13). Every file in file storage (uploads,
   generated PDFs, images) is named so that, if the database is lost, a person can still tell from the folder and file
@@ -1669,10 +1673,10 @@ from the candidate form's searchable Position field - Onboarding Edit may add on
 retiring stay with group-wide Organization Edit); a name differing only in case or spacing is refused. Candidates whose LOI
 went out before are left as they are (offer and joining not checked); older candidates without a position print and join
 with the vacancy's. Performance pay
-is separate. A vacancy a candidate uses is changed only by an active Super Admin or verified Master Control (the user, 2026-12-18 - replaces "used approved terms are immutable"); its reporting manager and HOD stay. Its candidates' reviews record the change and keep their place, their approvers who already approved are e-mailed, and a candidate that no longer fits is flagged ("No longer matches the approved vacancy"), never blocked by the edit - though changing that candidate's terms or sending its review again checks the vacancy as usual.
+is separate. A vacancy a candidate uses is changed only by an active Super Admin or verified Master Control (the user, 2026-12-18 - replaces "used approved terms are immutable"); its reporting manager and HOD only by verified Master Control (the user, 2026-12-29 - replaces "they stay"): a review already sent keeps the people it names, one sent later follows the vacancy, and joining takes the vacancy's manager. Its candidates' reviews record the change and keep their place, their approvers who already approved are e-mailed, and a candidate that no longer fits is flagged ("No longer matches the approved vacancy"), never blocked by the edit - though changing that candidate's terms or sending its review again checks the vacancy as usual.
 Closing requires issued-letter candidates to complete or withdraw first. Closing/reopening has optimistic version
-checks; ordinary candidate contact/date edits do not revalidate vacancy intake. An issued letter cannot be reassigned
-to another position. Serialized LOI issuance reserves an opening; joined hires fill it; closed outcomes release it.
+checks; ordinary candidate contact/date edits do not revalidate vacancy intake. Only Master Control moves a
+candidate with an issued letter to another vacancy, one with a free opening; its hiring review is then sent again (the user, 2026-12-29). Serialized LOI issuance reserves an opening; joined hires fill it; closed outcomes release it.
 Joining rechecks capacity and copies the approved manager, position (the candidate's own, else the vacancy's - 2026-12-18), cost centre and OUMIS while keeping legal employer; the HOD named on the hiring review (else the vacancy's) becomes the employee's chosen HOD (2026-12-23 - "A chosen HOD per employee").
 Salary evidence uses the old employee's salary effective on their leaving date if past, otherwise today, and is frozen
 with the candidate proposal in the shared encrypted ApprovalSubmission. Returning a review preserves that snapshot;
@@ -1688,8 +1692,20 @@ Group-wide Organization Edit sets or clears the entire WorkLocation fence. Joini
 actual joining date and signed form day (IST fallback). An employee inherits the offer's work location.
 Mobile punches use that employee's current active site, never a client-chosen employee or site. Validate freshness
 and the entire accuracy circle server-side. Save server time, direction, MOBILE, site, distance and accuracy,
-never employee GPS coordinates or selfies. Recalculate under the import and attendance locks in one transaction.
+never employee GPS coordinates (except tracked duty's, below) or selfies. Recalculate under the import and attendance locks in one transaction.
 The attendance overview follows the employee's local day and cycle. Existing biometric sources remain independent.
+**Punch types (the user, 2026-12-29, `attendance/geofencing/`, Attendance setup > Geofencing):** each work location has a
+`punchMode` (OFF or GEOFENCED; GEOFENCED by default, so existing fences keep working), set by Attendance setup Edit for all
+companies. An employee's own `EmployeePunchMode` wins over it, set one or many at once by Attendance setup Edit covering each.
+**Tracked duty (the user, 2026-12-29, `attendance/tracking/`):** a TRACKED employee punches in anywhere, from the mobile
+app only (`attendance.tracking.punch`), and the app records the route until the punch out: `TrackingSession`, one at a
+time, and its `TrackingPoint`s, which may arrive late when the phone was offline. Nobody punched out: it stops 16 hours
+after the punch in, with no punch made up. **GPS coordinates are saved for TRACKED employees only, between the two
+punches**, deleted after 90 days by a job and left out of the change history (`SKIP_MODELS`, approved with the tables);
+they may be seen by Attendance View covering the employee, their reporting managers and themselves. Every other mobile
+punch still saves no coordinates. The app (`mobile/Duty.ts`) uses "While using the app" permission with a visible
+notification, never "Allow all the time", and says what is recorded before each start. The privacy notice says the same,
+in `PrivacyPage.tsx` and `frontend/public/privacy.html`: change all three together.
 
 ### Announcements (the user, 2026-12-16)
 

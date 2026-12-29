@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 666**
+**Total APIs: 672**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -340,6 +340,12 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 480 | `attendance.punches.recalculate` | Attendance setup: Edit, every employee in source | Retry open-day calculation without importing again |
 | 589 | `attendance.recalculations.list` | Attendance setup: View | days being worked out again in the background - waiting, running, failed or just done |
 | 590 | `attendance.recalculations.retry` | Attendance setup: Edit (the one who made the change, or the whole group) | tries a failed background recalculation again from where it stopped |
+| 667 | `attendance.geofencing.sites` | Attendance setup: View | each work location's mobile punch type and whether its fence is set |
+| 668 | `attendance.geofencing.setSites` | Attendance setup: Edit (all companies) | sets the mobile punch type of work locations |
+| 669 | `attendance.geofencing.people` | Attendance setup: View | the mobile punch type that applies to each employee |
+| 670 | `attendance.geofencing.setPeople` | Attendance setup: Edit covering each employee | gives employees a punch type of their own, or lets them follow their location |
+| 671 | `attendance.tracking.punch` | Employee self-service | Punch In or Out on tracked duty, anywhere, from the mobile app |
+| 672 | `attendance.tracking.addPoints` | Employee self-service | sends the route recorded on one's own tracked duty |
 | 588 | `attendance.punches.mobile` | Employee self-service | Punch In or Out inside the assigned site |
 | 201 | `attendance.punches.upload` | Attendance setup: Edit | Import a reviewed export from the biometric machines |
 | 202 | `attendance.punches.uploads` | Attendance setup: View | the earlier uploads |
@@ -2440,8 +2446,8 @@ On screen these are "Approved vacancies" (renamed 2026-12-11, page `/manage/appr
 - **Scope:** Onboarding View/Edit at existing legal placement, plus Edit at new placement; same master rules as create.
 - **Input:** Full position fields (not `draftRevision`) plus required `id` and `expectedUpdatedAt: Date`.
 - **Returns:** Updated single-position projection.
-- **What it does:** Corrects approval terms. A vacancy a candidate uses is changed only by an active Super Admin or verified Master Control (the user, 2026-12-18 - replaces "used terms are immutable"); its reporting manager and HOD stay (`409`). Each of its candidates' hiring reviews (waiting or approved) records the change (`RecruitmentChange`, "Approved vacancy changed: ..." - the CTC range only "raised" / "lowered") and keeps its place; the approvers of a waiting review who already approved are e-mailed. A candidate that no longer fits is flagged on `candidates.recruitment.view` (`vacancyMismatch`), never blocked by the edit. Serialized optimistic version check prevents lost updates.
-- **Errors:** 404 missing/outside View; 403 no Edit; 409 stale version, a used vacancy edited by someone else, or its manager / HOD changed; 400 create validation rules.
+- **What it does:** Corrects approval terms. A vacancy a candidate uses is changed only by an active Super Admin or verified Master Control (the user, 2026-12-18 - replaces "used terms are immutable"); its reporting manager and HOD only by verified Master Control (the user, 2026-12-29 - replaces "they stay"; `409` for a Super Admin). A review already sent keeps the manager and HOD it names; one sent later follows the vacancy. Each of its candidates' hiring reviews (waiting or approved) records the change (`RecruitmentChange`, "Approved vacancy changed: ..." - the CTC range only "raised" / "lowered") and keeps its place; the approvers of a waiting review who already approved are e-mailed. A candidate that no longer fits is flagged on `candidates.recruitment.view` (`vacancyMismatch`), never blocked by the edit. Serialized optimistic version check prevents lost updates.
+- **Errors:** 404 missing/outside View; 403 no Edit; 409 stale version, a used vacancy edited by someone else, or its manager / HOD changed by anyone but Master Control; 400 create validation rules.
 
 ### `candidates.approvedPositions.close`
 - **HTTP:** `POST /api/rpc/candidates/approvedPositions/close` · **Code:** `backend/src/modules/candidates/approved-positions/`
@@ -2612,7 +2618,7 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Work location and position (2026-12-18):** `workLocationId` and `positionId` take a number, never `null` - once given
   they are only changed; a candidate from before may still have none. A changed vacancy term (these two included) checks
   that both are given and match the vacancy (`400`).
-- **Approved position rules (2026-12-08):** changed vacancy terms are revalidated against the linked approval; issued letters cannot switch to another vacancy. Contact/date-only edits preserve existing history without re-resolving the replacement employee. Historical unlinked rows remain nullable until explicitly linked for a new review. New position clears replacement identity; replacements require an exact scoped HRMS code.
+- **Approved position rules (2026-12-08):** changed vacancy terms are revalidated against the linked approval; only Master Control moves a candidate with an issued letter to another vacancy (the user, 2026-12-29; `409` for anyone else, or when it has no free opening), and the hiring review is then sent again. Contact/date-only edits preserve existing history without re-resolving the replacement employee. Historical unlinked rows remain nullable until explicitly linked for a new review. New position clears replacement identity; replacements require an exact scoped HRMS code.
 - **What it does** (depends on the status):
   - `DRAFT`: anything can change.
   - `OFFERED`: person details (salutation, names, mobile, email, address), `joiningFormOnAcceptance` and
@@ -4705,7 +4711,7 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **Access:** any logged-in employee.
 - **Scope:** not limited by data access - the caller's own (and the sizes of their reporting tree and of their HOD department).
 - **Input:** none
-- **Returns:** `{ today, mobileSite (name, radiusMeters and timezone for eligible self-service users, otherwise null), teamSize, directReports, departmentSize, currentMonth {year, month} (the attendance month today is in - 26th to 25th, 2026-11-22), cycleStartDay (the day an attendance month starts, 1-28 - the month placeholder draws its real days), shiftChangeEnabled (whether one may ask for a shift change - the group-wide switch, 2026-12-16), canSeeAll, canEdit }` - `today` the viewer's day (`{ date, employed, status, autoStatus, planned (WORK | WEEKLY_OFF | HOLIDAY), holiday, holidayHalf, rostered, shift {id, code, name}, inAt, outAt ("09:04", the work location's clock), punchCount, workedMinutes, lateMinutes, earlyMinutes, note, correction }` without the correction, plus `corrected` and `shiftHours` (2026-11-27, the home page's day card: `{ start, end ("09:00", the work location's clock), startsAt, endsAt (instants) }` - when the day's working part runs, a night shift ending the next day, a day of one half only to / from its split, as the punches are judged; null on a weekly off or holiday) and `notTracked` (2026-11-27: the person's attendance is not tracked on the day - from the marker itself, before the day is worked out)); `teamSize` the size of their reporting tree; `directReports` (2026-11-27) how many report to them directly - the self-service home shows only those; `departmentSize` (2026-11-18) how many employees they are the HOD of; the "Team attendance" menu item and page show when either is above 0 or `canSeeAll` (2026-11-22); (Shift changes to decide are on the Approvals page since 2026-11-22.)
+- **Returns:** `{ today, mobileSite (name, radiusMeters and timezone for eligible self-service users, otherwise null), trackedDuty (null: not on tracked duty; else `{ session: { id, startedAt, stopsAt } | null }`, the one running now - 2026-12-29), teamSize, directReports, departmentSize, currentMonth {year, month} (the attendance month today is in - 26th to 25th, 2026-11-22), cycleStartDay (the day an attendance month starts, 1-28 - the month placeholder draws its real days), shiftChangeEnabled (whether one may ask for a shift change - the group-wide switch, 2026-12-16), canSeeAll, canEdit }` - `today` the viewer's day (`{ date, employed, status, autoStatus, planned (WORK | WEEKLY_OFF | HOLIDAY), holiday, holidayHalf, rostered, shift {id, code, name}, inAt, outAt ("09:04", the work location's clock), punchCount, workedMinutes, lateMinutes, earlyMinutes, note, correction }` without the correction, plus `corrected` and `shiftHours` (2026-11-27, the home page's day card: `{ start, end ("09:00", the work location's clock), startsAt, endsAt (instants) }` - when the day's working part runs, a night shift ending the next day, a day of one half only to / from its split, as the punches are judged; null on a weekly off or holiday) and `notTracked` (2026-11-27: the person's attendance is not tracked on the day - from the marker itself, before the day is worked out)); `teamSize` the size of their reporting tree; `directReports` (2026-11-27) how many report to them directly - the self-service home shows only those; `departmentSize` (2026-11-18) how many employees they are the HOD of; the "Team attendance" menu item and page show when either is above 0 or `canSeeAll` (2026-11-22); (Shift changes to decide are on the Approvals page since 2026-11-22.)
 - **What it does:** Today and cycle use the assigned work-location clock. Supplies what the attendance pages, the menu (whether "Team attendance" shows) and the home page's "Today" card need first.
 - **Errors:** `401`.
 
@@ -5246,13 +5252,67 @@ come with payroll; leave and on-duty / missed-punch requests with their modules.
 - **What it does:** Legacy retained unmatched-code queue; new imports require a known employee first.
 - **Errors:** UNAUTHORIZED, FORBIDDEN area.
 
+### `attendance.geofencing.sites`
+- **HTTP:** `POST /api/rpc/attendance/geofencing/sites` · **Code:** `backend/src/modules/attendance/geofencing/`
+- **Access:** Attendance setup: View.
+- **Scope:** not limited by data access (one list of work locations for every company).
+- **Input:** none.
+- **Returns:** `[{ id, name, isActive, mode (OFF | GEOFENCED | TRACKED), radiusMeters | null, hasFence }]`, active first, by name. No coordinates.
+- **What it does:** the punch type of everyone assigned to each work location (2026-12-29). The fence itself is changed with `organization.workLocations.update`.
+- **Errors:** `401`, `403`.
+
+### `attendance.geofencing.setSites`
+- **HTTP:** `POST /api/rpc/attendance/geofencing/setSites` · **Code:** `backend/src/modules/attendance/geofencing/`
+- **Access:** Attendance setup: Edit.
+- **Scope:** shared by every company: Edit for all companies (`assertGroupWide`).
+- **Input:** `{ workLocationIds: number[] (1-500), mode: OFF | GEOFENCED | TRACKED }`; strict.
+- **Returns:** `{ changed }`.
+- **What it does:** sets the punch type of these work locations, all or none. Applies from the next punch.
+- **Errors:** `400`, `401`, `403`, `404` an unknown work location.
+
+### `attendance.geofencing.people`
+- **HTTP:** `POST /api/rpc/attendance/geofencing/people` · **Code:** `backend/src/modules/attendance/geofencing/`
+- **Access:** Attendance setup: View.
+- **Scope:** the employees inside the viewer's Attendance setup View data access (`scopeOf` - employed today).
+- **Input:** `{ search?, companyIds?, departmentIds?, workLocationIds?, mode? (the one that applies), own? (true: with a type of their own; false: following their location), page (1), pageSize (50, at most 100) }`; strict.
+- **Returns:** `{ total, items: [{ employeeCode, name, company, department | null, workLocation | null, ownMode | null, mode, cannotPunch (NO_LOCATION | NO_FENCE | null) }] }`, by employee code.
+- **What it does:** the punch type that applies to each employee: their own, else their work location's, else OFF.
+- **Errors:** `400`, `401`, `403`.
+
+### `attendance.geofencing.setPeople`
+- **HTTP:** `POST /api/rpc/attendance/geofencing/setPeople` · **Code:** `backend/src/modules/attendance/geofencing/`
+- **Access:** Attendance setup: Edit.
+- **Scope:** every employee named is checked (`assertAttendanceEdit`): outside the View range `404`, View only `403`; nothing is saved for anyone when one fails.
+- **Input:** `{ employeeCodes: string[] (1-2000), mode: OFF | GEOFENCED | TRACKED | null (null: follow the work location) }`; strict.
+- **Returns:** `{ changed }`.
+- **What it does:** gives these employees a punch type of their own, or takes it away. Applies from the next punch; past days are not changed.
+- **Errors:** `400`, `401`, `403`, `404` unknown employee code.
+
+### `attendance.tracking.punch`
+- **HTTP:** `POST /api/rpc/attendance/tracking/punch` · **Code:** `backend/src/modules/attendance/tracking/`
+- **Access:** Employee self-service only.
+- **Scope:** the logged-in employee only; no employee supplied by the client.
+- **Input:** as `attendance.punches.mobile` (`accuracyMeters` at most 10,000); strict.
+- **Returns:** `{ direction, time (local HH:mm), session: { id, stopsAt } | null }` - `session` on a punch in.
+- **What it does:** tracked duty (2026-12-29): for an employee whose punch type is TRACKED. IN saves the punch and starts a `TrackingSession`; OUT saves the punch and ends it (allowed while one runs even if the type was changed). The place of each punch is saved as a route point, never on the punch. Recalculates attendance in the same transaction.
+- **Errors:** `400` stale reading or closed attendance period, `401`, `403` role portal or not on tracked duty, `409` already on tracked duty, or the same punch within a minute.
+
+### `attendance.tracking.addPoints`
+- **HTTP:** `POST /api/rpc/attendance/tracking/addPoints` · **Code:** `backend/src/modules/attendance/tracking/`
+- **Access:** Employee self-service only.
+- **Scope:** the logged-in employee's own tracked duty; anyone else's reads as `404`.
+- **Input:** `{ sessionId, points: [{ capturedAt, latitude, longitude, accuracyMeters }] (1-200) }`; strict.
+- **Returns:** `{ saved, open }` - `open` false: the app stops recording.
+- **What it does:** saves route points, also after the punch out (kept offline). Points outside the duty's times, in the future or older than 90 days are dropped; the same point sent twice is kept once. Jobs: `attendance.stopOverdueTracking` ends a duty 16 hours after its punch in; `attendance.deleteOldRoutes` deletes points after 90 days.
+- **Errors:** `400`, `401`, `403` role portal, `404`.
+
 ### `attendance.punches.mobile`
 - **HTTP:** `POST /api/rpc/attendance/punches/mobile` · **Code:** `backend/src/modules/attendance/punches/`
 - **Access:** Employee self-service only.
 - **Scope:** the logged-in employee only, active or on notice and employed on the work-location day. No employee or site supplied by the client.
 - **Input:** all required. `direction` IN or OUT, numeric `latitude` −90…90 and `longitude` −180…180, positive number `accuracyMeters`, Date `capturedAt` within 60 seconds past to 5 seconds ahead.
 - **Returns:** `{ direction, time }` with local HH:mm.
-- **What it does:** checks the reported accuracy circle against the active assigned fence. Records server time, MOBILE source, site ID, distance and accuracy only, recalculating open attendance in the same transaction.
+- **What it does:** checks that the punch type that applies to the employee is GEOFENCED (`attendance.geofencing.*`), then the reported accuracy circle against the active assigned fence. Records server time, MOBILE source, site ID, distance and accuracy only, recalculating open attendance in the same transaction.
 - **Errors:** 400 invalid, stale or uncertain reading, closed attendance period per attendance lock rules, 401 signed out, 403 role portal, unavailable site or outside radius, 409 repeated direction within a minute or conflicting punch.
 
 ### `attendance.punches.addManual`

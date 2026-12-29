@@ -28,6 +28,7 @@ import { client, orpc } from '@/lib/orpc'
 import { cn, formatDate, formatDoneBy, fromDateInput, toDateInput, todayDay, plantLabel } from '@/lib/utils'
 import { FILTER_SEARCH, FILTER_SELECT, segment, SEGMENTS, SETUP_ICONS, SETUP_PARTS, UPLOAD_HINT, UPLOAD_SUMMARY, UPLOAD_TITLE, type Shift, WEEKDAYS } from './labels'
 import { AppliesFrom, UpcomingPill } from './AppliesFrom'
+import { GeofencingSetup } from './GeofencingSetup'
 import { HolidayListDrawer, type HolidayListStart } from './HolidayListDrawer'
 import { NotTrackedChangeDrawer, NotTrackedDrawer, type NotTrackedMarker } from './NotTrackedDrawer'
 import { HolidayListsSetup } from './HolidayListsSetup'
@@ -73,6 +74,7 @@ export function SetupView() {
       {part === 'policies' && <PoliciesSetup />}
       {part === 'regularization' && <RegularizationPoliciesSetup />}
       {part === 'assign' && <Schedules canEdit={canEdit} />}
+      {part === 'geofencing' && <GeofencingSetup />}
       {part === 'roster' && <RosterView />}
       {part === 'holidays' && (
         <>

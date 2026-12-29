@@ -478,13 +478,23 @@ export async function linkUnmatched({ code, employeeCode }: { code: string; empl
 }
 
 
-async function assignedSite(viewer: CurrentUser, now: Date, db?: DbClient) {
-  const person = await punchesRepository.mobilePlacement(viewer.employeeId, db)
-  const site = person?.workLocation
-  if (!person || !site?.isActive || site.latitude === null || site.longitude === null || !site.radiusMeters) return null
-  const day = localDay(now, site.timezone)
+// Where an employee stands for punching from the phone now: their location, its local day and the punch type that applies -
+// their own, else their location's (Attendance setup > Geofencing, 2026-12-29). Null: not employed that day.
+export async function mobileStanding(employeeId: number, now: Date, db?: DbClient) {
+  const person = await punchesRepository.mobilePlacement(employeeId, db)
+  if (!person) return null
+  const site = person.workLocation
+  const timezone = site?.timezone ?? DEFAULT_ZONE
+  const day = localDay(now, timezone)
   if (!['ACTIVE', 'ON_NOTICE'].includes(person.status) || person.dateOfJoining > day || (person.dateOfLeaving && person.dateOfLeaving < day)) return null
-  return { ...site, latitude: site.latitude, longitude: site.longitude, radiusMeters: site.radiusMeters, day, employeeCode: person.employeeCode }
+  return { site, timezone, day, employeeCode: person.employeeCode, mode: person.punchMode?.mode ?? site?.punchMode ?? 'OFF' }
+}
+
+async function assignedSite(viewer: CurrentUser, now: Date, db?: DbClient) {
+  const standing = await mobileStanding(viewer.employeeId, now, db)
+  const site = standing?.site
+  if (!site?.isActive || site.latitude === null || site.longitude === null || !site.radiusMeters || standing?.mode !== 'GEOFENCED') return null
+  return { ...site, latitude: site.latitude, longitude: site.longitude, radiusMeters: site.radiusMeters, day: standing.day, employeeCode: standing.employeeCode }
 }
 
 export async function mobileSite(viewer: CurrentUser, now: Date) {
@@ -503,29 +513,43 @@ function distanceBetween(a: Coordinates, b: Coordinates) {
   return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, h)))
 }
 
+// One punch from the phone at a time (the import and month locks), at the server's time, from a reading just taken
+export async function holdMobilePunch(capturedAt: Date, tx: DbClient) {
+  await punchesRepository.holdImport(tx)
+  await locksRepository.holdState(tx)
+  const punchedAt = new Date()
+  const age = punchedAt.getTime() - capturedAt.getTime()
+  if (age < -5000 || age > 60_000) throw new ORPCError('BAD_REQUEST', { message: 'Get a fresh location and check your phone clock.' })
+  return punchedAt
+}
+
+// Saves the punch (never its coordinates) and works the days around it out again
+export async function saveMobilePunch(
+  punch: { employeeId: number; employeeCode: string; direction: 'IN' | 'OUT'; punchedAt: Date; day: Date; timezone: string; workLocationId: number | null; distanceMeters: number | null; accuracyMeters: number },
+  tx: DbClient,
+) {
+  const { day, timezone, ...row } = punch
+  await daysService.assertOpenDays([day], await daysService.loadLockState(tx))
+  const recent = await punchesRepository.recentMobilePunch(row.employeeId, new Date(row.punchedAt.getTime() - 60_000), tx)
+  if (recent?.direction === row.direction) throw new ORPCError('CONFLICT', { message: 'Already recorded this punch in the last minute.' })
+  const added = await punchesRepository.addPunches([{ ...row, source: 'MOBILE' }], row.employeeId, tx)
+  if (!added) throw new ORPCError('CONFLICT', { message: 'A punch already exists at this time.' })
+  await daysService.recompute([row.employeeId], addDays(day, -1), addDays(day, 1), { db: tx, localToday: day })
+  return { direction: row.direction, time: clockOf(row.punchedAt, timezone) }
+}
+
 export async function mobilePunch(input: z.infer<typeof mobilePunchInput>, viewer: CurrentUser) {
   assertSelfService(viewer)
   return prisma.$transaction(async tx => {
-    await punchesRepository.holdImport(tx)
-    await locksRepository.holdState(tx)
-    const punchedAt = new Date()
-    const age = punchedAt.getTime() - input.capturedAt.getTime()
-    if (age < -5000 || age > 60_000) throw new ORPCError('BAD_REQUEST', { message: 'Get a fresh location and check your phone clock.' })
+    const punchedAt = await holdMobilePunch(input.capturedAt, tx)
     const site = await assignedSite(viewer, punchedAt, tx)
     if (!site) throw new ORPCError('FORBIDDEN', { message: 'Mobile attendance is unavailable at your assigned work location.' })
     const distanceMeters = distanceBetween(site, input)
     if (distanceMeters > site.radiusMeters) throw new ORPCError('FORBIDDEN', { message: 'Outside your assigned site. Move inside or contact HR.' })
     if (distanceMeters + input.accuracyMeters > site.radiusMeters) throw new ORPCError('BAD_REQUEST', { message: 'Location is too uncertain. Enable precise location and try closer to the site centre.' })
-    await daysService.assertOpenDays([site.day], await daysService.loadLockState(tx))
-    const employeeId = viewer.employeeId
-    const recent = await punchesRepository.recentMobilePunch(employeeId, new Date(punchedAt.getTime() - 60_000), tx)
-    if (recent?.direction === input.direction) throw new ORPCError('CONFLICT', { message: 'Already recorded this punch in the last minute.' })
-    const added = await punchesRepository.addPunches([{
-      employeeId, employeeCode: site.employeeCode, source: 'MOBILE', punchedAt, direction: input.direction,
+    return saveMobilePunch({
+      employeeId: viewer.employeeId, employeeCode: site.employeeCode, direction: input.direction, punchedAt, day: site.day, timezone: site.timezone,
       workLocationId: site.id, distanceMeters, accuracyMeters: input.accuracyMeters,
-    }], employeeId, tx)
-    if (!added) throw new ORPCError('CONFLICT', { message: 'A punch already exists at this time.' })
-    await daysService.recompute([employeeId], addDays(site.day, -1), addDays(site.day, 1), { db: tx, localToday: site.day })
-    return { direction: input.direction, time: clockOf(punchedAt, site.timezone) }
+    }, tx)
   }, { timeout: 30_000 })
 }

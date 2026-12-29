@@ -43,7 +43,10 @@ The web preview uses the browser PDF viewer. Local development
 uses localhost on the iOS simulator and 10.0.2.2 on the Android emulator. A phone in development calls that
 API on the same computer address Metro used to load the app, port 5200. A release build sets
 `EXPO_PUBLIC_HRMS_URL` to the trusted HTTPS API origin (no trailing slash or /api). `mobile/eas.json`
-profile `preview` builds an installable Android APK for `https://one.rashmimetaliks.com`. Browser sign-in also
+profile `preview` builds an installable Android APK for `https://one.rashmimetaliks.com`. Profile
+`production` builds the signed Android App Bundle (`.aab`) for Google Play, with `versionCode` 1 in
+`mobile/app.json`. The root `.easignore` keeps Git history, live env files, keys and employee-storage
+files out of the EAS upload. Browser sign-in also
 requires an allowed credentialed CORS origin. From the root, type-check with `node_modules/.bin/tsc -p mobile --noEmit`.
 The public privacy notice is at `/privacy` and, for crawlers that do not run JavaScript, `/privacy.html`.
 
@@ -69,7 +72,8 @@ Employee sign-in uses the existing HRMS session and self-service scope. A tempor
 changed on the website. Signed-in and sample mode use the same screens. Home shows the signed-in name and
 today's recorded times, and can send a mobile punch. A punch needs an assigned geofenced site from
 attendance.overview and an explicit confirmation. The app requests foreground location only at confirmation;
-the server checks eligibility, distance, accuracy and locks.
+the server checks eligibility, distance, accuracy and locks. Employees on tracked duty punch in anywhere and
+`mobile/Duty.ts` records their route until the punch out. That needs an installed build, not Expo Go.
 
 After login the shared screens start in employee self-service. Tap the RashmiOne wordmark or More → Switch workspace
 to pick a workspace card. Tap the active role at the top to switch. Long role lists support search.
@@ -100,7 +104,8 @@ Record vacancy captures an existing approval. Choose legal placement, working po
 (any active employee with a login), an HOD approver (any current appointment; the working post's HOD is filled in
 and can be changed) and pay range. At review submission HR can
 choose a different currently appointed HOD with an active login from any company for that candidate alone. At joining
-that HOD (the review's, else the vacancy's) becomes the new employee's HOD (2026-12-23). Only unused terms can change. Resolve reserved seats
+that HOD (the review's, else the vacancy's) becomes the new employee's HOD (2026-12-23). Once a candidate uses a
+vacancy only a Super Admin or Master Control can change it, and only Master Control its manager or HOD. Resolve reserved seats
 before closing. Add candidate here carries the vacancy into the draft.
 
 With Onboarding Edit, Add candidate starts from an open approved vacancy. Choose the designation, employment
@@ -280,6 +285,7 @@ The backend is a **modular monolith**: one app, split into self-contained busine
 ```
 HRMS_NEW/
 ├─ mobile/                      Expo + React Native self-service and role workspaces. Signed-in and sample mode share one interface, separate package and lockfile
+├─ .easignore                   EAS upload exclusions: copies .gitignore, plus Git history and the mobile native folders
 ├─ .github/workflows/deploy.yml push to `release` -> checks -> deploy to the server (see "Deploying" below)
 ├─ Crextio-HR-Dashboard-DESIGN.md  Crextio visual tokens - read before creating or changing a webpage screen
 ├─ package.json                 npm workspaces + root scripts (runs both apps)
@@ -408,7 +414,7 @@ HRMS_NEW/
    └─ src/
       ├─ main.tsx          providers (TanStack Query, Router)
       ├─ app/              page router + query client
-      ├─ lib/orpc.ts       typed API client (`orpc` for queries, `client` for direct calls); lib/form-values.ts field-list forms; lib/choices.ts shared dropdown lists; lib/pretend-clock.ts the pretend date in development
+      ├─ lib/orpc.ts       typed API client (`orpc` for queries, `client` for direct calls); lib/form-values.ts field-list forms; lib/choices.ts shared dropdown lists; lib/places.ts the place library (states, cities, Indian PIN codes); lib/pretend-clock.ts the pretend date in development
       ├─ components/ui/    shadcn components (add with `npx shadcn@latest add <name>`)
       ├─ components/layout/ app shell (pill navigation, logged-in user, logout)
       ├─ components/skeletons/ loading placeholders that look like the real page with the data missing: <feature>/ (one per
@@ -720,6 +726,7 @@ taps. HR can also upload reviewed Excel/CSV exports.
 | `npm run db:studio` | Opens Prisma Studio to browse / add data |
 | `npm run db:reset` | Drops and recreates the dev database (deletes all data!) |
 | `npm run import:old-hrms -- <old backend/.env> [--dry-run]` | Imports companies + employees from the old HRMS (read-only on the old DB; safe to re-run) |
+| `npm run places:build -w backend` | Makes the place lists of the address forms again (`frontend/public/places/`: every country's states / provinces and cities, India's PIN codes) from GeoNames (https://www.geonames.org, CC BY 4.0). Needs the internet; run it when new districts or PIN codes are missing, check the diff and commit it |
 | `npm run check:api-tracker` | Fails if `API_TRACKER.md` does not match the real APIs |
 | `npm run check:data-access` | Fails if a repository reads people's records in bulk without data access (a `DataScope`) or a written `// data access:` reason (CLAUDE.md section 8) |
 | `npm run test` | Runs the automated tests (Vitest) against the test database (`TEST_DATABASE_URL`) |
@@ -1423,6 +1430,8 @@ stays on this form; selected ATS applications can enter as ordinary drafts. Lega
 
 In Organization → Work locations, set the country and local time zone, then enter the site latitude, longitude and
 radius in metres. Group-wide Organization Edit is required. Clear all three to switch off mobile punches.
+Attendance setup → Geofencing sets who may use it: a punch type for each work location, and for single employees or many
+at once (Off or Geofenced punch). An employee's own type wins over their location's.
 Choose this work location on the vacancy or offer. Complete joining shows the site, time zone and active radius.
 Use Asia/Ho_Chi_Minh for Vietnam and select the appropriate Indonesian time zone for the site.
 The actual joining date follows that clock, with IST when no location is assigned.

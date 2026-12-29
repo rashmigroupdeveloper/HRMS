@@ -17,6 +17,7 @@
     },
     "android": {
       "package": "com.rashmione.ess",
+      "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./adaptive-icon.png",
         "monochromeImage": "./adaptive-icon-monochrome.png",
@@ -36,7 +37,9 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Verify that your attendance punch is inside your assigned work site."
+          "locationWhenInUsePermission": "Verify that your attendance punch is inside your assigned work site or, on tracked duty, record your route from Punch In to Punch Out.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       "expo-notifications",

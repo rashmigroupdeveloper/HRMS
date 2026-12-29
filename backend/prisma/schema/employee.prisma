@@ -231,6 +231,9 @@ model Employee {
   attendanceCorrections  AttendanceCorrection[]
   // the stretches their attendance is not tracked by punches (2026-11-27)
   attendanceExemptions   AttendanceExemption[]
+  // their own mobile punch mode, when it differs from their work location's (2026-12-29)
+  punchMode              EmployeePunchMode?
+  trackingSessions TrackingSession[]
   // Lay offs, each from a day until they rejoin
   layoffs                EmployeeLayoff[]
   // The job timeline: their job details from a day on (and, below, the entries naming them as a manager)

@@ -49,6 +49,8 @@ export type FieldDef = {
   showIf?: (values: FormValues) => boolean
   // a 'search' field that also takes any text typed in when no option fits (e.g. a qualification not in the list)
   allowCustom?: boolean
+  // with allowCustom: text typed and left without picking is kept, as in a text box (e.g. a village)
+  keepTyped?: boolean
   // a 'search' field whose typed text, when no option fits, can be added to its master list (e.g. a new position)
   create?: CreateOption
   // other fields to set when this one changes, e.g. a nominee picked from the family details brings their relationship

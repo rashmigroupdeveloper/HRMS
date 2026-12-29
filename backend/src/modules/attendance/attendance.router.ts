@@ -4,6 +4,7 @@ import { accessProcedure, authedProcedure } from '#core/rpc/procedures'
 import * as attendanceService from './attendance.service.js'
 import { daysRouter } from './days/days.router.js'
 import { exemptionsRouter } from './exemptions/exemptions.router.js'
+import { geofencingRouter } from './geofencing/geofencing.router.js'
 import { holidayCategoriesRouter } from './holiday-categories/holiday-categories.router.js'
 import { holidayListsRouter } from './holiday-lists/holiday-lists.router.js'
 import { holidaysRouter } from './holidays/holidays.router.js'
@@ -16,6 +17,7 @@ import { regularizationsRouter } from './regularizations/regularizations.router.
 import { rostersRouter } from './rosters/rosters.router.js'
 import { shiftChangesRouter } from './shift-changes/shift-changes.router.js'
 import { shiftsRouter } from './shifts/shifts.router.js'
+import { trackingRouter } from './tracking/tracking.router.js'
 
 // attendance.* (2026-11-16): one's own attendance for everyone; a manager's reporting tree; the "Attendance" area for
 // everyone's (View) and the setup, corrections and HR's approvals (Edit).
@@ -28,6 +30,10 @@ export const attendanceRouter = {
   shifts: shiftsRouter,
   // "attendance not tracked": who counts present without punches (2026-11-27)
   exemptions: exemptionsRouter,
+  // how people punch from their phone, by work location or employee (2026-12-29)
+  geofencing: geofencingRouter,
+  // tracked duty: the punches and the route of employees whose punch type is TRACKED (2026-12-29)
+  tracking: trackingRouter,
   policies: policiesRouter,
   // the attendance month lock (2026-11-22)
   locks: locksRouter,

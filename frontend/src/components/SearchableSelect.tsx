@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { CreateOption } from '@/lib/form-values'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox'
 
@@ -21,6 +21,7 @@ export function SearchableSelect({
   placeholder = 'Type to search…',
   disabled = false,
   allowCustom = false,
+  keepTyped = false,
   className,
   onQuery,
   selectedOption,
@@ -34,6 +35,8 @@ export function SearchableSelect({
   placeholder?: string
   disabled?: boolean
   allowCustom?: boolean
+  // with allowCustom: typed text is kept on leaving the box without picking, and Enter takes the best match first
+  keepTyped?: boolean
   // for the input box (e.g. its height to match the other fields of a form)
   className?: string
   // the typed text, when the list itself comes from a search (the parent filters; this box does not hide those results)
@@ -47,14 +50,19 @@ export function SearchableSelect({
   const [typed, setTyped] = useState('')
   const [creating, setCreating] = useState(false)
   // a saved value that is not in the list (typed in earlier) still shows
-  const selected: Item | null = options.find((o) => o.value === value) ?? (selectedOption?.value === value ? selectedOption : null) ?? (allowCustom && value ? { value, label: value } : null)
+  const found: Item | null = options.find((o) => o.value === value) ?? (selectedOption?.value === value ? selectedOption : null) ?? (allowCustom && value ? { value, label: value } : null)
+  // the same object until the choice itself changes: a new one on every keystroke puts the old text back in the box
+  const { value: chosen, label: chosenLabel } = found ?? {}
+  const selected = useMemo<Item | null>(() => (chosen === undefined || chosenLabel === undefined ? null : { value: chosen, label: chosenLabel }), [chosen, chosenLabel])
   const text = typed.trim()
   const known = (v: string) => options.some((o) => (create ? nameKey(o.label) === nameKey(v) : o.label.toLowerCase() === v.toLowerCase()))
+  const typedItem: Item[] = (allowCustom || create) && text && !known(text) ? [{ value: text, label: text, typed: true }] : []
   const items: Item[] = [
-    ...((allowCustom || create) && text && !known(text) ? [{ value: text, label: text, typed: true }] : []),
+    ...(keepTyped ? [] : typedItem),
     // A remote result leaves the list when the query clears. Keep the choice in the list or the box drops it.
     ...(selected && !options.some((o) => o.value === selected.value) && selected.value !== text ? [selected] : []),
     ...options,
+    ...(keepTyped ? typedItem : []),
   ]
   return (
     <Combobox<Item>
@@ -77,6 +85,8 @@ export function SearchableSelect({
       itemToStringValue={(option) => option.value}
       isItemEqualToValue={(a, b) => a.value === b.value}
       autoHighlight
+      // a very long list (a country's cities) draws only its first matches
+      limit={items.length > 1000 ? 200 : -1}
       disabled={disabled || creating}
     >
       <ComboboxInput
@@ -84,6 +94,11 @@ export function SearchableSelect({
         placeholder={creating ? `Adding the ${create?.noun ?? 'option'}…` : placeholder}
         disabled={disabled || creating}
         className={className ?? 'w-full'}
+        onBlur={(event) => {
+          const left = event.currentTarget.value.trim()
+          if (!keepTyped || !left || left === selected?.label) return
+          onChange(options.find((o) => o.label.toLowerCase() === left.toLowerCase())?.value ?? left)
+        }}
         // Esc with the list closed would clear the choice (Base UI default); instead let it reach the drawer / dialog,
         // which closes (asking first if there are unsaved changes). With the list open, Esc still just closes the list.
         onKeyDown={(event) => {

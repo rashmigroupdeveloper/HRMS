@@ -1,4 +1,5 @@
-import { Preferences, clearDeviceUpdates, usePersonal } from './Personal'
+import { Preferences, askToNotify, clearDeviceUpdates, usePersonal } from './Personal'
+import * as duty from './Duty'
 import { useEffect, useRef, useState } from 'react'
 import {
   Animated,
@@ -180,6 +181,8 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: (why?: string) => 
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const [confirm, ask] = useState(false)
+  const [paused, pause] = useState(false)
+  const punching = useRef(false)
   const resumeJoining=useRef<null|(()=>Promise<boolean>)>(null)
   const [logout, signingOut] = useState(false)
   const { bottom } = useSafeAreaInsets()
@@ -192,7 +195,13 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: (why?: string) => 
     if (!quiet) show({})
     dashboard(me)
       .then((data) => {
-        if (ticket === latest.current) show({ data })
+        if (ticket !== latest.current) return
+        show({ data })
+        // The phone's recording follows the server's tracked duty, never while a punch is changing it.
+        if (data.work && !punching.current)
+          duty.follow(me.employeeCode, data.work.overview.trackedDuty?.session)
+            .then((stopped) => ticket === latest.current && pause(stopped))
+            .catch((e) => console.warn('Tracked duty not checked', e))
       })
       .catch((e) => {
         if (ticket !== latest.current) return
@@ -238,8 +247,9 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: (why?: string) => 
   }, [busy])
   const o=data?.work?.overview
   const d = o?.today
-  const direction =
-    o?.mobileSite && d?.employed && !d.notTracked && !data?.work?.cycle.locked && !d.outAt && (!d.punchCount || d.inAt)
+  const tracked = o?.trackedDuty
+  const direction = tracked?.session ? 'OUT' :
+    (o?.mobileSite || tracked) && d?.employed && !d.notTracked && !data?.work?.cycle.locked && !d.outAt && (!d.punchCount || d.inAt)
       ? d.inAt
         ? 'OUT'
         : 'IN'
@@ -247,6 +257,9 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: (why?: string) => 
   const button = direction === 'IN' ? 'Punch In' : direction === 'OUT' ? 'Punch Out' : null
   async function punch() {
     if (busy || !direction || !confirm) return
+    const route = !!tracked
+    let recording = false
+    punching.current = true
     wait(true)
     fail('')
     ask(false)
@@ -258,25 +271,50 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: (why?: string) => 
       if ((await rpc.accounts.me())?.employeeCode!==me.employeeCode) throw Error('Session changed. Sign in again.')
       const current = await rpc.attendance.overview()
       if (
-        !current.mobileSite ||
+        (route ? !current.trackedDuty || current.trackedDuty.session?.id !== tracked?.session?.id : !current.mobileSite) ||
         current.today.date.getTime() !== d?.date.getTime() ||
         current.today.punchCount !== d.punchCount ||
         current.today.inAt!==d.inAt || current.today.outAt!==d.outAt || current.today.notTracked
       )
         throw Error('Attendance changed. Check the updated times first.')
-      await rpc.attendance.punches.mobile({
+      const reading = {
         direction,
         latitude: fix.coords.latitude,
         longitude: fix.coords.longitude,
         accuracyMeters: fix.coords.accuracy,
         capturedAt: new Date(fix.timestamp),
-      })
+      } as const
+      if (!route) await rpc.attendance.punches.mobile(reading)
+      else {
+        if (direction === 'IN') {
+          // Android shows the recording notification only when allowed; a refusal does not stop the duty.
+          await askToNotify().catch(() => false)
+          await duty.begin(me.employeeCode)
+          recording = true
+        }
+        const { session } = await rpc.attendance.tracking.punch(reading)
+        recording = false
+        if (session) duty.started(session)
+        // The punch out is saved: a problem while stopping must not read as a refused punch.
+        else await duty.finish().catch((e) => console.warn('Route not finished', e))
+      }
       feedback(true)
     } catch (e) {
+      if (recording) await duty.cancel()
       fail(message(e))
     } finally {
+      punching.current = false
       wait(false)
       refresh()
+    }
+  }
+  async function resume() {
+    if (busy || !tracked?.session) return
+    pause(false)
+    try {
+      await duty.resume(me.employeeCode, tracked.session)
+    } catch (e) {
+      fail(message(e))
     }
   }
   async function leave() {
@@ -284,6 +322,8 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: (why?: string) => 
     signingOut(true)
     fail('')
     try {
+      // Sent while this sign-in still counts; signing in again offers to go on recording.
+      await duty.finish().catch((e) => console.warn('Route not finished', e))
       await rpc.accounts.logout()
       exit()
     } catch (e) {
@@ -296,10 +336,14 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: (why?: string) => 
   }
   const notice=<>
     {(busy||!!error)&&<View style={[s.card,{position:'absolute',bottom:bottom+75,left:side.left,right:side.right}]}><Text style={s.body}>{busy?'Checking location…':error}</Text>{!busy&&<Button name="Dismiss" run={()=>fail('')}/>}</View>}
+    {paused&&!busy&&!error&&!confirm&&tracked?.session&&<View style={[s.card,{position:'absolute',bottom:bottom+75,left:side.left,right:side.right}]}><Text style={s.title}>Route recording is paused</Text><Text style={s.body}>You are on tracked duty, but this phone is not recording your route.</Text><Button name="Resume recording" run={resume}/><Button name="Not now" color={paper} run={()=>pause(false)}/></View>}
     {confirm&&button&&<Modal transparent animationType="fade" onRequestClose={()=>ask(false)}>
     <View style={{flex:1,backgroundColor:'#15161365',justifyContent:'flex-end',alignItems:'center',paddingBottom:bottom+12,...sheet.side}}>
-    <View style={[s.card,{width:'100%',maxWidth:540}]}><Text style={s.title}>{button} at {o?.mobileSite?.name}?</Text>
-      <Text style={s.body}>This shares your location and records a real punch if accepted.</Text>
+    <View style={[s.card,{width:'100%',maxWidth:540}]}><Text style={s.title}>{tracked?(direction==='IN'?'Start tracked duty?':'End tracked duty?'):`${button} at ${o?.mobileSite?.name}?`}</Text>
+      <Text style={s.body}>{!tracked?'This shares your location and records a real punch if accepted.':direction==='IN'?
+        'From Punch In to Punch Out, RashmiOne collects your location to record your duty route, even when the app is closed or not in use. A notification or location sign shows while it records.':
+        'This records a real punch with your location, and stops recording your route.'}</Text>
+      {tracked&&direction==='IN'&&<Text style={s.label}>HR, your reporting managers and you may see the route. It is deleted after 90 days. Recording stops when you punch out, or 16 hours after Punch In. Signing out pauses it.</Text>}
       <Button name={'Confirm '+button} run={punch}/><Button name="Cancel" color={paper} run={()=>ask(false)}/></View></View></Modal>}
   </>
   return <>

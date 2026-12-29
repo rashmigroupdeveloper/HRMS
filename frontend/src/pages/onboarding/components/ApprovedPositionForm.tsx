@@ -40,8 +40,10 @@ const fields: FieldDef[] = [
 const ids = ['companyId','plantId','departmentId','costCenterId','oumisPostId','workLocationId','positionId','managerId','gradeId']
 
 export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPosition;onDone:()=>void}) {
-  // in use by a candidate (edited by a Super Admin / Master Control): the reporting manager and HOD stay (2026-12-18)
-  const locked = !!position && !position.editable
+  const { covers, me } = useAccess()
+  // in use by a candidate: a Super Admin edits the other terms, only Master Control the reporting manager and HOD (2026-12-29)
+  const inUse = !!position && !position.editable
+  const locked = inUse && !me?.canMasterControl
   const queryClient = useQueryClient()
   const draft = useIntakeDraft({ kind: 'VACANCY' }, !position, onDone)
   const lastSection = useRef('approval')
@@ -57,7 +59,6 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
   const [chosenHod,setChosenHod] = useState<Option|null>(position?{value:String(position.hodId),label:`${position.hod.name} · ${position.hod.employeeCode}`}:null)
   // false until HR picks an HOD, so the working post's appointed HOD can fill in
   const [hodTouched,setHodTouched] = useState(!!position)
-  const { covers } = useAccess()
   const companyId = Number(values.companyId) || 0, plantId = Number(values.plantId) || 0, departmentId = Number(values.departmentId) || 0
   const companies = useQuery(orpc.organization.companies.list.queryOptions())
   const plants = useQuery({...orpc.organization.plants.list.queryOptions({input:{companyId}}),enabled:!!companyId})
@@ -111,7 +112,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
     setChosenHod(next ? { value: id, label: `${next.name} · ${next.employeeCode}` } : null)
     setValues(v => v.hodId === id ? v : { ...v, hodId: id })
   }, [people.data, hodTouched, placementKey])
-  const prepared = fields.map(f=>({...f,options:options[f.name]??f.options,...(f.name==='plantId'&&{disabled:!companyId,...(!companyId&&{placeholder:'Choose the company first'})}),...(f.name==='departmentId'&&{disabled:!plantId,...(!plantId&&{placeholder:'Choose the plant first'})}),...(['managerId','oumisPostId'].includes(f.name)&&{disabled:!departmentId,...(!departmentId&&{placeholder:f.name==='managerId'?'Choose the department first':'After the department'})}),...(locked&&['managerId','hodId'].includes(f.name)&&{disabled:true,hint:'Stays while candidates use this vacancy'})}))
+  const prepared = fields.map(f=>({...f,options:options[f.name]??f.options,...(f.name==='plantId'&&{disabled:!companyId,...(!companyId&&{placeholder:'Choose the company first'})}),...(f.name==='departmentId'&&{disabled:!plantId,...(!plantId&&{placeholder:'Choose the plant first'})}),...(['managerId','oumisPostId'].includes(f.name)&&{disabled:!departmentId,...(!departmentId&&{placeholder:f.name==='managerId'?'Choose the department first':'After the department'})}),...(locked&&['managerId','hodId'].includes(f.name)&&{disabled:true,hint:'Only Master Control can change this while candidates use this vacancy'})}))
   const field = (name: string) => { const f = prepared.find((x) => x.name === name)!; return <FieldInput key={name} field={f} value={values[name] ?? ''} onChange={(v) => set(name, v)} disabled={busy} /> }
 
   const left = (groups: string[]) => fields.filter((f) => groups.includes(f.group!) && f.required && !values[f.name]?.trim()).length
@@ -204,6 +205,7 @@ export function ApprovedPositionForm({position,onDone}:{position?:ApprovedPositi
             <SearchableSelect id="field-hodId" value={values.hodId ?? ''} onChange={(v) => { setHodTouched(true); set('hodId', v) }} onQuery={(q) => { if (q.trim()) setHodTouched(true); setHodSearch(q) }} selectedOption={chosenHod} options={options.hodId ?? []} disabled={!departmentId || busy || locked} placeholder={departmentId ? (people.isLoading ? 'Checking…' : 'Type a name or employee ID') : 'Choose the department first'} className="h-9 w-full rounded-xl bg-card" />
           </div>
         </div>
+        {inUse && !locked && <p className="mt-2 text-xs text-muted-foreground">Candidates use this vacancy. Hiring reviews already sent keep their reviewers; reviews sent from now on use the people chosen here.</p>}
       </div>
     </Card>
 

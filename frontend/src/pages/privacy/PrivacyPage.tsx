@@ -21,15 +21,17 @@ const sections: { title: string; paragraphs: string[] }[] = [
       'Employee records held for employment: identity and contact details, job and placement, attendance and leave, salary and tax declarations, bank and statutory numbers, uploaded documents, requests and approvals, and the actions recorded in the change history.',
       'Sign-in data: employee code or work e-mail, a password (stored only as a hash), session cookies, and the time and network address of sign-in and of a candidate’s online acceptance.',
       'Candidate data on the offer and joining pages: the details and documents the joining form asks for, a one-time code sent by e-mail, and the signature used to accept a letter. A photo of a signature is cleaned in the browser; the original photo is not sent.',
-      'On the Android app, when you confirm a mobile punch, the phone’s location is read once to check that you are inside your assigned work site. The app may also ask to show shift-end reminders, and it can keep today’s attendance summary on the phone for home-screen widgets.',
+      'On the Android app, when you confirm a mobile punch, the phone’s location is read once to check that you are inside your assigned work site. If your company has put you on tracked duty, the app also records your route from Punch In to Punch Out. The app may also ask to show shift-end reminders, and it can keep today’s attendance summary on the phone for home-screen widgets.',
     ],
   },
   {
     title: 'Location',
     paragraphs: [
-      'The Android app asks for location only while you use the app, and only when you confirm a punch. It does not track you in the background.',
-      'The server checks the reading against the assigned site. It stores the punch time, direction, site, distance and accuracy. It does not store your GPS coordinates or a selfie.',
-      'If you refuse location, you can still use the rest of the app. A mobile punch that needs a site check cannot be confirmed without it.',
+      'For most employees the app reads the location once, when you confirm a punch, and never in the background.',
+      'The server checks the reading against the assigned site. It stores the punch time, direction, site, distance and accuracy. Outside tracked duty it does not store your GPS coordinates. It never takes a selfie.',
+      'Tracked duty is different. If HR has switched it on for you, the app collects your location from Punch In to Punch Out, even when the app is closed or not in use, to record your duty route. The app tells you this before you start, and a notification or location sign shows while it records. It stops when you punch out, when you sign out, or 16 hours after Punch In.',
+      'The route is stored as GPS points with their time and accuracy. It may be seen by HR staff whose access covers your attendance, your reporting managers and you. The points are deleted after 90 days.',
+      'If you refuse location, you can still use the rest of the app. A mobile punch cannot be confirmed without it.',
     ],
   },
   {
@@ -59,7 +61,7 @@ const sections: { title: string; paragraphs: string[] }[] = [
   {
     title: 'How long we keep it',
     paragraphs: [
-      'Employment, payroll, tax and statutory records are kept for as long as the law and the company’s record rules require, including after you leave. Session cookies end when the session ends. Widget files are removed on sign-out.',
+      'Employment, payroll, tax and statutory records are kept for as long as the law and the company’s record rules require, including after you leave. Session cookies end when the session ends. Widget files are removed on sign-out. Tracked duty routes are deleted after 90 days.',
     ],
   },
   {

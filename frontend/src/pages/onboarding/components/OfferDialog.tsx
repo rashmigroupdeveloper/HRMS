@@ -344,7 +344,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     ...(field.name === 'plantId' && !companyId && !waitsForVacancy && { placeholder: 'Choose the company first' }),
     ...(field.name === 'departmentId' && !plantId && !waitsForVacancy && { placeholder: 'Choose the plant first' }),
     // Accepted offer: the terms are locked (except the joining date and the documents asked for)
-    disabled: (waitsForVacancy && FROM_VACANCY.includes(field.name)) || (approvalLocked && !mayEditAfterApproval(field.name)) || (field.name === 'approvedPositionId' && !!candidate?.loiNumber) || (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='positionId'&&!!selectedPosition.positionId) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
+    disabled: (waitsForVacancy && FROM_VACANCY.includes(field.name)) || (approvalLocked && !mayEditAfterApproval(field.name)) || (field.name === 'approvedPositionId' && !!candidate?.loiNumber && !review?.master) || (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='positionId'&&!!selectedPosition.positionId) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
   })
   const fields = ALL_FIELDS.map(prepare)
   // The joining date moved and the contract end date did not (the user, 2026-12-22: "give option or remind, don't force"):

@@ -19,9 +19,11 @@ import { currentAuditRequest } from './request.js'
 // HR's corrections are recorded; the pay run's people / salary copy: rebuilt from the employee records on every refresh -
 // the refresh itself is recorded on payroll_runs, and payroll inputs are recorded - decided 2026-11-26; the pay run's
 // days and its worked-out lines: the run's copy of the locked attendance and the amounts worked out from it, rebuilt each
-// time the pay is worked out - recorded on payroll_runs (computedAt / ById) - approved 2026-11-27)
+// time the pay is worked out - recorded on payroll_runs (computedAt / ById) - approved 2026-11-27; tracking_points: a
+// tracked employee's GPS route, deleted after 90 days - this history never is, so it would keep the places for good -
+// approved 2026-12-29)
 const SKIP_MODELS = new Set([
-  'AuditLog', 'Session', 'CandidateSession', 'JobRun', 'MailRetry', 'Punch', 'AttendanceDay',
+  'AuditLog', 'Session', 'CandidateSession', 'JobRun', 'MailRetry', 'Punch', 'AttendanceDay', 'TrackingPoint',
   'PayrollRunEmployee', 'PayrollRunSalarySegment', 'PayrollRunSalaryLine', 'PayrollRunDay', 'PayrollRunLine',
   // rebuilt each time a run's pay is worked out, like its lines (payroll stage 7 arrears - approved 2026-11-28)
   'PayrollArrearNote',

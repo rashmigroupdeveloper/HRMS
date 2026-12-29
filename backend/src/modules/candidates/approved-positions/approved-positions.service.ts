@@ -70,7 +70,8 @@ export async function createPosition(viewer: CurrentUser, { draftRevision, ...in
   })
 }
 // A vacancy a candidate uses is changed only by a Super Admin or Master Control (the user, 2026-12-18 - replaces "used
-// approved terms are immutable"); its reporting manager and HOD stay. The candidates' hiring reviews keep their place and
+// approved terms are immutable"); its reporting manager and HOD only by Master Control (the user, 2026-12-29 - they stayed
+// before): a review already sent keeps the people it names, a review sent later follows the vacancy. The candidates' hiring reviews keep their place and
 // their approvers who already approved are e-mailed; a candidate that no longer fits is flagged, never blocked by the edit.
 export async function updatePosition(viewer: CurrentUser, { id, expectedUpdatedAt, ...input }: z.infer<typeof schema.updatePositionInput>) {
   const result = await prisma.$transaction(async tx => {
@@ -79,7 +80,8 @@ export async function updatePosition(viewer: CurrentUser, { id, expectedUpdatedA
     if (p.updatedAt.getTime() !== expectedUpdatedAt.getTime()) conflict('This vacancy changed. Reload before saving.')
     if (p.candidates.length) {
       if (!(await approvalsService.hasOverrideAuthority(viewer))) conflict('A candidate already uses these approved terms - only a Super Admin or Master Control can change them.')
-      if (input.managerId !== p.managerId || input.hodId !== p.hodId) conflict('The reporting manager and HOD stay as they are while candidates use this vacancy.')
+      if ((input.managerId !== p.managerId || input.hodId !== p.hodId) && (viewer.mustChangePassword || !(await accountsService.canUseMasterControl(viewer))))
+        conflict('Only Master Control can change the reporting manager or HOD while candidates use this vacancy.')
     }
     await validate(viewer, input, tx)
     const lines = vacancyChanges(p, input)
@@ -98,6 +100,7 @@ function vacancyChanges(p: Position, input: z.infer<typeof schema.positionFields
   field('company, plant or department', [p.companyId, p.plantId, p.departmentId], [input.companyId, input.plantId, input.departmentId])
   field('cost centre', p.costCenterId, input.costCenterId); field('OUMIS working post', p.oumisPostId, input.oumisPostId)
   field('work location', p.workLocationId, input.workLocationId); field('position', p.positionId, input.positionId); field('grade', p.gradeId, input.gradeId)
+  field('reporting manager', p.managerId, input.managerId); field('HOD', p.hodId, input.hodId)
   field('currency', p.currency, input.currency); field('openings', p.openings, input.openings)
   const range = (a: number, b: number) => (b > a ? 'raised' : 'lowered')
   if (p.annualCtcMin !== input.annualCtcMin) out.push(`minimum CTC ${range(p.annualCtcMin, input.annualCtcMin)}`)
@@ -221,7 +224,7 @@ export async function registerAtsVacancy(input: z.infer<typeof schema.atsVacancy
     if (match.ambiguous) conflict('Reconcile the HRMS vacancy reference before retrying')
     if (match.id) {
       const existing = await getPositionFor(viewer, match.id, 'WRITE', tx)
-      if (existing.closedAt || existing.managerId !== input.managerId || existing.hodId !== input.hodId || vacancyChanges(existing, input).length) conflict('The registered vacancy differs from the sanction')
+      if (existing.closedAt || vacancyChanges(existing, input).length) conflict('The registered vacancy differs from the sanction')
       return { approvalReference, approvedPositionId: existing.id }
     }
     // ATS sanctions use the Indian calendar day even before UTC midnight.

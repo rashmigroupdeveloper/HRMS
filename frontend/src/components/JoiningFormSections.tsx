@@ -1,7 +1,8 @@
 import { Award, Briefcase, Check, CircleAlert, GraduationCap, HeartHandshake, HeartPulse, IdCard, Landmark, type LucideIcon, MapPin, Pencil, Phone, Plus, ScrollText, ShieldCheck, Trash2, UserRound, Users } from 'lucide-react'
 import { type ComponentProps, useEffect, useState } from 'react'
+import { AddressFields } from '@/components/AddressFields'
 import { FormError } from '@/components/FormError'
-import { FieldsGrid, ListSectionForm, SavedNote, SectionForm, SectionShell, type ShellProps } from '@/components/FormFields'
+import { ListSectionForm, SavedNote, SectionForm, SectionShell, type ShellProps } from '@/components/FormFields'
 import { Pill, type Tone } from '@/components/Pill'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -153,21 +154,17 @@ const personalFields = (forCandidate: boolean): FieldDef[] => [
   { name: 'hobbies', label: 'Hobbies', placeholder: 'e.g. cricket, music, reading', wide: true, group: 'Other' },
 ]
 
-// an address is in India unless another country is chosen (the server defaults the country to IN)
-const inIndia = (v: FormValues) => !v.countryCode || v.countryCode === 'IN'
-
 const ADDRESS: FieldDef[] = [
   { name: 'type', label: 'Address type', type: 'select', required: true, options: toOptions(ADDRESS_TYPE) },
+  // the country and PIN code first: they fill in or list the rest (AddressFields)
+  { name: 'countryCode', label: 'Country', type: 'search', options: COUNTRY_OPTIONS, placeholder: 'India (IN) if empty' },
+  { name: 'postalCode', label: 'PIN / postal code' },
+  { name: 'state', label: 'State' },
+  { name: 'district', label: 'District' },
+  { name: 'cityOrVillage', label: 'City / village', required: true },
+  { name: 'postOffice', label: 'Post office' },
   { name: 'houseNo', label: 'House no. / street', required: true },
   { name: 'locality', label: 'Locality' },
-  { name: 'cityOrVillage', label: 'City / village', required: true },
-  { name: 'district', label: 'District' },
-  // the country first: an Indian address picks its state from the list, any other types it
-  { name: 'countryCode', label: 'Country', type: 'search', options: COUNTRY_OPTIONS, placeholder: 'India (IN) if empty' },
-  { name: 'state', label: 'State', type: 'search', options: INDIAN_STATE_NAME_OPTIONS, showIf: inIndia },
-  { name: 'state', label: 'State / region', showIf: (v) => !inIndia(v) },
-  { name: 'postalCode', label: 'PIN / postal code' },
-  { name: 'postOffice', label: 'Post office' },
   { name: 'policeStation', label: 'Police station' },
   { name: 'subDivision', label: 'Sub-division' },
 ]
@@ -852,7 +849,7 @@ function AddressesForm({
   return (
     <SectionShell bare={bare} {...shell}>
       <AddressBlock title="Permanent address" required>
-        <FieldsGrid fields={ADDRESS_FIELDS} values={permanent} onChange={set(setPermanent)} disabled={disabled} idPrefix="permanent-" />
+        <AddressFields fields={ADDRESS_FIELDS} values={permanent} onChange={set(setPermanent)} disabled={disabled} idPrefix="permanent-" />
       </AddressBlock>
 
       <AddressBlock
@@ -868,7 +865,7 @@ function AddressesForm({
         {same ? (
           <p className="text-sm text-muted-foreground">The permanent address above is also where you live now.</p>
         ) : (
-          <FieldsGrid fields={ADDRESS_FIELDS} values={present} onChange={set(setPresent)} disabled={disabled} idPrefix="present-" />
+          <AddressFields fields={ADDRESS_FIELDS} values={present} onChange={set(setPresent)} disabled={disabled} idPrefix="present-" />
         )}
       </AddressBlock>
 
@@ -884,7 +881,7 @@ function AddressesForm({
             )
           }
         >
-          <FieldsGrid
+          <AddressFields
             fields={extraFields(index)}
             values={values}
             onChange={(name, value) => setOthers((list) => list.map((v, i) => (i === index ? { ...v, [name]: value } : v)))}

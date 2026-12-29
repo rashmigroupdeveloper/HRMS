@@ -40,6 +40,12 @@ export function MyAttendancePage() {
         <div className="contents lg:hidden">{today}</div>
       </div>
       {overview.data?.mobileSite && <MobileAttendance site={overview.data.mobileSite} />}
+      {overview.data?.trackedDuty && (
+        <p className="surface-card flex items-center gap-2 px-4 py-3 text-sm">
+          <MapPin className="size-5 shrink-0" />
+          {overview.data.trackedDuty.session ? 'You are on tracked duty. Punch out in the RashmiOne app.' : 'Your punches are tracked duty: punch in and out in the RashmiOne app.'}
+        </p>
+      )}
       <FormError error={overview.error} />
       <MyAttendance today={<div className="hidden lg:contents">{today}</div>} />
     </div>

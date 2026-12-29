@@ -13,11 +13,18 @@ Work we decided **not** to do yet, so nothing is forgotten. Each item says why i
   routes. **Needs:** put the two menu items back in `AppLayout.tsx` when Travel budgets should appear in the menu
   again.
 
+- [ ] **Tracked duty: the route map and the release (2026-12-29).** Recording is built (`attendance/tracking/`,
+  `mobile/Duty.ts`); nobody can see a route yet. **To build:** a read API and page for the route on a Google map -
+  Attendance View covering the employee, their reporting managers and the employee - with gaps shown as gaps; the fence
+  could then be drawn on the map too. Waits for: a Google Maps key with billing. **Before giving anyone the type:** try it
+  on real Android and iPhone builds (screen locked, app closed, no network, phone restarted, battery saver), put the new
+  app version on their phones (an older one shows them no punch button), let HR / legal read the changed privacy notice,
+  and fill in the stores' location and foreground-service declarations.
+
 - [ ] **Native ESS (2026-12-15).** Wire time-gap drafts to an exact-time contract when available; never send day
   fractions as a substitute. Verify employee sessions, GPS eligibility, leave and salary on real devices with
   authorised test accounts. Add secure PDF/document access, remaining ESS modules and full profile parity (approval
-  decisions are in since 2026-12-15). If employee-specific geofence opt-in beyond assigned sites is needed it requires
-  a server rule. The plan is item 33.
+  decisions are in since 2026-12-15). The plan is item 33.
 
 - [ ] **The test database keeps growing (found 2026-12-08).** It is never wiped, every test run adds made-up
   companies and people, and it now holds about 34,000 employees and 15,000 companies. Above 32,767 people five
@@ -2017,8 +2024,11 @@ The React Native app (item 33 below) still has these gaps next to the website; a
     with `node_modules/.bin/tsc -p mobile --noEmit` from the root.
   - An installed app can be older than the server: a changed API input breaks phones that have not updated yet - it
     needs a version check or old inputs kept working for a while.
-  - Store release: an Apple Developer account, a Google Play account, signing, and how builds are made - not chosen yet.
-    The public privacy notice Google Play needs is at `/privacy` and `/privacy.html` (2026-12-29).
+  - Store release: Android builds are made with EAS. `mobile/eas.json` profile `production` builds a Play
+    `.aab` (2026-12-29). The first production bundle (`versionCode` 1) was built on 2026-12-29 and signed
+    with the project's remote EAS Android keystore. Still needed: a Google Play upload of that bundle,
+    and the Apple Developer account / iOS signing. The public privacy notice Google Play needs is at
+    `/privacy` and `/privacy.html` (2026-12-29).
 - **Later (from the research of 2026-11-27):** push notifications - a Firebase project, the Apple Developer account and
   an APNs key, a device-token table per employee and a sender on approval / leave / payroll events; home-screen widgets
   need native code per widget (SwiftUI WidgetKit, Kotlin App Widget). Live Activities / Android Live Updates were set

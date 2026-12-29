@@ -7,7 +7,8 @@ export function mobilePlacement(employeeId: number, db: DbClient = prisma) {
     where: { id: employeeId },
     select: {
       employeeCode: true, status: true, dateOfJoining: true, dateOfLeaving: true,
-      workLocation: { select: { id: true, name: true, timezone: true, isActive: true, latitude: true, longitude: true, radiusMeters: true } },
+      punchMode: { select: { mode: true } },
+      workLocation: { select: { id: true, name: true, timezone: true, isActive: true, latitude: true, longitude: true, radiusMeters: true, punchMode: true } },
     },
   })
 }

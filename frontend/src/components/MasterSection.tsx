@@ -54,6 +54,13 @@ export type Field = {
   // longer among them is replaced by the first one (2026-12-21 - the form never keeps a choice the others ruled out); a
   // field left with nothing but an empty choice ("None") is hidden, and one with a single choice is shown locked
   optionsFor?: (values: Values, form: FormContext) => { value: string; label: string }[] | undefined
+  // the label for the other values (e.g. "Emirate" when the country is the UAE)
+  labelFor?: (values: Values) => string | undefined
+  // a text box with a list to pick from; any text may still be typed (e.g. a country's provinces). Used when it has any
+  suggestionsFor?: (values: Values) => { value: string; label: string }[] | undefined
+  // other fields filled in from a lookup once this one is typed (e.g. the state of a PIN code); given the form's values
+  // when the answer comes, and dropped if this field has changed since
+  fillsLater?: (value: string) => Promise<((values: Values) => Values) | undefined>
   // heading the field is grouped under (fields keep their order; consecutive fields share a heading)
   section?: string
   // takes the whole row in a two-column form
@@ -843,26 +850,32 @@ function MasterDialog({
             {items.map((f) => {
               const id = `master-${f.name}`
               const options = f.optionsFor ? f.optionsFor(values, form) : f.options
-              const set = (value: string) =>
+              const suggestions = options ? undefined : f.suggestionsFor?.(values)
+              const label = f.labelFor?.(values) ?? f.label
+              const set = (value: string) => {
                 setValues((v) =>
                   v[f.name] === value ? v : settle({ ...v, ...Object.fromEntries((f.clears ?? []).map((other) => [other, ''])), [f.name]: value }),
                 )
+                void f.fillsLater?.(value).then((fill) => fill && setValues((v) => (v[f.name] === value ? settle({ ...v, ...fill(v) }) : v)))
+              }
               return (
                 <div key={f.name} className={cn('space-y-1.5', f.wide && 'sm:col-span-2')}>
                   {/* the field's explanation behind its (i) (the user, 2026-12-11 / 2026-12-21 - never a paragraph under it) */}
                   <div className="flex items-center gap-1">
                     <Label htmlFor={id} className="text-[13px]">
-                      {f.label}
+                      {label}
                       {isRequired(f) && (
                         <span aria-hidden className="text-destructive">
                           *
                         </span>
                       )}
                     </Label>
-                    {f.hint && <InfoTip label={`About ${f.label.toLowerCase()}`}>{f.hint}</InfoTip>}
+                    {f.hint && <InfoTip label={`About ${label.toLowerCase()}`}>{f.hint}</InfoTip>}
                     {changed.includes(f) && <span className="ml-auto rounded-full bg-gold-soft px-1.5 text-xs font-normal">changed</span>}
                   </div>
-                  {options && options.length > 3 ? (
+                  {suggestions?.length ? (
+                    <SearchableSelect id={id} placeholder="Type or pick…" value={values[f.name] ?? ''} options={suggestions} allowCustom keepTyped onChange={set} />
+                  ) : options && options.length > 3 ? (
                     <SearchableSelect
                       id={id}
                       placeholder={`Search ${f.label.toLowerCase()}…`}

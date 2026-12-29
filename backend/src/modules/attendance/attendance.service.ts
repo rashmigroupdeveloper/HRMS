@@ -16,6 +16,7 @@ import { type DataScope, SYSTEM_SCOPE } from '#core/auth/scope'
 import { localDay, addDays, dayKey, eachDay } from '#shared/utils/time'
 import * as daysService from './days/days.service.js'
 import * as recalculationsService from './recalculations/recalculations.service.js'
+import * as trackingService from './tracking/tracking.service.js'
 
 // Keep newly added / imported / joining-updated employees synced across open unlocked cycles (employees never imports attendance).
 employeesService.registerAttendanceSync((entries) => daysService.syncEmployeeEmploymentBatch(entries))
@@ -28,18 +29,21 @@ export async function getOverview(viewer: CurrentUser) {
   const person = await daysService.getVisiblePerson(viewer, viewer.employeeCode)
   const instant = new Date()
   const date = localDay(instant, person.timezone)
-  const [todayView, team, direct, department, lock, mobileSite, shiftChangeEnabled] = await Promise.all([
+  const [todayView, team, direct, department, lock, mobileSite, trackedDuty, shiftChangeEnabled] = await Promise.all([
     daysService.getDayOf(person, date),
     employeesService.listReportingTreeIds(viewer.employeeId),
     employeesService.listDirectReportIds(viewer.employeeId),
     hodsService.listDepartmentIds(viewer.employeeId),
     daysService.loadLockState(),
     punchesService.mobileSite(viewer, instant),
+    trackingService.dutyOf(viewer, instant),
     shiftChangesService.isEnabled(),
   ])
   return {
     today: todayView,
     mobileSite,
+    // tracked duty (2026-12-29): null when not for the viewer; `session` the stretch running now
+    trackedDuty,
     // the size of the viewer's reporting tree (0: no team tab)
     teamSize: team.length,
     // how many report to the viewer directly - the self-service home shows only them (the user, 2026-11-27)
@@ -72,6 +76,10 @@ export function refreshOpenDays(referenceAt?: Date, scope?: DataScope) {
 export function runRecalculations() {
   return recalculationsService.runWaiting()
 }
+
+// Tracked duty (2026-12-29): every few minutes, those nobody punched out of; every night, routes older than 90 days
+export const stopOverdueTracking = () => trackingService.stopOverdue()
+export const deleteOldRoutes = () => trackingService.deleteOldPoints()
 
 export { syncEmployeeEmployment as syncOpenCycleForEmployees, syncSettlementDays } from './days/days.service.js'
 

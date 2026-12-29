@@ -4,6 +4,7 @@ import { Check, ChevronRight, PenLine } from 'lucide-react-native'
 import { type Desk, Banner, Progress, Field, Placeholder, current, medical, useEditor } from './HrControls'
 import { type Access, Action, Problem, verify, editable } from './RoleAccess'
 import { Options } from './Candidate'
+import { PlaceField, placeFields } from './Places'
 import { useRead, dateText, words } from './Live'
 import { Rise, Tap } from './Motion'
 import { ui } from './Workspace'
@@ -59,14 +60,14 @@ const sections: { [K in Key]: Section<K> } = {
     required: ['type', 'houseNo', 'cityOrVillage'],
     fields: [
       'type',
-      'houseNo',
-      'locality',
-      'cityOrVillage',
-      'district',
-      'state',
       'countryCode',
       'postalCode',
+      'state',
+      'district',
+      'cityOrVillage',
       'postOffice',
+      'houseNo',
+      'locality',
       'policeStation',
       'subDivision',
     ],
@@ -589,6 +590,20 @@ export function JoiningEditor(props: Props) {
             : boolean.includes(k)
               ? 'YES NO'
               : choices[k]
+    if (key === 'addresses' && write && placeFields.includes(k)) {
+      const at = active
+      return (
+        <PlaceField
+          key={k}
+          name={k}
+          title={title}
+          row={row}
+          tint={tint}
+          patch={(values) => change(rows.map((r, i) => (i === at ? { ...r, ...values } : r)))}
+          fill={(from) => set((now) => now.map((r, i) => (i === at ? { ...r, ...from(r) } : r)))}
+        />
+      )
+    }
     const multi = k === 'conditions' || k === 'sports'
     const selected = typeof value === 'boolean' ? (value ? 'YES' : 'NO') : String(value ?? '')
     if (!write && options)

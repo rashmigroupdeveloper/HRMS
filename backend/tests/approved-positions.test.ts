@@ -1,6 +1,7 @@
 import { approveReviewDocuments, attachReviewPayslip, testCandidateMasters, testLoiTemplateId } from './helpers/candidates.js'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createdBy, prisma } from '#core/db/prisma'
+import { env } from '#core/config/env'
 import { serializeAuditedDecision } from '#core/audit/capture'
 import { candidatesService } from '#modules/candidates'
 import { costCentersService, designationsService, plantsService, positionsService, workLocationsService } from '#modules/organization'
@@ -179,6 +180,35 @@ describe('approved positions linked to onboarding',()=>{
     expect(listed).not.toHaveProperty('createdById')
     await expect(positions.updatePosition(hr,{...input,id:p.id,expectedUpdatedAt:p.updatedAt})).rejects.toThrow('candidate already uses')
   })
+  it('lets only Master Control change the manager and HOD of a used vacancy, leaving a sent review with its own',async()=>{
+    const p=await positions.createPosition(hr,input)
+    const c=await candidatesService.createCandidate(candidateInput(p.id),hr)
+    await attachReviewPayslip(c.id)
+    const view=await approvalView(c.id,hr)
+    await submitApproval(c.id,manager.id,hod.id,await testLoiTemplateId(),hr,null,view.candidateUpdatedAt)
+    const place={companyId:company.id,plantId:plant.id,departmentId:department.id}
+    const nextManager=await createEmployee(place),nextHod=await createEmployee(place),owner=await createEmployee(place),role=await createRole()
+    for(const person of [nextManager,nextHod])await giveLogin(person.id,[{roleId:role.id,companyId:company.id}])
+    const other=await createDepartment()
+    await plantsService.addPlantDepartments(plant.id,[other.id],0)
+    const post=await prisma.plantDepartment.findUniqueOrThrow({where:{plantId_departmentId:{plantId:plant.id,departmentId:other.id}},select:{id:true}})
+    await prisma.hodAppointment.create({data:{postId:post.id,employeeId:nextHod.id,startsAt:new Date('2026-01-01'),...createdBy(0)}})
+    const account=await prisma.userAccount.create({data:{employeeId:owner.id,passwordHash:'test-only',...createdBy(0)}})
+    const change={...input,id:p.id,expectedUpdatedAt:p.updatedAt,managerId:nextManager.id,hodId:nextHod.id}
+    const superAdmin={...userWith(owner,[],{isSuperAdmin:true}),accountId:account.id}
+    await expect(positions.updatePosition(superAdmin,change)).rejects.toThrow('Only Master Control')
+    const accounts=await vi.importActual<typeof import('../src/modules/accounts/accounts.repository.js')>('../src/modules/accounts/accounts.repository.js')
+    const stub=vi.spyOn(accounts,'findMasterIdentity').mockResolvedValue({employeeId:owner.id,disabledAt:null,employee:{workEmail:'anoop.singh@rashmigroup.com',status:'ACTIVE',dateOfLeaving:null}})
+    const prior=env.MASTER_CONTROL_ACCOUNT_ID
+    env.MASTER_CONTROL_ACCOUNT_ID=account.id
+    try {
+      expect(await positions.updatePosition(superAdmin,change)).toMatchObject({manager:{id:nextManager.id},hod:{id:nextHod.id},editable:false})
+    } finally { env.MASTER_CONTROL_ACCOUNT_ID=prior; stub.mockRestore() }
+    const after=await approvalView(c.id,hr)
+    expect(after.row).toMatchObject({status:'PENDING',manager:{id:manager.id},hod:{id:hod.id}})
+    expect(after.row?.changes[0]?.summary).toContain('reporting manager, HOD')
+    expect(after.proposed).toMatchObject({manager:{id:nextManager.id},hod:{id:nextHod.id}})
+  })
   it('enforces designation, annual fixed CTC and replacement identity without exposing pay in recruiter lookup',async()=>{
     const p=await positions.createPosition(hr,input),base=candidateInput(p.id)
     await expect(candidatesService.createCandidate({...base,annualCtc:900001,stagePays:[{stage:'CONFIRMED',annualCtc:900001,salaryLines:[]}]},hr)).rejects.toThrow('approved pay range')
@@ -272,6 +302,21 @@ describe('approved positions linked to onboarding',()=>{
     const reserved=results[0]!.status==='fulfilled'?c:b
     const other=await positions.createPosition(hr,input)
     await expect(candidatesService.updateCandidate({id:reserved.id,approvedPositionId:other.id},hr)).rejects.toThrow('issued letter reserves')
+    // Master Control moves it - only to a vacancy with a free opening - and the seat moves with it (2026-12-29)
+    const owner=await createEmployee({companyId:company.id,plantId:plant.id,departmentId:department.id})
+    const account=await prisma.userAccount.create({data:{employeeId:owner.id,passwordHash:'test-only',...createdBy(0)}})
+    const accounts=await vi.importActual<typeof import('../src/modules/accounts/accounts.repository.js')>('../src/modules/accounts/accounts.repository.js')
+    const stub=vi.spyOn(accounts,'findMasterIdentity').mockResolvedValue({employeeId:owner.id,disabledAt:null,employee:{workEmail:'anoop.singh@rashmigroup.com',status:'ACTIVE',dateOfLeaving:null}})
+    const master={...userWith(owner,[],{isSuperAdmin:true}),accountId:account.id},prior=env.MASTER_CONTROL_ACCOUNT_ID
+    env.MASTER_CONTROL_ACCOUNT_ID=account.id
+    try {
+      await candidatesService.updateCandidate({id:reserved.id,approvedPositionId:other.id},master)
+      expect(await positions.getPosition(hr,p.id)).toMatchObject({reserved:0,available:1})
+      expect(await positions.getPosition(hr,other.id)).toMatchObject({reserved:1,available:0})
+      const waiting=reserved.id===c.id?b:c
+      await prisma.candidate.update({where:{id:waiting.id},data:{loiNumber:`TEST-${waiting.id}`},select:{id:true}})
+      await expect(candidatesService.updateCandidate({id:waiting.id,approvedPositionId:other.id},master)).rejects.toThrow('All approved openings')
+    } finally { env.MASTER_CONTROL_ACCOUNT_ID=prior; stub.mockRestore() }
   })
   it('allows ordinary edits after closing an unused draft and requires re-opening for new candidates',async()=>{
     const p=await positions.createPosition(hr,input),c=await candidatesService.createCandidate(candidateInput(p.id),hr)

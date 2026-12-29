@@ -22,4 +22,16 @@ export const attendanceJobs: Job[] = [
     schedule: { everyMinutes: 1 },
     run: () => attendanceService.runRecalculations(),
   },
+  {
+    // every 5 minutes: tracked duty nobody punched out of ends 16 hours after its punch in (2026-12-29)
+    name: 'attendance.stopOverdueTracking',
+    schedule: { everyMinutes: 5 },
+    run: () => attendanceService.stopOverdueTracking(),
+  },
+  {
+    // at 03:00 IST: tracked routes are kept 90 days (2026-12-29)
+    name: 'attendance.deleteOldRoutes',
+    schedule: { dailyAt: '03:00' },
+    run: () => attendanceService.deleteOldRoutes(),
+  },
 ]

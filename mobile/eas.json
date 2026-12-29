@@ -14,6 +14,16 @@
         "EXPO_PUBLIC_HRMS_URL": "https://one.rashmimetaliks.com",
         "EXPO_PUBLIC_HRMS_WEB_URL": "https://one.rashmimetaliks.com"
       }
+    },
+    "production": {
+      "distribution": "store",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_HRMS_URL": "https://one.rashmimetaliks.com",
+        "EXPO_PUBLIC_HRMS_WEB_URL": "https://one.rashmimetaliks.com"
+      }
     }
   }
 }

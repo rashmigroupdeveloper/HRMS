@@ -1,4 +1,4 @@
-import { CalendarClock, CalendarHeart, CalendarRange, Clock3, FileClock, Fingerprint, Repeat, Scale, type LucideIcon, UsersRound } from 'lucide-react'
+import { CalendarClock, CalendarHeart, CalendarRange, Clock3, FileClock, Fingerprint, MapPin, Repeat, Scale, type LucideIcon, UsersRound } from 'lucide-react'
 import type { Tone } from '@/components/Pill'
 import type { client } from '@/lib/orpc'
 import { cn, formatDate } from '@/lib/utils'
@@ -213,6 +213,8 @@ export const SETUP_PARTS = [
   ['regularization', 'Regularization'],
   // who follows which pattern from a date
   ['assign', 'Schedules'],
+  // how people punch from their phone, by work location or employee (the user, 2026-12-29)
+  ['geofencing', 'Geofencing'],
   // one-off changes from the pattern (moved here from Team attendance - the user, 2026-11-22)
   ['roster', 'Roster changes'],
   ['holidays', 'Holidays'],
@@ -227,6 +229,7 @@ export const SETUP_ICONS: Record<(typeof SETUP_PARTS)[number][0], LucideIcon> = 
   policies: Scale,
   regularization: FileClock,
   assign: UsersRound,
+  geofencing: MapPin,
   roster: CalendarClock,
   holidays: CalendarHeart,
   month: CalendarRange,

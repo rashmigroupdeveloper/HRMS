@@ -106,6 +106,8 @@ model WorkLocation {
   latitude      Float?
   longitude     Float?
   radiusMeters  Int? @map("radius_meters")
+  // how people assigned here punch from their phone, unless they have a mode of their own (the user, 2026-12-29)
+  punchMode     PunchMode @default(GEOFENCED) @map("punch_mode")
   mobilePunches Punch[]
   approvedPositions ApprovedPosition[]
   id          Int      @id @default(autoincrement())

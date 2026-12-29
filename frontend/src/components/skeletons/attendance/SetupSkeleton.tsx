@@ -291,6 +291,63 @@ export function RegularizationPolicyRowsSkeleton({ rows = 2 }: { rows?: number }
   )
 }
 
+// The rows of Geofencing's two tables while they load, inside their real tables (change both together - GeofencingSetup)
+export function PunchSiteRowsSkeleton({ change = false }: { change?: boolean }) {
+  return (
+    <>
+      {Array.from({ length: 4 }, (_, i) => (
+        <TableRow key={i} role="status" aria-label={i === 0 ? 'Loading the work locations' : undefined}>
+          {change && (
+            <TableCell>
+              <Checkbox disabled aria-hidden />
+            </TableCell>
+          )}
+          <TableCell>
+            <Skeleton className={i % 2 ? 'h-3.5 w-28 rounded-full' : 'h-3.5 w-40 rounded-full'} />
+          </TableCell>
+          <TableCell>
+            <Skeleton className="h-3.5 w-12 rounded-full" />
+          </TableCell>
+          <TableCell>
+            <Skeleton className={change ? 'h-9 w-40 rounded-full' : 'h-6 w-28 rounded-full'} />
+          </TableCell>
+        </TableRow>
+      ))}
+    </>
+  )
+}
+export function PunchPeopleRowsSkeleton({ change = false }: { change?: boolean }) {
+  return (
+    <>
+      {Array.from({ length: 6 }, (_, i) => (
+        <TableRow key={i} role="status" aria-label={i === 0 ? 'Loading the employees' : undefined}>
+          {change && (
+            <TableCell>
+              <Checkbox disabled aria-hidden />
+            </TableCell>
+          )}
+          <TableCell>
+            <Skeleton className={i % 2 ? 'h-3.5 w-36 rounded-full' : 'h-3.5 w-48 rounded-full'} />
+            <Skeleton className="mt-1.5 h-3 w-24 rounded-full" />
+          </TableCell>
+          <TableCell className="hidden sm:table-cell">
+            <Skeleton className="h-3.5 w-28 rounded-full" />
+          </TableCell>
+          <TableCell>
+            <Skeleton className="h-6 w-28 rounded-full" />
+            <Skeleton className="mt-1.5 h-3 w-20 rounded-full" />
+          </TableCell>
+          {change && (
+            <TableCell className="text-right">
+              <RowEditIcon />
+            </TableCell>
+          )}
+        </TableRow>
+      ))}
+    </>
+  )
+}
+
 // The rows of Schedules while they load, inside its real table (its real headings stay): the tick box, the initial, a
 // name, code and place, the pattern, the policy, attendance (tracked or not), the holiday list, since, next change, the
 // Change icon (change both together - SetupView's Schedules)
