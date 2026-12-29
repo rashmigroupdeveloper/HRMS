@@ -1,3 +1,4 @@
+import { CandidateBackground } from '@/components/CandidateBackground'
 import { ReplacementComparison } from '@/pages/onboarding/components/ReplacementComparison'
 import { Check, FileText } from 'lucide-react'
 import { useState } from 'react'
@@ -37,7 +38,12 @@ export function HiringTerms({ row, readOnly = false }: { row: HiringReview; read
     ['Probation', months(row.terms.probationMonths)], ['Contract ends', formatDate(row.terms.contractEnd)],
     ['Notice · probation', (row.terms.noticeProbation === null ? 'Not set' : noticeText(row.terms.noticeProbation))], ['Notice · confirmed', (row.terms.noticeConfirmed === null ? 'Not set' : noticeText(row.terms.noticeConfirmed))],
   ]
+  const b = row.background
   return <>
+    <section><h3 className="mb-3 text-sm font-semibold">Current pay and background</h3><CandidateBackground existing={b.existingAnnual} agreed={b.agreedAnnual} currency={row.pay.currency} facts={[
+      ['Last company', b.lastCompany], ['Total experience', b.experienceYears === null ? null : `${b.experienceYears} years`], ['Age', b.age === null ? null : `${b.age} years`],
+      ['Final interviewer', b.finalInterviewer], ['Recruiter', b.recruiter],
+    ]} /></section>
     {/* the LOI the review was sent with (the user, 2026-12-13: every reviewer may open it) */}
     {row.loi&&<div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm"><FileText className="size-4 shrink-0" aria-hidden /><span className="min-w-0 flex-1 break-words"><span className="text-xs text-muted-foreground">Letter of Intent · </span>{row.loi.name}</span><Button variant="secondary" size="sm" onClick={()=>{setLoiError(null);void openPdf(()=>client.candidates.recruitment.loiPreview({requestId:row.requestId}),setLoiError)}}>View LOI</Button>{loiError&&<p className="w-full text-xs text-negative-ink">{loiError}</p>}</div>}
     {row.approvedPosition&&<p className="text-xs text-muted-foreground">{row.approvedPosition.title} · {row.approvedPosition.reference} · {row.hiringReason==='REPLACEMENT'?'Replacement':'New position'}</p>}

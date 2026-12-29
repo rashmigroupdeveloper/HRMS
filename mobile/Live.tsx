@@ -16,7 +16,7 @@ import { ink, paper,type Tint } from './theme'
 import { Tap, Rise, feedback } from './Motion'
 import { ui as s } from './Workspace'
 import { Sky } from './Sky'
-import { FOLD, useGutter, useHomeLayout } from './layout'
+import { FOLD, useGutter, useHomeLayout, useSheet } from './layout'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not connect. Please retry.')
 function Button({ name, run, color = ink }: { name: string; run: () => void; color?: string }) {
@@ -141,13 +141,13 @@ export function Loading({ error, retry,screen,tint }: { error?: string; retry: (
     {home&&<Bar width={135}/>}
   </View>
   if(home)return <View accessibilityLabel="Loading Home">
-    <View style={{height:hero,paddingTop:top+5,paddingHorizontal:gutter,overflow:'hidden'}}>
+    <View style={{height:hero,paddingTop:top+5,paddingLeft:gutter.left,paddingRight:gutter.right,overflow:'hidden'}}>
       <Sky tint={tint} scroll={scroll} active/>
       <View style={{height:44,justifyContent:'center'}}><Text style={s.title}>RashmiOne</Text></View>
       {short?<View style={{height:44,marginTop:-44,marginLeft:172,justifyContent:'center',gap:6}}><Bar width={110} height={12}/><Bar width={190} height={20}/></View>:
         <View style={{gap:15,paddingHorizontal:4,paddingTop:14}}><Bar width={130}/><Bar width={195} height={33}/><Bar width={165} height={43}/></View>}
     </View>
-    <View style={[{paddingHorizontal:gutter,marginTop:-overlap,gap:14},wide&&{flexDirection:'row',alignItems:'flex-start',gap:FOLD}]}>
+    <View style={[{paddingLeft:gutter.left,paddingRight:gutter.right,marginTop:-overlap,gap:14},wide&&{flexDirection:'row',alignItems:'flex-start',gap:FOLD}]}>
       <View style={[{gap:14},wide&&{width:columns[0]}]}>
         <View style={[s.card,{backgroundColor:ink}]}><Text style={[s.body,{color:'white'}]}>Attendance</Text>
           <View style={s.row}>{['Punch In','Punch Out'].map(name=><View key={name} style={{flex:1,gap:8}}><Text style={[s.label,{color:paper}]}>{name}</Text><Bar dark height={36}/></View>)}</View></View>
@@ -185,6 +185,7 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: (why?: string) => 
   const { bottom } = useSafeAreaInsets()
   const {top}=useHomeLayout()
   const side=useGutter(480,15,15)
+  const sheet=useSheet(540)
   // `quiet` keeps Home, and the page open on it, on screen while the records are read.
   function load(quiet: boolean) {
     const ticket = ++latest.current
@@ -294,16 +295,16 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: (why?: string) => 
     }
   }
   const notice=<>
-    {(busy||!!error)&&<View style={[s.card,{position:'absolute',bottom:bottom+75,left:side,right:side}]}><Text style={s.body}>{busy?'Checking location…':error}</Text>{!busy&&<Button name="Dismiss" run={()=>fail('')}/>}</View>}
+    {(busy||!!error)&&<View style={[s.card,{position:'absolute',bottom:bottom+75,left:side.left,right:side.right}]}><Text style={s.body}>{busy?'Checking location…':error}</Text>{!busy&&<Button name="Dismiss" run={()=>fail('')}/>}</View>}
     {confirm&&button&&<Modal transparent animationType="fade" onRequestClose={()=>ask(false)}>
-    <View style={{flex:1,backgroundColor:'#15161365',justifyContent:'flex-end',alignItems:'center',paddingBottom:bottom+12}}>
+    <View style={{flex:1,backgroundColor:'#15161365',justifyContent:'flex-end',alignItems:'center',paddingBottom:bottom+12,...sheet.side}}>
     <View style={[s.card,{width:'100%',maxWidth:540}]}><Text style={s.title}>{button} at {o?.mobileSite?.name}?</Text>
       <Text style={s.body}>This shares your location and records a real punch if accepted.</Text>
       <Button name={'Confirm '+button} run={punch}/><Button name="Cancel" color={paper} run={()=>ask(false)}/></View></View></Modal>}
   </>
   return <>
     {data?<Home signIn={leave} live={{...data,foreground:active,resumeJoining,refresh,button:busy||confirm?null:button,ask:()=>{fail('');ask(true)},notice}}/>:
-      <View style={[{gap:14},!!problem&&{paddingTop:top+16,paddingHorizontal:side}]}><Loading screen="Home" tint={tint} error={problem} retry={refresh}/>{!!problem&&<Button name="Sign out" run={leave}/>}</View>}
+      <View style={[{gap:14},!!problem&&{paddingTop:top+16,paddingLeft:side.left,paddingRight:side.right}]}><Loading screen="Home" tint={tint} error={problem} retry={refresh}/>{!!problem&&<Button name="Sign out" run={leave}/>}</View>}
       {(!active || logout) && (
         <View
           style={{

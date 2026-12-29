@@ -41,3 +41,6 @@ backend/storage-test/
 .DS_Store
 Thumbs.db
 *.local
+
+# Locally generated private keys must never enter Git
+/*.pem

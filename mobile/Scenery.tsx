@@ -1117,7 +1117,217 @@ function lime(t: Tones): World {
   }
 }
 
-const makers = { Marigold: marigold, Apricot: apricot, Rose: rose, Iris: iris, Sky: alpine, Lagoon: lagoon, Jade: jade, Lime: lime }
+// The Rashmi Group logo as a place: its spiked sun over the steelworks, its black stripes as the railway bank.
+function rashmi(t: Tones): World {
+  const [, pale, light, mid, deep, ink] = t
+  const sun: P = [734, 150]
+  const base = 300, deck = 328
+  const spikes = (count: number, inner: number, outer: number, cx: number, cy: number) =>
+    trace(range(count * 2).map((i): P => {
+      const r = i % 2 ? inner : outer, a = (i * Math.PI) / count - Math.PI / 2
+      return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]
+    })) + 'Z'
+  const stack = (x: number, top: number, w: number) => `M${x - w / 2} ${base}L${x - w * 0.32} ${top}H${x + w * 0.32}L${x + w / 2} ${base}Z`
+  const cooling = (x: number, top: number, w: number) =>
+    `M${x - w} ${base}Q${x - w * 0.42} ${top + 30} ${x - w * 0.6} ${top}H${x + w * 0.6}Q${x + w * 0.42} ${top + 30} ${x + w} ${base}Z`
+  const saw = (x: number, y: number, count: number, w: number, h: number) =>
+    `M${x} ${base}V${y}` + range(count).map(() => `v${-h}l${w} ${h}`).join('') + `V${base}Z`
+  const chimney = (x: number, top: number, w: number) => (
+    <G key={x}>
+      <Path d={stack(x, top, w)} fill={deep} />
+      {[4, 22, 40].map((y) => <Path key={y} d={`M${x - w * 0.33} ${top + y}h${w * 0.66}v9h${-w * 0.66}Z`} fill={cream} opacity={0.92} />)}
+      <Path d={`M${x - w * 0.42} ${top - 3}h${w * 0.84}v5h${-w * 0.84}Z`} fill={ink} />
+      <Path d={`M${x + (x < sun[0] ? 1 : -1) * w * 0.29} ${top + 3}L${x + (x < sun[0] ? 1 : -1) * w * 0.45} ${base}`} stroke={light} strokeWidth={1.5} strokeOpacity={0.85} />
+    </G>
+  )
+  const smoke = (x: number, y: number, size: number, ms: number, wind = 1): Actor[] =>
+    range(4).map((i) => ({
+      x: x - 17 * size, y: y - 25 * size, w: 34 * size, h: 28 * size, ms, rest: i / 4,
+      move: { kind: 'rise', dx: 44 * size * wind, dy: -58 * size, grow: 1.8 },
+      art: <Path transform={`scale(${size})`} fill={cream} opacity={0.66} d="M7 23A7 7 0 0 1 7 10A9 9 0 0 1 23 7A8 8 0 0 1 27 23Z" />,
+    }))
+  const pipes = (x: number, y: number, r: number, rows: number) => (
+    <G key={x}>
+      {range(rows).flatMap((row) => range(rows - row).map((i) => {
+        const cx = x + (i * 2 + row) * r, cy = y - r - row * r * 1.74
+        return (
+          <G key={row + '-' + i}>
+            <Circle cx={cx} cy={cy} r={r - 0.5} fill={mid} />
+            <Path d={`M${cx - r * 0.86} ${cy - r * 0.3}A${r * 0.92} ${r * 0.92} 0 0 1 ${cx + r * 0.5} ${cy - r * 0.76}`} fill="none" stroke={light} strokeWidth={r * 0.16} />
+            <Circle cx={cx} cy={cy} r={r * 0.62} fill={ink} />
+          </G>
+        )
+      }))}
+    </G>
+  )
+  const far = hills([[-70, 266], [120, 250], [330, 276], [520, 280], [700, 274], [880, 262], [1060, 244], [1270, 256]])
+  const yard = hills([[-70, 286], [160, 290], [420, 294], [700, 291], [960, 288], [1270, 280]])
+  const front = hills([[-70, 330], [120, 350], [300, 380], [470, 412], [700, 420], [850, 400], [1000, 366], [1270, 340]])
+  const brick = blend(mid, deep, 0.55)
+  const lamp = '#FFD98A'
+  const windows = (x: number, y: number, count: number, gap = 12) =>
+    <Path key={x + '-' + y} fill={lamp} d={range(count).map((i) => `M${x + i * gap} ${y}h6v8h-6Z`).join('')} />
+  return {
+    ground: [blend(light, pale, 0.4), mid],
+    water: true,
+    back: <Air id="Rg" tones={t} sun={sun} />,
+    planes: [
+      {
+        art: (
+          <>
+            {[104, 82].map((r) => <Circle key={r} cx={sun[0]} cy={sun[1]} r={r} fill="#FFF" fillOpacity={0.14} stroke="#FFF" strokeOpacity={0.5} strokeWidth={0.8} />)}
+            <Path d={spikes(12, 40, 72, ...sun)} fill={light} />
+            <Circle cx={sun[0]} cy={sun[1]} r={37} fill={cream} />
+            <Circle cx={sun[0]} cy={sun[1]} r={31} fill={mid} />
+          </>
+        ),
+        actors: [
+          {
+            x: sun[0] - 100, y: sun[1] - 100, w: 200, h: 200, ms: 90000, rest: 0, move: { kind: 'spin' },
+            art: <><Path d={spikes(12, 46, 96, 100, 100)} transform="rotate(15 100 100)" fill={light} opacity={0.3} /><Path d={spikes(12, 40, 72, 100, 100)} fill={light} /><Circle cx={100} cy={100} r={37} fill={cream} /><Circle cx={100} cy={100} r={31} fill={mid} /></>,
+          },
+          ...clouds([[560, 112, 0.7], [960, 78, 1.05], [250, 86, 0.8]]),
+        ],
+      },
+      {
+        art: (
+          <>
+            <Path
+              fill={blend(light, mid, 0.34)}
+              d={[stack(462, 254, 9), stack(574, 236, 10), stack(598, 222, 10), saw(496, 270, 4, 18, 8), cooling(914, 192, 34), cooling(980, 204, 30), stack(1048, 150, 14), stack(1082, 172, 13), saw(1100, 242, 5, 24, 12)].join('')}
+            />
+            <Sheet id="Rg1" shade={false} p={far} from={blend(light, mid, 0.32)} to={blend(light, pale, 0.45)} />
+          </>
+        ),
+        actors: [
+          ...smoke(914, 194, 1.25, 12500),
+          ...smoke(598, 222, 0.6, 9800, -1),
+          flock([590, 190], [[0, 8, 0.58], [30, 22, 0.42], [50, 3, 0.35]], deep, 290, 34000),
+          flock([1010, 112], [[0, 0, 0.8], [36, 16, 0.52]], deep, -300, 41000),
+        ],
+      },
+      {
+        art: (
+          <>
+            {chimney(642, 196, 17)}
+            {chimney(872, 118, 21)}
+            {chimney(906, 146, 19)}
+            {chimney(1132, 124, 24)}
+            <Path fill={brick} d={saw(520, 274, 5, 21, 12) + saw(930, 262, 5, 28, 17) + saw(20, 278, 5, 27, 11) + saw(230, 278, 6, 22, 10)} />
+            <Path fill="none" stroke={light} strokeOpacity={0.75} strokeWidth={1.3} d={'M520 262' + range(5).map((i) => `${i ? 'v-12' : ''}l21 12`).join('') + 'M930 245' + range(5).map((i) => `${i ? 'v-17' : ''}l28 17`).join('')} />
+            {/* hot stoves */}
+            {[672, 695, 718].map((x) => (
+              <G key={x}>
+                <Path d={`M${x - 10} ${base}V226A10 12 0 0 1 ${x + 10} 226V${base}Z`} fill={brick} />
+                <Path d={`M${x - 10} 240h20M${x - 10} 258h20M${x - 10} 276h20`} stroke={ink} strokeOpacity={0.5} strokeWidth={1.6} />
+                <Path d={`M${x + 7} 228V296`} stroke={light} strokeOpacity={0.55} strokeWidth={1.6} />
+              </G>
+            ))}
+            <Path d="M662 220H760M672 214V205H740V214" fill="none" stroke={ink} strokeWidth={3} />
+            {/* the blast furnace: hoist, shell, platforms and gas main */}
+            <Path d="M728 298L790 158M738 298L798 162" stroke={ink} strokeWidth={2.4} />
+            <Path d={range(9).map((i) => `M${731 + i * 6.7} ${292 - i * 15}l8 1`).join('')} stroke={ink} strokeWidth={1.5} />
+            <Path d={`M772 ${base}L768 250L777 200L789 174H815L827 200L836 250L832 ${base}Z`} fill={deep} />
+            <Path d={`M772 ${base}L768 250L777 200L789 174H797L786 204L779 250L782 ${base}Z`} fill={mid} />
+            <Path d="M768 250L777 200L789 174" fill="none" stroke={light} strokeWidth={1.8} />
+            <Path d="M764 251H840M771 226H833M778 200H826M784 174H820M764 251v-7M840 251v-7M771 226v-7M833 226v-7M778 200v-7M826 200v-7" stroke={ink} strokeWidth={2.6} />
+            <Path d="M795 174V146H809V174" fill="none" stroke={ink} strokeWidth={4} />
+            <Path d="M802 146V138H822Q834 138 839 153L852 226" fill="none" stroke={ink} strokeWidth={7} strokeLinejoin="round" />
+            <Path d="M803 135H822Q836 136 842 152" fill="none" stroke={light} strokeOpacity={0.8} strokeWidth={1.3} />
+            <Path d={`M842 224H864V262L857 276V${base}H849V276L842 262Z`} fill={brick} />
+            <Path d={`M786 ${base}V282Q802 266 818 282V${base}Z`} fill={ink} />
+            <Path d={`M791 ${base}V286Q802 274 813 286V${base}Z`} fill="#FFB52E" />
+            <Path d={`M797 ${base}V290Q802 284 807 290V${base}Z`} fill="#FFF3B8" />
+            {windows(530, 282, 8)}{windows(944, 274, 10)}{windows(38, 285, 9)}{windows(246, 285, 9)}
+            <Sheet id="Rg2" shade={false} p={yard} from={deep} to={ink} edge={0.3} />
+          </>
+        ),
+        actors: [
+          ...smoke(872, 116, 1.05, 10800),
+          ...smoke(642, 194, 0.72, 8900, -1),
+          ...smoke(1132, 122, 1.3, 12200),
+          // Heat from the open furnace.
+          {
+            x: 742, y: 226, w: 120, h: 120, ms: 3400, rest: 0.2, move: { kind: 'glow', low: 0.4 },
+            art: (
+              <>
+                <Defs><RadialGradient id="RgHeat" cx="50%" cy="50%" r="50%" fx="50%" fy="50%"><Stop offset={0} stopColor="#FFC24A" stopOpacity={0.85} /><Stop offset={0.4} stopColor="#FF7A2E" stopOpacity={0.36} /><Stop offset={1} stopColor="#FF5A2E" stopOpacity={0} /></RadialGradient></Defs>
+                <Circle cx={60} cy={60} r={60} fill="url(#RgHeat)" />
+              </>
+            ),
+          },
+          ...range(5).map((i): Actor => ({
+            x: 792 + i * 4, y: 278, w: 6, h: 6, ms: 2100 + i * 370, rest: i / 5,
+            move: { kind: 'rise', dx: (i - 2) * 13, dy: -34 - (i % 3) * 9, grow: 0.7 },
+            art: <Circle cx={3} cy={3} r={1.8} fill="#FFE27A" />,
+          })),
+        ],
+      },
+      {
+        art: (
+          <>
+            <Sheet id="Rg3" p={[[-EDGE, 299], [1270, 299]]} from={blend(light, pale, 0.55)} to={light} edge={0.8} />
+            <Path d="M768 301H836L824 330H780Z" fill={mid} opacity={0.3} />
+            <Ripples x={sun[0]} y={302} wide={92} deep={28} count={16} seed={12} />
+            <Ripples x={330} y={303} wide={330} deep={27} count={22} seed={31} />
+            <Ripples x={802} y={302} wide={34} deep={27} count={12} seed={17} fill="#FF9838" />
+          </>
+        ),
+        actors: glints(sun[0], 302, 92, 26, 12),
+      },
+      {
+        art: (
+          <>
+            <Rect x={-EDGE} y={deck} width={1340} height={120} fill={blend(pale, light, 0.22)} />
+            {range(8).map((i) => <Rect key={i} x={-EDGE} y={deck + i * 11} width={1340} height={5.4} fill={ink} />)}
+            <Path d={`M${-EDGE} ${deck}H1270`} stroke={cream} strokeOpacity={0.6} strokeWidth={1.2} />
+          </>
+        ),
+        actors: [
+          {
+            x: -290, y: deck - 42, w: 290, h: 43, ms: 32000, rest: 0.56, move: { kind: 'travel', dx: 1620 },
+            art: (
+              <>
+                {/* wagons: pipes, molten metal, pipes, then the engine */}
+                {[0, 142].map((x) => (
+                  <G key={x} transform={`translate(${x} 0)`}>
+                    <Rect y={29} width={66} height={5} rx={1} fill={ink} />
+                    {[[8, 23], [20, 23], [32, 23], [44, 23], [56, 23], [14, 13], [26, 13], [38, 13], [50, 13]].map(([cx, cy]) => <G key={cx}><Circle cx={cx} cy={cy} r={5.7} fill={mid} /><Circle cx={cx} cy={cy} r={3.2} fill={ink} /></G>)}
+                    <Path d="M1 8V30M65 8V30" stroke={ink} strokeWidth={2} />
+                  </G>
+                ))}
+                <Rect x={71} y={29} width={66} height={5} rx={1} fill={ink} />
+                <Path d="M78 11H130L123 30H85Z" fill={deep} /><Path d="M76 9H132V13H76Z" fill={ink} />
+                <Ellipse cx={104} cy={9} rx={24} ry={3.6} fill="#FFB52E" /><Ellipse cx={104} cy={8.4} rx={15} ry={1.8} fill="#FFF3B8" />
+                <Path d="M213 34V15H238V5H266V15H280Q286 17 287 34Z" fill={mid} /><Path d="M236 3H268V7H236ZM213 25H286V29H213Z" fill={ink} />
+                <Path d="M242 9H250V17H242ZM254 9H262V17H254Z" fill={lamp} /><Circle cx={283} cy={21} r={2.4} fill={cream} />
+                {[9, 57, 80, 128, 151, 199, 222, 238, 262, 278].map((x) => <Circle key={x} cx={x} cy={37.4} r={4.4} fill={ink} />)}
+              </>
+            ),
+          },
+        ],
+      },
+      {
+        art: (
+          <>
+            {/* the yard's gantry crane, on the wide screens */}
+            <Path d="M968 372L984 190M1000 372L984 190M1186 352L1202 190M1218 352L1202 190M940 190H1240M940 176H1240M962 176L984 160H1202L1226 176" fill="none" stroke={ink} strokeWidth={5} strokeLinejoin="round" />
+            <Path d={range(20).map((i) => `M${940 + i * 15} 190l7.5 -14l7.5 14`).join('')} fill="none" stroke={ink} strokeWidth={2} />
+            <Path d="M1066 190V262M1112 190V262" stroke={ink} strokeWidth={1.6} />
+            <Rect x={1050} y={262} width={78} height={10} rx={5} fill={mid} /><Path d="M1056 265H1122" stroke={light} strokeWidth={1.6} />
+            {pipes(806, heightAt(front, 822) + 4, 9, 4)}
+            {pipes(1030, heightAt(front, 1050) + 6, 15, 4)}
+            {pipes(364, heightAt(front, 380) + 5, 8, 3)}
+            {pipes(56, heightAt(front, 90) + 6, 11, 3)}
+            <Sheet id="Rg5" p={front} from={ink} to={ink} edge={0.3} />
+          </>
+        ),
+      },
+    ],
+  }
+}
+
+const makers = { Marigold: marigold, Apricot: apricot, Rose: rose, Iris: iris, Sky: alpine, Lagoon: lagoon, Jade: jade, Lime: lime, Rashmi: rashmi }
 const cache: Partial<Record<Tint, World>> = {}
 // The outlines are worked out once, on first use.
 export function worldOf(tint: Tint): World {

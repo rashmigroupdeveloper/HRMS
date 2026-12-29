@@ -28,7 +28,7 @@ type Subject =
   | 'account'
   | 'records'
 function AccentDetail({ tint }: { tint: Tint }) {
-  const [a, s, , m, d] = tints[tint]
+  const [a, s, l, m, d] = tints[tint]
   switch (tint) {
     case 'Apricot':
       return (
@@ -89,6 +89,16 @@ function AccentDetail({ tint }: { tint: Tint }) {
           <Path d="M48 24C18 29 42 48 48 24C55 48 78 29 48 24" fill={a} />
           <Path d="M48 16V39" stroke={d} strokeWidth={3} strokeLinecap="round" />
           <Circle cx={48} cy={16} r={3} fill={d} />
+        </G>
+      )
+    case 'Rashmi':
+      return (
+        <G>
+          {Array.from({ length: 12 }, (_, i) => (
+            <Path key={i} d="M44 13L48 3 52 13Z" fill={l} transform={'rotate(' + i * 30 + ' 48 24)'} />
+          ))}
+          <Circle cx={48} cy={24} r={11} fill={s} />
+          <Circle cx={48} cy={24} r={9} fill={m} />
         </G>
       )
     default:

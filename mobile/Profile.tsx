@@ -298,7 +298,7 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
     }).start()
   }
   const front = turn.interpolate({ inputRange: [0, 0.495, 0.5, 1], outputRange: [1, 1, 0, 0] })
-  const avatarX = progress.interpolate({ inputRange: [0, 1], outputRange: [wide ? 0 : width - edge * 2 - 22 - 51, 0] })
+  const avatarX = progress.interpolate({ inputRange: [0, 1], outputRange: [wide ? 0 : width - edge.left - edge.right - 22 - 51, 0] })
   const avatarY = progress.interpolate({ inputRange: [0, 1], outputRange: [-88, 0] })
   const tiles = (
               <View style={{ flexDirection: 'row', gap: 11 }}>
@@ -635,7 +635,7 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
       ]}
     >
       {!!leaf.air && <Stage tint={tint} active={active} height={top + 49 + leaf.air + 34} />}
-      <View style={[s.line, { marginTop: top + 5, paddingHorizontal: edge }]}>
+      <View style={[s.line, { marginTop: top + 5, paddingLeft: edge.left, paddingRight: edge.right }]}>
         <Tap label="Back to Home" onPress={back}>
           <View style={s.round}>
             <ArrowLeft size={20} color={ink} />
@@ -678,7 +678,7 @@ export function Profile({ career, live, tint, active, progress, back, go, covere
           onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scroll } } }], {
             useNativeDriver: Platform.OS !== 'web',
           })}
-          contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: insets.bottom + 30, paddingTop: 15 }}
+          contentContainerStyle={{ paddingLeft: edge.left, paddingRight: edge.right, paddingBottom: insets.bottom + 30, paddingTop: 15 }}
         >
           <View style={{ gap: 13, width: '100%', maxWidth: 600, alignSelf: 'center' }}>
             {pass}

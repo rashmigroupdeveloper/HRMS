@@ -1,7 +1,9 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { getHinge } from 'expo-hinge'
 import { Animated, Easing, StyleSheet, View } from 'react-native'
 import Svg, { Defs, Ellipse, G, LinearGradient, Path, Stop } from 'react-native-svg'
 import { type Tint } from './theme'
+import { followHinge, isHalfOpen } from './Hinge'
 import { useReduced } from './Motion'
 import { WORLD, worldOf, type Actor, type Plane, type World } from './Scenery'
 
@@ -9,7 +11,7 @@ import { WORLD, worldOf, type Actor, type Plane, type World } from './Scenery'
 //   0    closed, every plane lying flat
 //   0.5  the book standing half open
 //   1    fully open, the planes settled into a panorama
-// Today a tap or an unfolding screen moves it. A native hinge angle can drive the same value.
+// The hinge of a foldable drives it while the phone is being opened or closed; a tap or a growing window moves it elsewhere.
 const still = new Animated.Value(1)
 const none = new Animated.Value(0)
 const BLEED = 44
@@ -388,12 +390,25 @@ export function useFold(wide: boolean) {
   const before = useRef(opened ? wide : false)
   useEffect(() => {
     const unfolded = wide && !before.current
+    const closed = !wide && before.current && !!getHinge()
     before.current = wide
     opened = true
     hold(false)
-    if (!unfolded || reduced) {
-      fold.setValue(1)
-      return
+    if (reduced) return fold.setValue(1)
+    const settle = Animated.timing(fold, { toValue: 1, duration: 620, easing: Easing.out(Easing.cubic), useNativeDriver: true, isInteraction: false })
+    const leave = followHinge(fold, () => settle.start())
+    // The person's hands are moving it.
+    if (isHalfOpen()) return leave
+    if (!unfolded) {
+      // Closed: the scene that folded down inside stands up again on the outer screen.
+      if (closed) {
+        fold.setValue(0.6)
+        settle.start()
+      } else fold.setValue(1)
+      return () => {
+        leave()
+        settle.stop()
+      }
     }
     // The screen has just grown: stand the book up, then let it settle into the panorama.
     fold.setValue(0)
@@ -403,7 +418,10 @@ export function useFold(wide: boolean) {
       Animated.timing(fold, { toValue: 1, duration: 1050, easing: Easing.inOut(Easing.cubic), useNativeDriver: true, isInteraction: false }),
     ])
     motion.start()
-    return () => motion.stop()
+    return () => {
+      leave()
+      motion.stop()
+    }
   }, [wide, reduced, fold])
   const toggle = () => {
     const next = !held

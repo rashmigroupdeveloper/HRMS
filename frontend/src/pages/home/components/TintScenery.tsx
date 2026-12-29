@@ -22,6 +22,18 @@ export function Distance({ name }: { name:Name }) {
     <path fill="#eedbff" d="M55 60L78 39 109 59 84 52 79 58 73 53ZM378 59L402 42 430 61 404 53 395 56 393 52Z"/>
     <path fill="#57478f" d="M0 102L108 70 182 94 224 69 281 103 366 74 422 92 480 68V144H0Z"/>
   </>
+  if (name==='Rashmi') return <>
+    <g transform="translate(287 60)">
+      <circle r="58" fill="#fff" opacity=".18"/><circle r="46" fill="#fff" opacity=".18"/>
+      <g className="rl-sunburst" fill="#f08a4b">{Array.from({length:12},(_,i)=><path key={i} transform={'rotate('+i*30+')'} d="M-7-22L0-43L7-22Z"/>)}</g>
+      <circle r="25" fill="#fffae9"/><circle r="21" fill="#eb242a"/>
+    </g>
+    <path fill="#e9835f" d="M0 101Q120 78 240 99T480 86V144H0ZM52 100l3-54h6l3 54ZM78 100l3-38h6l3 38ZM112 100q16-24 9-46h26q-7 22 9 46ZM402 96l3-62h7l3 62ZM426 96l3-42h6l3 42Z"/>
+    <path fill="#8d191d" d="M0 112V96l17 9v-9l17 9v-9l17 9v7ZM166 112V92l18 10V92l18 10V92l18 10v10ZM334 112V92l18 10V92l18 10V92l18 10v10ZM226 112l3-52h7l3 52ZM318 112l3-66h8l3 66Z"/>
+    <path fill="#fffae9" d="M229 64h7v5h-7zm0 10h7v5h-7zM321 50h8v6h-8zm0 11h8v6h-8z"/>
+    <path fill="#ffd98a" d="M172 105h5v5h-5zm11 0h5v5h-5zm11 0h5v5h-5zm11 0h5v5h-5zM340 105h5v5h-5zm11 0h5v5h-5zm11 0h5v5h-5zm11 0h5v5h-5z"/>
+    <g className="rl-cloud" fill="#fffae9"><circle cx="236" cy="53" r="5" opacity=".7"/><circle cx="244" cy="45" r="7" opacity=".5"/><circle cx="328" cy="38" r="6" opacity=".7"/><circle cx="338" cy="28" r="9" opacity=".5"/><circle cx="352" cy="20" r="11" opacity=".32"/></g>
+  </>
   return <>
     <g fill="#fffcef"><circle cx="287" cy="74" r="68" opacity=".13"/><circle cx="287" cy="74" r="53" opacity=".22"/><circle cx="287" cy="74" r="39" opacity=".94"/></g>
     {name==='Sky' ? <>
@@ -78,6 +90,7 @@ export function Foreground({name}:{name:Name}) {
       </g>)}
     </g>
     case 'Lime': return <g fill="#fffac9">{[110,155,202,241,308,366].map((x,i)=><ellipse key={x} className="rl-seed" style={{animationDelay:-i+'s'}} cx={x} cy={110-i%3*8} rx="3" ry="1.3"/>)}</g>
+    case 'Rashmi': return <g>{[[22,132],[40,132],[58,132],[31,117],[49,117],[40,102],[436,132],[454,132],[472,132],[445,117],[463,117]].map(([x,y])=><g key={x+'-'+y}><circle cx={x} cy={y} r="8.6" fill="#eb242a"/><circle cx={x} cy={y} r="5" fill="var(--ridge)"/></g>)}</g>
     default:return null
   }
 }

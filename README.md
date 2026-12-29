@@ -16,7 +16,7 @@ The database schema is added **one model at a time**; every feature is built on 
 | Frontend | React 19, Vite 8, TypeScript 7 |
 | UI | Tailwind CSS 4 + shadcn/ui (Base UI) + lucide icons |
 
-**Appearance** in the account menu (Menu on phones) previews eight colour tints across workspaces. Save remembers
+**Appearance** in the account menu (Menu on phones) previews nine colour tints across workspaces (Rashmi, the group's red and black, is optional; Marigold stays the default). Save remembers
 the choice per employee in this browser. Reset previews Marigold and Save confirms it. Each tint pairs the Home
 portrait with an illustrated My Profile cover. Uploaded photos keep their original colours.
 
@@ -45,6 +45,7 @@ API on the same computer address Metro used to load the app, port 5200. A releas
 `EXPO_PUBLIC_HRMS_URL` to the trusted HTTPS API origin (no trailing slash or /api). `mobile/eas.json`
 profile `preview` builds an installable Android APK for `https://one.rashmimetaliks.com`. Browser sign-in also
 requires an allowed credentialed CORS origin. From the root, type-check with `node_modules/.bin/tsc -p mobile --noEmit`.
+The public privacy notice is at `/privacy` and, for crawlers that do not run JavaScript, `/privacy.html`.
 
 The app fills any screen. From 600 points wide (more with large text; an open iPhone Duo is 669) pages have two columns
 that meet at the centre of the screen, clear of a fold there; `mobile/layout.tsx` holds these measurements. Team, Inbox,
@@ -56,7 +57,7 @@ requests about a company put the decision after their details.
 With nothing open, Team shows today's arrivals and who is away, Inbox what you are waiting for, and More break ideas. Inbox
 opens the first request to review, and the next one after a decision; Documents opens the file that needs attention. Add candidate keeps the offer so far beside the form. A document is read in the right half. Leave shows break ideas
 under the applications. Only a phone on its side has its tab bar on the right edge. Folding or unfolding keeps the open item and typed text: a page must keep one component tree for both sizes (`Leaves` with or without `left`). Each colour tint is a pop-up landscape: `mobile/Scenery.tsx` draws
-the eight worlds, `mobile/Sky.tsx` shows and folds them. Moving parts are an `Actor` with one kind of `move`; they use transforms and
+the nine worlds, `mobile/Sky.tsx` shows and folds them. Moving parts are an `Actor` with one kind of `move`; they use transforms and
 opacity only and stand still with reduced motion. A phone sees only the middle of a world (x 337 to 863). One value (`fold`: 0 closed, 0.5 standing book, 1 panorama)
 drives the opening, the tap and any later hinge. Rotation needs a new native build (`orientation` in `app.json`).
 
@@ -417,7 +418,7 @@ HRMS_NEW/
                            discarding unsaved input), InfoTip (an explanation behind an (i) icon - hover or tap; 2026-12-11),
                            FormFields (field-list form sections), JoiningFormSections (the joining form - HR + candidate)
       ├─ hooks/            useCurrentUser (accounts.me), useAccess (can(area, level) - what to show), useSettled (a value once typing stops), useStructureBreakup (an offer / salary revision breakup from the CTC by a salary structure), useRegularizationWindows (when one's own days may be regularized)
-      └─ pages/<feature>/  one folder per feature (auth/ login + change password, home/, onboarding/ list + one page per candidate, employees/
+      └─ pages/<feature>/  one folder per feature (auth/ login + change password, privacy/ the public privacy notice, home/, onboarding/ list + one page per candidate, employees/
                            directory + profile, organization/ masters, access/ roles + logins, letter-templates/
                            list + one page per template with the Word-like letter editor, joining-tasks/ My tasks + the task list,
                            attendance/ My attendance, Team attendance (board + muster), Attendance setup and Attendance reports,

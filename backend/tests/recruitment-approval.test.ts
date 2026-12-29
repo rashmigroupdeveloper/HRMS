@@ -822,11 +822,15 @@ describe('hiring approval: draft to CEO sign-off', () => {
       expect(row!.getCell(18).value).toBe(`Approved by Mr. ${[hodName.firstName,hodName.middleName,hodName.lastName].filter(Boolean).join(' ')}`)
     }
     await checkRow(hrHead)
+    // the reviewer's screen compares the same two figures as the sheet (2026-12-29)
+    const reviewed = async () => (await recruitmentInbox(hrHead)).find(x=>x.id===review.id)!.background
+    expect(await reviewed()).toMatchObject({existingAnnual:2_000_000,agreedAnnual:2_600_000,experienceYears:5.5,lastCompany:tag,finalInterviewer:'Mr. S. K. Patra',recruiter:'HR Ops Team'})
     // with the HR Head: not the CEO's yet; a CEO of another company, the HOD and HR are not the review's HR Head / CEO
     for (const who of [ceo,outside,user(hod),hr]) expect((await sheet(who)).row).toBeUndefined()
     // a record only: neither the running review nor an approved one is touched, and blanks read NA
     await candidatesService.updateCandidate({id:c.id,existingAnnualCtc:null,dateOfBirth:null},hr)
     const blank = (await sheet(hrHead)).row!
+    expect(await reviewed()).toMatchObject({existingAnnual:null,age:null})
     expect(blank.getCell(17).value).toBe('HR Ops Team')
     // no recruiter named: the person who entered the candidate
     const maker = await prisma.employee.findUniqueOrThrow({where:{id:manager.id},select:{firstName:true,middleName:true,lastName:true}})

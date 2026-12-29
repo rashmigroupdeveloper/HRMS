@@ -5,12 +5,15 @@ import { RouteError } from '@/components/RouteError'
 import { ChangePasswordPage } from '@/pages/auth/ChangePasswordPage'
 import { LoginPage } from '@/pages/auth/LoginPage'
 import { ForgotPasswordPage } from '@/pages/auth/ForgotPasswordPage'
+import { PrivacyPage } from '@/pages/privacy/PrivacyPage'
 import { HomePage } from '@/pages/home/HomePage'
 import { ManageHomePage } from '@/pages/home/ManageHomePage'
 import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 
 // Every page of the app is registered here.
 //   /login        - public
+//   /privacy      - public: the privacy notice for the website and the Android app (Google Play; 2026-12-29).
+//                   The same text is also at /privacy.html, which needs no JavaScript.
 //   /offer/:token - public: the candidate's own offer page (the secret link from the offer e-mail is the key)
 //   /joining-form/:token   - public: the candidate's joining form after accepting (same secret link + a one-time code)
 //   everything    - needs a logged-in employee (RequireLogin); with a temporary password -> /change-password first
@@ -77,6 +80,7 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage />, errorElement: <RouteError /> },
   { path: '/forgot-password', element: <ForgotPasswordPage />, errorElement: <RouteError /> },
+  { path: '/privacy', element: <PrivacyPage />, errorElement: <RouteError /> },
   { path: '/offer/:token', errorElement: <RouteError />, lazy: async () => ({ Component: (await import('@/pages/offer-response/OfferResponsePage')).OfferResponsePage }) },
   { path: '/joining-form/:token', errorElement: <RouteError />, lazy: async () => ({ Component: (await import('@/pages/offer-response/JoiningFormPage')).JoiningFormPage }) },
   {

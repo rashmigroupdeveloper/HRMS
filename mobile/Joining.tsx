@@ -1,3 +1,4 @@
+import { BackgroundOf } from './CandidateBackground'
 import { DayField } from './Journey'
 import { Picker, Progress, TaskLayout } from './HrControls'
 import { IntakeDraftAction, useIntakeDraft } from './IntakeDraft'
@@ -360,6 +361,7 @@ function Form({
             !dirty && <Action label="Record confirmation call" run={() => show('call')} />
           ))}
       </View>
+      {c && <BackgroundOf c={c} tint={tint} />}
       {accepted && (
         <View style={ui.card}>
           <View style={[ui.row, { flexWrap: 'wrap' }]}>

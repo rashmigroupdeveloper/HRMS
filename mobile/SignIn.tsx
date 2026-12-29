@@ -228,7 +228,8 @@ export function SignIn({ checking, notice, done, preview }: {
           minHeight: low ? top + 62 : top + 210,
           marginBottom: checking ? 0 : -34,
           paddingTop: Math.max(top, 10) + (low ? 6 : 22),
-          paddingHorizontal: side + 10,
+          paddingLeft: side.left + 10,
+          paddingRight: side.right + 10,
           overflow: 'hidden',
         }}
       >
@@ -236,7 +237,7 @@ export function SignIn({ checking, notice, done, preview }: {
         {brand}
       </View>
       {!checking && (
-        <View style={{ paddingHorizontal: side, paddingBottom: bottom + 14, marginTop: low ? 20 : 0 }}>
+        <View style={{ paddingLeft: side.left, paddingRight: side.right, paddingBottom: bottom + 14, marginTop: low ? 20 : 0 }}>
           <Rise>
             <View style={[s.card, { padding: 20, borderRadius: 30 }]}>{form}</View>
           </Rise>

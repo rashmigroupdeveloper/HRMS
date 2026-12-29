@@ -110,7 +110,10 @@ export function LoginPage() {
       </form>
 
       <p className="mt-8 text-xs leading-relaxed text-muted-foreground">
-        Your login comes by e-mail when you join. No e-mail address with HR? Ask HR for your password.
+        Your login comes by e-mail when you join. No e-mail address with HR? Ask HR for your password.{' '}
+        <Link to="/privacy" className="font-medium underline-offset-4 hover:text-foreground hover:underline">
+          Privacy policy
+        </Link>
       </p>
 
       <TestAccounts

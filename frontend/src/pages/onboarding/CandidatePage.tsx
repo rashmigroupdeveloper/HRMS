@@ -24,8 +24,9 @@ import {
   Signature,
   UserPlus,
   UserRound,
-  Wallet,
+  Wallet, Scale,
 } from 'lucide-react'
+import { CandidateBackground } from '@/components/CandidateBackground'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -538,13 +539,6 @@ const OFFER_GROUPS: OfferGroup[] = [
       ['Mobile', (c) => c.mobile],
       ['Personal email', (c) => c.personalEmail ?? '—', true],
       ['Address', (c) => c.address ?? '—', true],
-      // the background at the interview (2026-12-28), as far as HR filled it
-      ['Date of birth', (c) => formatDate(c.dateOfBirth), false, (c) => !!c.dateOfBirth],
-      ['Total experience', (c) => `${c.totalExperienceYears} years`, false, (c) => c.totalExperienceYears !== null],
-      ['Last company', (c) => c.lastCompany, false, (c) => !!c.lastCompany],
-      ['Existing CTC', (c) => formatMoney(c.existingAnnualCtc ?? 0, c.ctcCurrency), false, (c) => c.existingAnnualCtc !== null],
-      ['Final interviewer', (c) => c.finalInterviewer, false, (c) => !!c.finalInterviewer],
-      ['Recruiter', (c) => c.recruiterName, false, (c) => !!c.recruiterName],
     ],
   },
   {
@@ -597,6 +591,7 @@ function OfferDetails({ c }: { c: Candidate }) {
   const money = (n: number) => formatMoney(n, c.ctcCurrency)
   const gross = sumMoney(c.salaryLines.filter((l) => l.salaryComponent.kind === 'EARNING').map((l) => l.monthlyAmount))
   const total = sumMoney(c.salaryLines.map((l) => l.monthlyAmount))
+  const final = c.stagePays.find((p) => p.stage === 'CONFIRMED') ?? c.stagePays.find((p) => p.stage === 'PROBATION') ?? c
   const figures = [money(c.annualCtc), c.performancePayAnnual ? money(c.performancePayAnnual) : '—', money(sumMoney([c.annualCtc, c.performancePayAnnual ?? 0]))]
   // the newest Letter of Intent's sending, for the timeline (the same query as the letters card)
   const letters = useQuery(orpc.candidates.offerLetters.list.queryOptions({ input: { id: c.id } }))
@@ -625,6 +620,20 @@ function OfferDetails({ c }: { c: Candidate }) {
         {group(OFFER_GROUPS[0]!, 0)}
         {/* side by side, both cards as tall as the taller one */}
         <div className="grid gap-4 md:grid-cols-2">{OFFER_GROUPS.slice(1).map((item, i) => group(item, i + 1))}</div>
+
+        {/* the background at the interview (2026-12-28), once HR filled any of it; the agreed pay is the one the offer
+            finally reaches, as the hiring review and the "LOI pending" sheet compare it */}
+        {[c.dateOfBirth, c.totalExperienceYears, c.lastCompany, c.existingAnnualCtc, c.finalInterviewer, c.recruiterName].some((v) => v !== null) && (
+          <DetailCard id="offer-background" title="Current pay and background" icon={Scale}>
+            <CandidateBackground existing={c.existingAnnualCtc} agreed={sumMoney([final.annualCtc, final.performancePayAnnual ?? 0])} currency={c.ctcCurrency} facts={[
+              ['Last company', c.lastCompany],
+              ['Total experience', c.totalExperienceYears === null ? null : `${c.totalExperienceYears} years`],
+              ['Date of birth', c.dateOfBirth && formatDate(c.dateOfBirth)],
+              ['Final interviewer', c.finalInterviewer],
+              ['Recruiter', c.recruiterName ?? c.createdBy?.name ?? null],
+            ]} />
+          </DetailCard>
+        )}
 
         <DetailCard id="offer-3" title="Pay" icon={Wallet}>
           {/* the figures the letter prints, big and light */}

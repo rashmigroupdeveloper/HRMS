@@ -16,5 +16,7 @@ export const tints = {
   Lagoon: ['#74E1DC','#DEF8F8','#75D8D9','#219AA7','#146270','#153940'],
   Jade: ['#8BDDB3','#E8F7E9','#7BD0A3','#449971','#215D4D','#142F2A'],
   Lime: ['#CDE875','#F5FADC','#B6D867','#819F3F','#475C26','#29321E'],
+  // The Rashmi Group logo: its red, black and sun. The accent is a brighter red, so dark text on it stays readable.
+  Rashmi: ['#FF5A4F','#FFEDE6','#F6A461','#EB242A','#7A1518','#090F10'],
 } as const
 export type Tint = keyof typeof tints

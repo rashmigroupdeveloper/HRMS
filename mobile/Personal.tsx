@@ -23,6 +23,7 @@ const landscapes: Record<Tint, number> = {
   Lagoon: require('./widgets/lagoon.webp'),
   Jade: require('./widgets/jade.webp'),
   Lime: require('./widgets/lime.webp'),
+  Rashmi: require('./widgets/rashmi.webp'),
 }
 // An installed app keeps its pictures as named resources, which the home screen can open. A development server gives a web
 // address, which it cannot, so the widget is then drawn on plain colour.

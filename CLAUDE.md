@@ -745,7 +745,8 @@ frontend/src/
   approval (an HOD who is also the HR Head / CEO and still to approve: "<name> (HOD & HR Head) - approval pending"). Its six facts not on the offer (date of birth, total experience, last company, existing CTC, final
   interviewer, recruiter) are optional on the candidate, "NA" when blank (a blank recruiter is the person who entered the
   candidate; the final interviewer can be ticked as the HOD - web and mobile), and a record only: never an offer term, never
-  on a letter, never reopening a review.
+  on a letter, never reopening a review. Every reviewer sees them on the hiring review, the existing CTC beside the agreed
+  one with the % change (the user, 2026-12-29 - `CandidateBackground`, web and mobile; also on the candidate page).
 - **"Same as during probation" (the user, 2026-12-28):** one tick on the onboarding form (web and mobile) makes the
   confirmed pay the probation pay - CTC, performance pay and breakup - and keeps following it until unticked. The offer
   saves the confirmed pay as always; the tick itself is kept only in an intake draft, and is shown again when the two are equal.

@@ -19,7 +19,7 @@ import { ArrowUpRight, Bell, BookOpen, ChevronRight, Clock3, LayoutGrid, Palette
 import { fonts, ink, muted, paper, tints } from './theme'
 import { Appearance, palette } from './Appearance'
 import { Sky, useFold } from './Sky'
-import { isPaired, useHomeLayout } from './layout'
+import { isPaired, useHomeLayout, useSheet } from './layout'
 import { MotionProvider, useReduced, type Origin, feedback, useScrub,recedeStyle, Rise, Tap, usePush } from './Motion'
 import { Calendar,calendarEntry,attendanceMarks,type Requests } from './Calendar'
 import { Pay } from './Pay'
@@ -215,7 +215,8 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
       {page:({attendance:'Attendance',leave:'Leave',inbox:'Inbox'} as const)[place]})
   })
   const summary=!former&&<Brief day={briefing} run={run} live={live} tint={tint}/>
-  const {wide,short,rail,top,gutter,hero,overlap,columns}=useHomeLayout()
+  const {wide,short,rail,top,gutter,hero,overlap,columns,end,laptop}=useHomeLayout()
+  const sheet=useSheet(540)
   const split=wide&&isPaired(section)
   const {fold,held:standing,toggle}=useFold(wide&&!short)
   const bookLabel=standing?'Open landscape fully':'Stand landscape up as a book'
@@ -248,7 +249,7 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
           <View {...swipe.panHandlers} style={[StyleSheet.absoluteFill,{top:top+52,...(Platform.OS==='web'&&{touchAction:'pan-y' as const})}]}>
             <Pressable disabled={short} accessible={!wide} accessibilityRole="button" accessibilityLabel={bookLabel} onPress={()=>{if(Date.now()-swiped.current>300)turnBook()}} style={{flex:1}}/>
           </View>
-          <View style={[s.row,{zIndex:2,paddingTop:top+5,paddingHorizontal:gutter}]}>
+          <View style={[s.row,{zIndex:2,paddingTop:top+5,paddingLeft:gutter.left,paddingRight:gutter.right}]}>
             <Pressable disabled={!hasDesk} accessibilityRole={hasDesk?'button':undefined} accessibilityLabel={hasDesk?'Choose workspace':'RashmiOne'} onPress={()=>{feedback();openDesk()}} style={[s.inline,{minHeight:44}]}>
               <Image source={require('./app-icon.png')} style={s.logo} accessible={false} />
               <Text style={s.brand}>RashmiOne</Text>
@@ -273,13 +274,13 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
               </Pressable>}
             </View>
           </View>
-          <Animated.View pointerEvents="none" style={{opacity:fold.interpolate({inputRange:[0,.5,.85,1],outputRange:[wide?1:0,wide?1:0,1,1]})}}><Rise><View style={short?{height:44,marginTop:-44,marginLeft:gutter+172,marginRight:gutter+168,justifyContent:'center'}:{paddingHorizontal:gutter+4,marginTop:11,alignItems:'flex-start'}}>
+          <Animated.View pointerEvents="none" style={{opacity:fold.interpolate({inputRange:[0,.5,.85,1],outputRange:[wide||laptop?1:0,wide||laptop?1:0,1,1]})}}><Rise><View style={short?{height:44,marginTop:-44,marginLeft:gutter.left+172,marginRight:gutter.right+168,justifyContent:'center'}:{paddingLeft:gutter.left+4,paddingRight:gutter.right+4,marginTop:11,alignItems:'flex-start'}}>
             <Text style={[s.date,short&&{marginBottom:0}]}>{week[index].toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})}</Text>
             <View style={short&&{flexDirection:'row',alignItems:'center',gap:6}}><Text style={[s.greeting,width<365&&{fontSize:28,lineHeight:34},short&&s.inlineGreeting]}>{!live||hours<12?'Good morning,':hours<17?'Good afternoon,':'Good evening,'}</Text>
             <Text style={[s.name,width<365&&{fontSize:36,lineHeight:42},short&&[s.inlineGreeting,{flexShrink:1}]]} numberOfLines={1} adjustsFontSizeToFit>{live?live.me.name.trim().split(/\s+/)[0]:'Anoop'}</Text></View>
           </View></Rise></Animated.View>
         </View>
-        <View style={[{paddingHorizontal:gutter,marginTop:-overlap},wide&&{flexDirection:'row',alignItems:'flex-start',justifyContent:'space-between',paddingRight:0}]}>
+        <View style={[{paddingLeft:gutter.left,paddingRight:gutter.right,marginTop:-overlap},wide&&{flexDirection:'row',alignItems:'flex-start',justifyContent:'space-between',paddingRight:0}]}>
           <View style={wide&&{width:columns[0]}}>
           <Rise delay={70}><View collapsable={false} ref={v=>{widgets.current.today=v}}>{live?today?<><PunchTimes plan={today.shiftHours&&today.employed&&!today.notTracked?{from:today.shiftHours.startsAt.getTime(),to:today.shiftHours.endsAt.getTime(),start:today.shiftHours.start,end:today.shiftHours.end}:undefined} active={active&&!covered&&!panel} accent={accent} title={work?.cycle.locked?'Day locked':today.notTracked?'Not tracked':today.status==='MISSED_PUNCH'?'Missing punch':work?.overview.mobileSite?.name??'Attendance'} start={today.inAt} end={today.outAt} button={live.button} punch={live.ask} details={()=>expand('today','Attendance')}/></>:former?null:<View style={s.card}><Text style={s.body}>Attendance unavailable</Text><Tap label="Retry" onPress={live.refresh}><Text style={s.body}>Retry</Text></Tap></View>:attendance&&<Shift origin={origin} accent={accent} active={active&&!covered&&!panel} day={attendance}
             details={()=>expand('today','Attendance')} punch={()=>open(action(attendance))}/>}</View></Rise>
@@ -292,7 +293,7 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
           </View></Rise>
           {!choices.brief&&summary}
           </View>
-          <View style={wide&&{width:columns[1],marginRight:width-gutter-columns[0]-columns[1]-24}}>
+          <View style={wide&&{width:columns[1],marginRight:end}}>
           {(!live||work)&&<Rise delay={120}><View collapsable={false} ref={v=>{widgets.current.week=v}} style={s.card}>
             <View style={[s.row,{flexWrap:'wrap'}]}>
               <Text style={s.heading}>This week</Text>
@@ -378,9 +379,9 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
         if(!covered)feed.current?.scrollTo({y:0,animated:!reduced})
       }}/>}
       <Modal visible={!!panel&&panel!=='Appearance'} transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
-        <View style={s.backdrop}><Pressable accessibilityLabel="Dismiss" style={StyleSheet.absoluteFill} onPress={close}/>
-          <View style={{maxHeight:height*.86,width:'100%',maxWidth:540}}>
-            <Rise><ScrollView keyboardShouldPersistTaps="handled" style={[s.sheet,{maxHeight:height*.86}]} contentContainerStyle={{paddingBottom:bottom+12}}>
+        <View style={[s.backdrop,sheet.side]}><Pressable accessibilityLabel="Dismiss" style={StyleSheet.absoluteFill} onPress={close}/>
+          <View style={{maxHeight:Math.min(height*.86,sheet.tallest),width:'100%',maxWidth:540}}>
+            <Rise><ScrollView keyboardShouldPersistTaps="handled" style={[s.sheet,{maxHeight:Math.min(height*.86,sheet.tallest)}]} contentContainerStyle={{paddingBottom:bottom+12}}>
               <View style={s.row}><Text style={s.heading}>{isPunch?panel+'?':panel}</Text>
                 <Tap label="Close" onPress={close}><View style={s.circle}><X size={20} color={ink}/></View></Tap>
               </View>

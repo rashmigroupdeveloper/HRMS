@@ -11,6 +11,7 @@ import {
 } from 'react-native'
 import { House, Inbox, LayoutGrid, Users } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useStrip } from './layout'
 import { feedback, tabTiming, useReduced } from './Motion'
 import { fonts, ink } from './theme'
 
@@ -37,16 +38,22 @@ export function Dock({
   select: (tab: Destination) => void
   accent: string
   bottom: number
-  gutter: number
-  // On a low, wide screen the tabs stand on the right edge.
-  rail: boolean
+  gutter: { left: number; right: number }
+  // On a low, wide screen the tabs stand on the right edge; on iPhone Duo in the strip its system keeps clear.
+  rail?: 'left' | 'right'
 }) {
   const items = former ? limited : tabs
   const selected = items.findIndex(([name]) => name === active)
   const reduced = useReduced()
   const { width, height: screen, fontScale } = useWindowDimensions()
-  const inset = useSafeAreaInsets().right
-  const side = Math.max(gutter, (width - 480) / 2)
+  const insets = useSafeAreaInsets()
+  const { edge } = useStrip()
+  const middle = (width - 480) / 2
+  const height = Math.max(52, 34 + Math.ceil(15 * Math.min(1.45, fontScale)))
+  const length = height * items.length
+  // The clock and camera take the first 174 points of a tall strip. A low one keeps them in a corner, so the middle is free.
+  const above = edge && screen >= 600 ? 178 : 0
+  const top = above + Math.max(0, (screen - above - (above ? insets.bottom : 0) - length - 12) / 2)
   const row = useRef<React.ComponentRef<typeof View>>(null)
   const start = useRef(0)
   const [span, measure] = useState(0)
@@ -65,7 +72,7 @@ export function Dock({
     row.current?.measureInWindow((x, y) => {
       start.current = rail ? y : x
     })
-  }, [width, screen, span, rail])
+  }, [width, screen, span, rail, top])
 
   const track = (at: number) => {
     const position = Math.max(0, Math.min(items.length - 1, (at - start.current) / slot - 0.5))
@@ -105,7 +112,6 @@ export function Dock({
   )
   const offset = Animated.multiply(marker, slot)
   const shift = (value: Animated.AnimatedMultiplication) => [rail ? { translateY: value } : { translateX: value }]
-  const height = Math.max(52, 34 + Math.ceil(15 * Math.min(1.45, fontScale)))
   // Two aligned ink layers. The moving rounded clip changes contrast at its physical edge.
   const art = (dark: boolean) =>
     items.map(([label, Icon], i) => {
@@ -141,14 +147,13 @@ export function Dock({
       )
     })
   const line = [styles.line, rail && { flexDirection: 'column' as const }]
-  const length = height * items.length
   return (
     <View
       style={[
         styles.shell,
         rail
-          ? { right: inset + 10, width: 76, top: (screen - length - 12) / 2 }
-          : { bottom, left: side, right: side },
+          ? { [rail]: edge ? 4 : insets.right + 10, width: 76, top }
+          : { bottom, left: Math.max(gutter.left, middle), right: Math.max(gutter.right, middle) },
       ]}
     >
       <View

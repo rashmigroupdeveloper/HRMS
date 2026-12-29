@@ -6,6 +6,7 @@ import { Animated, Modal, ScrollView } from 'react-native'
 import { ArrowLeft } from 'lucide-react-native'
 import { FileReview } from './FileReview'
 import { Candidate } from './Candidate'
+import { CandidateBackground } from './CandidateBackground'
 import { useEffect, useRef, useState } from 'react'
 import { Text, TextInput, View } from 'react-native'
 import { ArrowUpRight, Check, RefreshCw } from 'lucide-react-native'
@@ -601,6 +602,19 @@ function HiringTerms({ item, tint }: { item: HiringReview; tint: Tint }) {
           )}
         </View>
       </PageSwap>
+      <CandidateBackground
+        tint={tint}
+        existing={item.background.existingAnnual}
+        agreed={item.background.agreedAnnual}
+        currency={pay.currency}
+        facts={[
+          ['Last company', item.background.lastCompany],
+          ['Total experience', item.background.experienceYears === null ? null : item.background.experienceYears + ' years'],
+          ['Age', item.background.age === null ? null : item.background.age + ' years'],
+          ['Final interviewer', item.background.finalInterviewer],
+          ['Recruiter', item.background.recruiter],
+        ]}
+      />
       <Facts
         value={{
           company: item.company,
@@ -827,7 +841,7 @@ export function Review({
     <>
       {editor && (
         <Modal visible animationType="slide" onRequestClose={() => editorGuard.current ? editorGuard.current() : setEditor(undefined)}>
-          <ScrollView ref={editorScroll} style={{ backgroundColor: paper }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20 }}>
+          <ScrollView ref={editorScroll} style={{ backgroundColor: paper }} contentContainerStyle={{ padding: 16, paddingLeft: insets.left + 16, paddingRight: insets.right + 16, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20 }}>
             <Candidate access={editor.access} live={live} draft={editor.candidate} tint={tint}
               guard={editorGuard} top={() => editorScroll.current?.scrollTo({ y: 0 })}
               close={() => setEditor(undefined)}
@@ -1061,6 +1075,7 @@ const demoReviews: HiringReview[] = ['Anaya Sen', 'Neel Roy', 'Tara Shah'].map((
     joiningDate: new Date(Date.UTC(2027, 0, 4 + i)),
     employmentType: 'PERMANENT',
     grade: null,
+    background: { existingAnnual: 500000 + i * 130000, agreedAnnual: annual, age: 27 + i, experienceYears: 3 + i, lastCompany: 'Sample Industries', finalInterviewer: 'Ira Shah', recruiter: 'Aaron Sen' },
     pay: {
       annual,
       performance: null,
@@ -1190,6 +1205,8 @@ export function Batch({ live, tint, access, changed }: Context & { access?: Acce
             style={{
               flex: 1,
               paddingTop: Math.max(18, insets.top),
+              paddingLeft: insets.left,
+              paddingRight: insets.right,
               paddingBottom: Math.max(12, insets.bottom),
               backgroundColor: paper,
             }}

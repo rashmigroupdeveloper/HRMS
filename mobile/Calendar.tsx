@@ -7,7 +7,7 @@ import { ChevronLeft, ChevronRight, Clock3, ArrowRight, SlidersHorizontal, X } f
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useReduced, Rise, Tap, feedback, PageSwap } from './Motion'
 import { ui as s, Segments } from './Workspace'
-import { Columns, useColumns } from './layout'
+import { Columns, useColumns, useSheet } from './layout'
 import { action, time, pad, type Day } from './attendance'
 import { ink, paper, tints, fonts, type Tint } from './theme'
 
@@ -1027,6 +1027,7 @@ export function TimeRequest({
   const [error, warn] = useState('')
   const [accent, soft] = tints[tint]
   const { bottom, top } = useSafeAreaInsets()
+  const { side } = useSheet(600)
   const valid = /^([01]\d|2[0-3]):[0-5]\d$/
   const minutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3))
   const diff = minutes(end) - minutes(start)
@@ -1137,7 +1138,7 @@ export function TimeRequest({
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#15161365', paddingTop: top + 12 }}
+        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#15161365', paddingTop: top + 12, ...side }}
       >
         <ScrollView
           style={{ flexGrow: 0, backgroundColor: 'white', borderTopLeftRadius: 28, borderTopRightRadius: 28 }}

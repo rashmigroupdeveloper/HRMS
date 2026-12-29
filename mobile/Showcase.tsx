@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, Animated, PanResponder, Linking, ScrollView, Text, View } from 'react-native'
-import { ArrowUpRight, Headphones, Laptop, Mail, MapPin, Monitor, Network, Package, Smartphone, Users, Sun, TrainFront, Flower2, MoonStar, Plane, Sailboat, Trees, Wind } from 'lucide-react-native'
+import { ArrowUpRight, Headphones, Laptop, Mail, MapPin, Monitor, Network, Package, Smartphone, Users, Sun, TrainFront, Flower2, MoonStar, Plane, Sailboat, Trees, Wind, Factory } from 'lucide-react-native'
 import { Rise, Tap, useFloat, PageSwap, useReduced, Turn, Unfold } from './Motion'
 import { ui as s } from './Workspace'
 import { Celebration, Emblem } from './Festival'
@@ -19,6 +19,7 @@ const marks = {
   Lagoon: Sailboat,
   Jade: Trees,
   Lime: Wind,
+  Rashmi: Factory,
 }
 const backgrounds = ['#ffe6cf', '#e3def9', '#d9efdf', '#ffdfdf', '#d8ebff']
 const initials = (v: string) =>

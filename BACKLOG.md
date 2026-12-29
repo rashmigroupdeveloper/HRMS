@@ -2018,6 +2018,7 @@ The React Native app (item 33 below) still has these gaps next to the website; a
   - An installed app can be older than the server: a changed API input breaks phones that have not updated yet - it
     needs a version check or old inputs kept working for a while.
   - Store release: an Apple Developer account, a Google Play account, signing, and how builds are made - not chosen yet.
+    The public privacy notice Google Play needs is at `/privacy` and `/privacy.html` (2026-12-29).
 - **Later (from the research of 2026-11-27):** push notifications - a Firebase project, the Apple Developer account and
   an APNs key, a device-token table per employee and a sender on approval / leave / payroll events; home-screen widgets
   need native code per widget (SwiftUI WidgetKit, Kotlin App Widget). Live Activities / Android Live Updates were set

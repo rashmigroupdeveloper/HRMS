@@ -18,6 +18,7 @@ import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg'
 import { SoftScene } from './Scenery'
 import { Rise, feedback, useReduced, useScrub, Tap } from './Motion'
 import { ink, paper, tints, type Tint } from './theme'
+import { useSheet } from './layout'
 import { ui } from './Workspace'
 
 export const palette = Object.keys(tints) as Tint[]
@@ -30,12 +31,14 @@ const scenes: Record<Tint, string> = {
   Lagoon: 'Sailing cove',
   Jade: 'Hidden falls',
   Lime: 'Windmill fields',
+  Rashmi: 'Steelworks sunrise',
 }
 
 export function Appearance({ tint, apply, close }: { tint: Tint; apply: (t: Tint) => void; close: () => void }) {
   const reduced = useReduced()
   const preview = useRef(tint)
-  const { height, width } = useWindowDimensions()
+  const { height } = useWindowDimensions()
+  const { side, width, tallest } = useSheet(540)
   const { top, bottom } = useSafeAreaInsets()
   const offset = useRef(new Animated.Value(height)).current
   const rise = () =>
@@ -62,7 +65,7 @@ export function Appearance({ tint, apply, close }: { tint: Tint; apply: (t: Tint
   )
   return (
     <Modal visible transparent statusBarTranslucent onRequestClose={() => dismiss()}>
-      <View style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center', ...side }}>
         <Animated.View
           style={[
             StyleSheet.absoluteFill,
@@ -83,7 +86,7 @@ export function Appearance({ tint, apply, close }: { tint: Tint; apply: (t: Tint
           style={{
             width: '100%',
             maxWidth: 540,
-            maxHeight: height - top - 10,
+            maxHeight: Math.min(height - top - 10, tallest),
             backgroundColor: paper,
             borderTopLeftRadius: 34,
             borderTopRightRadius: 34,
@@ -122,7 +125,7 @@ export function Appearance({ tint, apply, close }: { tint: Tint; apply: (t: Tint
             <Gallery
               preview={preview}
               key={width}
-              width={Math.min(width, 540)}
+              width={width}
               height={height}
               tint={tint}
               choose={dismiss}
@@ -160,7 +163,13 @@ function Gallery({
     sky = useRef(new Animated.Value(0)).current
   const name = reel[page]
   const position = (i: number, animated = false) => ref.current?.scrollTo({ x: size * i, animated })
-  const strip = useScrub(palette.length, palette.indexOf(name), (i) => position(i + 1, !reduced))
+  // The scene that was picked, until the reel gets there: a long scroll may pause on the web while scenes are drawn.
+  const aim = useRef<number | undefined>(undefined)
+  const go = (i: number) => {
+    aim.current = i
+    position(i, !reduced)
+  }
+  const strip = useScrub(palette.length, palette.indexOf(name), (i) => go(i + 1))
   const scrollEnd = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useLayoutEffect(() => {
     position(start)
@@ -191,8 +200,10 @@ function Gallery({
     if (Platform.OS === 'web') {
       clearTimeout(scrollEnd.current)
       scrollEnd.current = setTimeout(() => {
-        if (Math.abs(x - current.current * size) > 0.5) position(current.current, !reduced)
-        else wrap(x)
+        const to = aim.current ?? current.current
+        if (Math.abs(x - to * size) > 0.5) return position(to, !reduced)
+        aim.current = undefined
+        wrap(x)
       }, 110)
     }
   }
@@ -214,6 +225,7 @@ function Gallery({
             useNativeDriver: true,
             listener: track,
           })}
+          onScrollBeginDrag={() => (aim.current = undefined)}
           onMomentumScrollEnd={(e) => wrap(e.nativeEvent.contentOffset.x)}
         >
           {reel.map((n, i) => {
@@ -249,7 +261,7 @@ function Gallery({
                   accessibilityRole="button"
                   accessibilityLabel={'Preview ' + n}
                   accessibilityState={{ selected: active }}
-                  onPress={() => position(i, !reduced)}
+                  onPress={() => go(i)}
                   style={{ height: frame, overflow: 'hidden', borderRadius: 32, backgroundColor: tints[n][1] }}
                 >
                   {Math.abs(page - i) <= 2 && (
@@ -279,7 +291,7 @@ function Gallery({
                     }}
                   >
                     <Text style={[ui.label, { color: shadow, letterSpacing: 1.5 }]}>
-                      {String(palette.indexOf(n) + 1).padStart(2, '0')} / 08
+                      {String(palette.indexOf(n) + 1).padStart(2, '0')} / {String(palette.length).padStart(2, '0')}
                     </Text>
                     <Text style={[ui.big, { color: shadow }]}>{n}</Text>
                     <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
@@ -387,7 +399,7 @@ function Gallery({
                 label={n}
                 style={{ flex: 1 }}
                 selected={n === name}
-                onPress={() => position(i + 1, !reduced)}
+                onPress={() => go(i + 1)}
               >
                 <View style={{ height: 55, alignItems: 'center', justifyContent: 'center' }}>
                   <Animated.View

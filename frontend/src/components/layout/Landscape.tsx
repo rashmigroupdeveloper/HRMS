@@ -130,7 +130,69 @@ function Gardens() {
   </>
 }
 
-const scenes = { Apricot: Desert, Rose: Blossom, Iris: Moon, Sky: Clouds, Lagoon: Islands, Jade: Pines, Lime: Gardens }
+const spikes = (inner: number, outer: number) => 'M' + Array.from({ length: 24 }, (_, i) => {
+  const r = i % 2 ? inner : outer
+  const a = i * Math.PI / 12
+  return (Math.sin(a) * r).toFixed(1) + ' ' + (-Math.cos(a) * r).toFixed(1)
+}).join('L') + 'Z'
+
+// The Rashmi Group logo as a place: its spiked sun over the steelworks, its black stripes as the railway bank.
+function Steelworks() {
+  const id = useId()
+  return <>
+    <defs><radialGradient id={id}><stop stopColor="#ffc24a" stopOpacity=".85"/><stop offset=".45" stopColor="#ff7a2e" stopOpacity=".34"/><stop offset="1" stopColor="#ff5a2e" stopOpacity="0"/></radialGradient></defs>
+    <g transform="translate(532 88)">
+      <circle r="84" fill="#fff" opacity=".16"/><circle r="66" fill="#fff" opacity=".16"/>
+      <g className="steel-rays"><path fill="#f6a461" opacity=".4" transform="rotate(15)" d={spikes(38, 78)}/><path fill="#f6a461" d={spikes(33, 59)}/></g>
+      <circle r="31" fill="#fffae9"/><circle r="26" fill="#eb242a"/>
+    </g>
+    <path fill="#ee8d67" d="M0 158Q160 128 330 158T720 142V300H0ZM60 160 64 78h9l4 82ZM96 160l4-58h8l4 58ZM180 160q22-34 12-62h34q-10 28 12 62ZM372 164l3-46h7l3 46ZM394 164l3-60h7l3 60ZM336 164v-14l16 9v-9l16 9v-9l16 9v5ZM672 160l4-82h10l4 82ZM700 160l3-60h9l3 60Z"/>
+    {[[446,102,11],[640,58,14],[668,80,12],[140,74,14]].map(([x,y,w]) => <g key={x}>
+      <path fill="#7a1518" d={`M${x-w/2} 186 ${x-w*.32} ${y}h${w*.64}L${x+w/2} 186Z`}/>
+      {[5,19,33].map(d => <path key={d} fill="#fffae9" d={`M${x-w*.34} ${y+d}h${w*.68}v7h${-w*.68}Z`}/>)}
+      <path fill="#090f10" d={`M${x-w*.46} ${y-2}h${w*.92}v4h${-w*.92}Z`}/>
+    </g>)}
+    <g className="steel-smoke" fill="#fffae9">
+      {[[640,50,1],[668,73,.8],[140,66,1],[446,96,.7]].map(([x,y,s]) => <g key={x} transform={`translate(${x} ${y}) scale(${s})`}>
+        <circle r="6" opacity=".8"/><circle cx="9" cy="-10" r="9" opacity=".62"/><circle cx="24" cy="-19" r="12" opacity=".42"/>
+      </g>)}
+    </g>
+    <path fill="#a81d22" stroke="#f6a461" strokeWidth="1" d="M344 186V166l19 10v-10l19 10v-10l19 10v-10l19 10v10ZM682 186v-24l20 12v-12l20 12v12ZM20 186v-24l24 13v-13l24 13v-13l24 13v11Z"/>
+    <path fill="#ffd98a" d="M350 179h5v6h-5zm11 0h5v6h-5zm11 0h5v6h-5zm11 0h5v6h-5zm11 0h5v6h-5zm11 0h5v6h-5zM30 178h5v7h-5zm12 0h5v7h-5zm12 0h5v7h-5zm12 0h5v7h-5z"/>
+    {[474,491,508].map(x => <g key={x}><path fill="#a81d22" d={`M${x-7} 186v-46a7 8 0 0 1 14 0v46Z`}/><path stroke="#f6a461" opacity=".7" d={`M${x+4} 142v43`}/></g>)}
+    <g fill="none" stroke="#090f10">
+      <path strokeWidth="2" d="M466 134h72M474 130v-6h50v6M536 186l42-94m-34 94 40-90"/>
+      <path strokeWidth="1.2" d="M540 178h7m-3-9h7m-2-9h6m-2-9h6m-2-9h6m-2-9h6m-2-9h6m-2-9h6m-2-9h6"/>
+    </g>
+    <path fill="#7a1518" d="M564 186l-3-36 7-34 9-19h18l9 19 7 34-3 36Z"/>
+    <path fill="#eb242a" d="M564 186l-3-36 7-34 9-19h6l-8 21-6 32 2 36Z"/>
+    <g fill="none" stroke="#090f10" strokeWidth="2">
+      <path d="M558 151h56m-51-17h46m-40-18h34m-45 35v-5m56 5v-5m-51-12v-5m46 5v-5"/>
+      <path strokeWidth="5" strokeLinejoin="round" d="M586 98V73h14q9 0 12 12l9 52"/>
+    </g>
+    <path fill="#a81d22" d="M613 136h16v26l-5 9v15h-6v-15l-5-9Z"/>
+    <circle className="steel-heat" cx="586" cy="178" r="42" fill={`url(#${id})`}/>
+    <path fill="#090f10" d="M574 187v-12q12-12 24 0v12Z"/><path fill="#ffb52e" d="M578 187v-9q8-9 16 0v9Z"/><path fill="#fff3b8" d="M582 187v-6q4-4 8 0v6Z"/>
+    <path fill="#4a1012" d="M0 184H720v7H0Z"/>
+    <path fill="#fbc79b" d="M0 190H720V300H0Z"/>
+    <path className="ripples" stroke="#fffae9" strokeWidth="2" d="M494 195h70m-52 5h62m-92 5h78M354 197h48m-20 6h52M90 198h70m30 6h50"/>
+    <path className="ripples" stroke="#ff8a2e" strokeWidth="2" d="M574 194h27m-20 5h24m-29 5h20"/>
+    <g className="steel-train">
+      {[402,522].map(x => <g key={x} transform={`translate(${x} 193)`}>
+        {[[8,12],[19,12],[30,12],[41,12],[13.5,3],[24.5,3],[35.5,3]].map(([cx,cy]) => <g key={cx}><circle cx={cx} cy={cy} r="5.2" fill="#eb242a"/><circle cx={cx} cy={cy} r="2.8" fill="#090f10"/></g>)}
+        <path fill="#090f10" d="M0 17h49v4H0ZM0-2h1.6v20H0ZM47.4-2H49v20h-1.6Z"/><circle cx="9" cy="23" r="3.4" fill="#090f10"/><circle cx="40" cy="23" r="3.4" fill="#090f10"/>
+      </g>)}
+      <g transform="translate(456 193)"><path fill="#7a1518" d="M4 2h46l-7 16H11Z"/><ellipse cx="27" cy="2" rx="22" ry="3.4" fill="#ffb52e"/><ellipse cx="27" cy="1.5" rx="13" ry="1.6" fill="#fff3b8"/><path fill="#090f10" d="M0 17h56v4H0Z"/><circle cx="11" cy="23" r="3.4" fill="#090f10"/><circle cx="43" cy="23" r="3.4" fill="#090f10"/></g>
+      <g transform="translate(577 193)"><path fill="#eb242a" d="M0 21V5h19v-9h22v9h11q6 2 7 16Z"/><path fill="#090f10" d="M17-6h26v3H17ZM0 14h58v3H0Z"/><path fill="#ffd98a" d="M22-1h6v7h-6zm10 0h6v7h-6z"/><circle cx="10" cy="23" r="3.4" fill="#090f10"/><circle cx="29" cy="23" r="3.4" fill="#090f10"/><circle cx="48" cy="23" r="3.4" fill="#090f10"/></g>
+    </g>
+    <path fill="#ffe3cf" d="M0 219H720V300H0Z"/>
+    <path stroke="#090f10" strokeWidth="4.4" d="M0 221H720M0 230H720M0 239H720M0 248H720M0 257H720"/>
+    <path fill="#090f10" d="M0 226Q190 238 380 260T720 236V300H0Z"/>
+    {[[646,240],[666,238],[686,236],[706,234],[656,223],[676,221],[696,219],[666,206],[686,204]].map(([x,y]) => <g key={x+'-'+y}><circle cx={x} cy={y} r="9.6" fill="#eb242a"/><path d={`M${x-8} ${y-3}a8.6 8.6 0 0 1 12-5`} fill="none" stroke="#f6a461" strokeWidth="1.5"/><circle cx={x} cy={y} r="5.6" fill="#090f10"/></g>)}
+  </>
+}
+
+const scenes = { Apricot: Desert, Rose: Blossom, Iris: Moon, Sky: Clouds, Lagoon: Islands, Jade: Pines, Lime: Gardens, Rashmi: Steelworks }
 
 export function Landscape({ tint, profile = false }: { tint?: Tint; profile?: boolean }) {
   const active = useContext(TintContext)

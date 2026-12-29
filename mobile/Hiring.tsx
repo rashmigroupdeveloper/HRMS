@@ -7,6 +7,7 @@ import { Text, TextInput, View } from 'react-native'
 import { Check, FilePenLine, ShieldCheck, FolderOpen, Stethoscope } from 'lucide-react-native'
 import { Action, editable, verify, Problem, type Access } from './RoleAccess'
 import { Joining } from './Joining'
+import { BackgroundOf } from './CandidateBackground'
 import { Options, Candidate } from './Candidate'
 import { Confirm } from './HrControls'
 import { FileReview, pickDocument } from './FileReview'
@@ -347,6 +348,7 @@ export function Hiring(props: Props) {
                 </Text>
               )}
             </View>
+            {data && <BackgroundOf c={data.c} tint={tint} />}
             {data && access ? (
               <Rise key={status + rev}>
               <Work

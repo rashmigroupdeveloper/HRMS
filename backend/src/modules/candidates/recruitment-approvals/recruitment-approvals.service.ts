@@ -374,6 +374,8 @@ export async function countPendingLois(viewer:CurrentUser) {
 }
 const TITLE={MR:'Mr.',MS:'Ms.',MRS:'Mrs.',DR:'Dr.'} as const
 const NA='NA'
+// The pay the offer finally reaches, fixed + performance: what the sheet and the review compare the existing CTC with
+const agreedCtcOf=(c:Candidate)=>{const final=finalPayOf(c);return final.annualCtc+(final.performancePayAnnual??0)}
 // Who gave the HOD-level approval. An HOD who is also the HR Head / CEO approves once, at that step: until then the
 // remark says so (the user, 2026-12-28), never "NA".
 function hodRemark(r:Review,nameOf:(id:number)=>string|undefined) {
@@ -391,8 +393,7 @@ export async function exportPendingLois(viewer:CurrentUser) {
   const enteredBy=await employeesService.lookupPeople([...candidates.values()].map(c=>c.createdById))
   const rows:SheetValue[][]=[]
   for(const r of reviews) {
-    const c=candidates.get(r.candidateId)!, final=finalPayOf(c)
-    const agreed=final.annualCtc+(final.performancePayAnnual??0), existing=c.existingAnnualCtc, line=rows.length+2
+    const c=candidates.get(r.candidateId)!, agreed=agreedCtcOf(c), existing=c.existingAnnualCtc, line=rows.length+2
     rows.push([
       rows.length+1, c.workforceCategory==='WHITE_COLLAR'?'White-Collar':'Blue-Collar', c.company.name, c.workLocation?.name??c.plant.name,
       fullName(c), c.dateOfBirth?yearsOld(c.dateOfBirth):NA, c.department?.name??NA, c.designation.name,
@@ -434,6 +435,10 @@ async function inboxRow(viewer:CurrentUser,r:Review,c:Candidate,expectedStepId:n
       pay:{annual:c.annualCtc,performance:c.performancePayAnnual,currency:c.ctcCurrency,lines:c.salaryLines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount})),
         stages:c.stagePays.map(s=>({stage:s.stage,annual:s.annualCtc,performance:s.performancePayAnnual,lines:s.lines.map(l=>({name:l.salaryComponent.name,monthly:l.monthlyAmount}))}))},
       terms:{location:c.workLocation?.name??null,position:(c.position??c.approvedPosition?.position)?.name??null,validUntil:c.offerValidUntil,contractEnd:c.contractEndDate,trainingMonths:c.trainingMonths,noticeTraining:c.noticeMonthsTraining,probationMonths:c.probationMonths,noticeProbation:c.noticeMonthsProbation,noticeConfirmed:c.noticeMonthsConfirmed},
+      // the background at the interview (the user, 2026-12-29): every reviewer sees the pay now beside the pay agreed. A record -
+      // null where HR has not filled it; the recruiter is who entered the candidate unless another is named
+      background:{existingAnnual:c.existingAnnualCtc,agreedAnnual:agreedCtcOf(c),age:c.dateOfBirth?yearsOld(c.dateOfBirth):null,experienceYears:c.totalExperienceYears,lastCompany:c.lastCompany,finalInterviewer:c.finalInterviewer,
+        recruiter:c.recruiterName??(await employeesService.lookupPeople([c.createdById]))(c.createdById)?.name??null},
       canViewCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'READ'),canEditCandidate:hasLevelAt(viewer,'ONBOARDING',place(c),'WRITE'),decisions:(await decisionView(r)).map(({actorName,stages,at,action})=>({actorName,stages,at,action})),
       // the override view (2026-12-19 - "all details"): the review's own record as well - every decision with its reason,
       // the changes made while it ran, why it is held and where it no longer fits its approved vacancy

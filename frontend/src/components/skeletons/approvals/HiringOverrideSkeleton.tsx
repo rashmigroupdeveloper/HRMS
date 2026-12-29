@@ -22,6 +22,7 @@ export function HiringOverrideSkeleton({ label }: { label: string }) {
             ))}
           </dl>
           <section><h3 className="mb-2 text-sm font-semibold">Documents</h3><Skeleton className="h-11 w-full rounded-xl" /></section>
+          <section><h3 className="mb-3 text-sm font-semibold">Current pay and background</h3><Skeleton className="h-36 w-full rounded-2xl" /><dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3">{['Last company', 'Total experience', 'Age', 'Final interviewer', 'Recruiter'].map((l) => <div key={l}><dt className="text-xs text-muted-foreground">{l}</dt><dd><Skeleton className="mt-0.5 h-5 w-20" /></dd></div>)}</dl></section>
           <Skeleton className="h-10 w-full rounded-xl" />
           <section>
             <h3 className="mb-3 text-sm font-semibold">Employment terms</h3>

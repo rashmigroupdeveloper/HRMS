@@ -71,6 +71,8 @@
   to { transform: translate(8px,-4px) rotate(2deg); }
 }
 @keyframes sailing { from { translate: -22px 0; } to { translate: 13px 0; } }
+@keyframes steel-turn { to { transform: rotate(360deg); } }
+@keyframes steel-train { from { translate: -46px 0; } to { translate: 40px 0; } }
 @keyframes bobbing { to { transform: translateY(2px) rotate(1.8deg); } }
 @keyframes meadow-breeze {
   from { translate: -14px 16px; opacity: 0; }
@@ -97,6 +99,10 @@
     .glider, .forest-birds { transform-origin: 510px 90px; animation: glider-flight 6s ease-in-out infinite alternate; }
     .sailboat { transform-origin: 532px 170px; animation: sailing 15s ease-in-out infinite alternate, bobbing 2.3s ease-in-out infinite alternate; }
     .pine-mist, .meadow-cloud, .cloud-bank { animation: sailing 12s ease-in-out infinite alternate; }
+    .steel-rays { animation: steel-turn 90s linear infinite; }
+    .steel-smoke { animation: balloon-rise 7s ease-in-out infinite alternate; }
+    .steel-heat { animation: shimmer 2.2s ease-in-out infinite alternate; }
+    .steel-train { animation: steel-train 24s ease-in-out infinite alternate; }
     .cloud-bank:nth-of-type(2) { animation-direction: alternate-reverse; }
   }
 }
@@ -147,3 +153,16 @@
 [data-tint] .ed-dial path:first-child{opacity:.055}
 [data-tint] .ess-bars button[aria-pressed=true] .ess-track,
 [data-tint] .tax-months button[aria-pressed=true]{outline:1px solid var(--tint-chart)}
+
+/* Rashmi: red is the accent, so the canvas stays cream (never pink) and danger is a deeper red than any button. */
+:root[data-tint=Rashmi]:not(.dark) {
+  --background: #f8f2eb;
+  --card: #fffbf7;
+  --surface-2: #f3ebe4;
+  --border: #e9ded5;
+  --input: #d9cbc0;
+  --gold-soft: #ffe0d6;
+  --canvas-glow: #ffd3ac;
+  --destructive: #a3121b;
+  --negative-ink: #8a1118;
+}

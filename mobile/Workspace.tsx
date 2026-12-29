@@ -15,7 +15,8 @@ import {
 import { ArrowLeft, Palette, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { fonts, ink, muted, paper, tints, type Tint } from './theme'
-import { FOLD, isPaired, Pane, RAIL, useGutter, useLeaf, useWide } from './layout'
+import { followHinge, isHalfOpen } from './Hinge'
+import { FOLD, isPaired, Pane, useGutter, useLeaf, useWide } from './layout'
 import { Sky } from './Sky'
 import {
   Expansion,
@@ -158,8 +159,12 @@ export function Stage({ tint, active, height }: { tint: Tint; active: boolean; h
       useNativeDriver: true,
       isInteraction: false,
     })
-    rise.start()
-    return () => rise.stop()
+    if (reduced || !isHalfOpen()) rise.start()
+    const leave = reduced ? undefined : followHinge(fold, () => rise.start())
+    return () => {
+      leave?.()
+      rise.stop()
+    }
   }, [fold, reduced])
   return (
     <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height, overflow: 'hidden' }}>
@@ -208,7 +213,7 @@ export function Workspace({
   const reduced = useReduced()
   const depth = usePush()
   const inset = useSafeAreaInsets()
-  const { wide, rail } = useWide()
+  const { wide, rail, room } = useWide()
   const split = wide && isPaired(section)
   const half = width / 2
   const outer = Math.max(18, (width - 1200) / 2)
@@ -217,10 +222,10 @@ export function Workspace({
   // Both halves keep clear of the fold.
   const listSpace = split
     ? { paddingLeft: outer + inset.left, paddingRight: FOLD / 2 }
-    : { paddingHorizontal: wide ? full : column }
+    : wide ? { paddingLeft: full.left, paddingRight: full.right } : { paddingLeft: column.left, paddingRight: column.right }
   const openSpace = split
-    ? { paddingLeft: FOLD / 2, paddingRight: Math.max(outer, rail ? RAIL : 0) + inset.right }
-    : { paddingHorizontal: column }
+    ? { paddingLeft: FOLD / 2, paddingRight: Math.max(outer, room) + inset.right }
+    : { paddingLeft: column.left, paddingRight: column.right }
   const pad = Math.max(top, 16) + 4
   const { air, gain, leaf, lead, follow } = useLeaf(section)
   const seen = useRef<string | null>(null)
@@ -348,7 +353,7 @@ export function Workspace({
               split ? exit : back,
               listSpace,
             )}
-            <Animated.View style={[leaf, wide && { marginTop: air - 13 }]}>
+            <Animated.View style={[leaf, !!air && { marginTop: air - 13 }]}>
               <TabBody follow={follow} offsets={offsets} retap={retap} section={section} space={{ ...listSpace, paddingTop: lead, paddingBottom: bottom + gain + (rail ? 34 : 108) }}>
                 {children}
                 {footer}

@@ -254,11 +254,12 @@ export function RoleDesk({
   const beside = wide && page === 3
   const leaf = useLeaf([page, entry?.id, tasks].join())
   const { air } = leaf
+  const margin = (width - maxWidth) / 2 + 16
+  const edge = { left: Math.max(16 + left, margin), right: Math.max(16 + right, margin) }
   const spread: Spread = {
     ...leaf,
-    edge: Math.max(16, (width - left - right - maxWidth) / 2 + 16),
+    edge,
     end: bottom + 32,
-    maxWidth,
     main: scroll,
     note: !live && <Text style={[ui.label, { textAlign: 'center' }]}>Sample workspace · No live HRMS changes</Text>,
   }
@@ -452,8 +453,6 @@ export function RoleDesk({
         StyleSheet.absoluteFill,
         {
           backgroundColor: air ? '#DDD7CA' : paper,
-          paddingLeft: left,
-          paddingRight: right,
           paddingTop: Math.max(20, top + 4),
           opacity: motion.progress.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1, 1] }),
           borderRadius: motion.progress.interpolate({ inputRange: [0, 1], outputRange: [36, 0] }),
@@ -467,7 +466,7 @@ export function RoleDesk({
       ]}
     >
       {!!air && <Stage tint={tint} active height={Math.max(20, top + 4) + 56 + air + 34} />}
-      <View style={[ui.row, { paddingHorizontal: 18, marginBottom: 12, width: '100%', alignSelf: 'center', maxWidth }]}>
+      <View style={[ui.row, { paddingLeft: edge.left + 2, paddingRight: edge.right + 2, marginBottom: 12 }]}>
         <Tap label="Workspace back" onPress={back}>
           <View style={ui.round}>
             <ArrowLeft size={20} color={ink} />

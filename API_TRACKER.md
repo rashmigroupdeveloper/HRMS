@@ -2699,6 +2699,9 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **2026-12-12:** `pay` also has `stages` [{ stage, annual, performance, lines }] and `terms` also `trainingMonths`, `noticeTraining` (employment stages); the replacement salary comparison is against the pay the offer finally reaches (the confirmed pay when given).
 - **2026-12-13:** each row also `loi` {templateId, name, ready} | null - the LOI the review was sent with.
 - **2026-12-18:** `stageLabel` names the lower steps skipped for this approver - "HOD (also Reporting Manager)", "CEO (also Reporting Manager)". A named HR Head / CEO is listed only once the review reaches them.
+- **2026-12-29:** each row also `background` { existingAnnual, agreedAnnual (the pay the offer finally reaches, fixed +
+  performance - as the "LOI pending" sheet), age, experienceYears, lastCompany, finalInterviewer, recruiter (who entered the
+  candidate unless another is named) } - `null` where HR has not filled it; for every reviewer, like `pay`.
 - **2026-12-19 - the override view:** optional input `{ requestId?: positive integer }`. With it: that one PENDING hiring
   review, in the same row shape (`expectedStepId` = its open step, or the step a held review is stuck at), read-only, for
   an active Super Admin or verified Master Control about to override it (the user: they see what they approve, "all
