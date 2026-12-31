@@ -197,11 +197,11 @@ export function ReviewTable({ review, fetching, page }: { review: Review; fetchi
                   </span>
                 </span>
                 <span className="mt-0.5 block max-w-40 whitespace-normal tabular-nums sm:hidden">
-                  P {r.totals.present} · A {r.totals.absent} · MP {r.totals.missedPunch} · L {r.totals.leave} · OD {r.totals.onDuty} · Late {r.totals.late}
+                  P {r.totals.present} · A {r.totals.absent} · MP {r.totals.missedPunch} · L {r.totals.leave} · OD {r.totals.onDuty} · WO {r.totals.weeklyOff} · H {r.totals.holiday} · Late {r.totals.late}
                 </span>
               </th>
-              {[r.totals.present, r.totals.absent, r.totals.missedPunch, r.totals.leave, r.totals.onDuty, r.totals.late].map((n, i) => (
-                <td key={REVIEW_TOTALS[i]} className={cn('hidden border-b border-border/50 px-2 text-center tabular-nums sm:table-cell', n > 0 && i === 1 && 'font-semibold text-negative-ink', n > 0 && (i === 2 || i === 5) && 'font-semibold text-warning-ink')}>
+              {[r.totals.present, r.totals.absent, r.totals.missedPunch, r.totals.leave, r.totals.onDuty, r.totals.weeklyOff, r.totals.holiday, r.totals.late].map((n, i) => (
+                <td key={REVIEW_TOTALS[i]} className={cn('hidden border-b border-border/50 px-2 text-center tabular-nums sm:table-cell', n > 0 && REVIEW_TOTALS[i] === 'A' && 'font-semibold text-negative-ink', n > 0 && (REVIEW_TOTALS[i] === 'MP' || REVIEW_TOTALS[i] === 'Late') && 'font-semibold text-warning-ink')}>
                   {n}
                 </td>
               ))}

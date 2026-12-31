@@ -19,6 +19,7 @@ import { varianceRouter } from './variance/variance.router.js'
 import { comparisonRouter } from './comparison/comparison.router.js'
 import { monthCloseRouter } from './month-close/month-close.router.js'
 import { plantReportRouter } from './plant-report/plant-report.router.js'
+import { outsideRouter } from './outside/outside.router.js'
 import { readinessRouter } from './readiness/readiness.router.js'
 import { variablePayRouter } from './variable-pay/variable-pay.router.js'
 
@@ -64,6 +65,8 @@ export const payrollRouter = {
   readiness: readinessRouter,
   // Variable pay & incentives: who ever received performance pay, bonus or allowances across the salary structure or monthly inputs
   variablePay: variablePayRouter,
+  // who is kept out of the pay runs because their payroll is done outside HRMS (2026-12-31, its own area)
+  outside: outsideRouter,
   // stage 7: a leaver's final settlement - a run of its own
   settlements: settlementsRouter,
 }

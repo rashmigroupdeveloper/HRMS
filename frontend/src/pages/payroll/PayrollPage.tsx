@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
-import { Plus, ChevronDown, ClipboardCheck, Factory, Landmark, FileText, Lock, ReceiptText, TrendingUp, UserMinus, Wallet } from 'lucide-react'
+import { Plus, ChevronDown, ClipboardCheck, Factory, Landmark, FileText, Lock, ReceiptText, TrendingUp, UserMinus, Wallet, WalletMinimal } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
@@ -95,6 +95,7 @@ export function PayrollPage() {
                 <DropdownMenuItem className="min-h-9" render={<Link to="/manage/payroll/readiness" />}><ClipboardCheck aria-hidden />Readiness &amp; missing data</DropdownMenuItem>
                 <DropdownMenuItem className="min-h-9" render={<Link to="/manage/payroll/statutory" />}><Landmark aria-hidden />Statutory settings</DropdownMenuItem>
                 <DropdownMenuItem className="min-h-9" render={<Link to="/manage/payroll/income-tax" />}><ReceiptText aria-hidden />Income tax</DropdownMenuItem>
+                {can('PAYROLL_OUTSIDE') && <DropdownMenuItem className="min-h-9" render={<Link to="/manage/payroll/outside" />}><WalletMinimal aria-hidden />Paid outside HRMS</DropdownMenuItem>}
                 {can('PAYROLL', 'WRITE') && <DropdownMenuItem className="min-h-9" disabled={!canCreate} onClick={() => setSettling(true)}><UserMinus aria-hidden />{NEW_SETTLEMENT_LABEL}</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>

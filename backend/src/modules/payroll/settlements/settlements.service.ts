@@ -12,6 +12,7 @@ import * as payrollRepository from '../payroll.repository.js'
 import * as calculationRepository from '../calculation/calculation.repository.js'
 import * as checksRepository from '../checks/checks.repository.js'
 import * as inputsRepository from '../inputs/inputs.repository.js'
+import * as outsideService from '../outside/outside.service.js'
 import * as peopleRepository from '../people/people.repository.js'
 import * as peopleService from '../people/people.service.js'
 import * as settlementsRepository from './settlements.repository.js'
@@ -77,14 +78,16 @@ async function monthOf(companyId: number, employeeId: number, leavingDate: Date,
 
 // The leavers a settlement can be made for: people with a leaving date in a company the caller runs payroll for in full
 // (Payroll Edit over the whole company), from the start of its first pay run here (earlier leavers were settled outside
-// this system), whose leaving is not settled yet - latest leaving first
+// this system), whose leaving is not settled yet - latest leaving first. Not those paid outside HRMS when they left
+// (2026-12-31): their settlement is made there too.
 export async function listLeavers(viewer: CurrentUser, { companyId }: LeaversInput) {
   assertAccess(viewer.access, 'PAYROLL', 'WRITE')
   const companies = (await companiesService.listCompanies()).filter((c) => c.isIndiaPayroll && levelOver(viewer, 'PAYROLL', companySlice(c.id)) === 'WRITE' && (!companyId || c.id === companyId))
   const starts = await settlementsRepository.listFirstRunStarts(companies.map((c) => c.id))
   const rows = await employeesService.listLeavers(wholeCompanyScopeOf(viewer, 'PAYROLL'), starts)
   const settled = new Set((await settlementsRepository.listLeavings(rows.map((r) => r.id))).map((s) => `${s.employeeId}:${s.leavingDate.getTime()}`))
-  const open = rows.filter((r) => r.dateOfLeaving && !settled.has(`${r.id}:${r.dateOfLeaving.getTime()}`))
+  const outside = await outsideService.outsideOn(rows.flatMap((r) => (r.dateOfLeaving ? [{ employeeId: r.id, day: r.dateOfLeaving }] : [])))
+  const open = rows.filter((r) => r.dateOfLeaving && !settled.has(`${r.id}:${r.dateOfLeaving.getTime()}`) && !outside.has(`${r.id}:${r.dateOfLeaving.getTime()}`))
   const person = await employeesService.lookupPeople(open.map((r) => r.id))
   const companyOf = new Map(companies.map((c) => [c.id, { id: c.id, code: c.code, name: c.name }]))
   return { items: open.map((r) => ({ employeeId: r.id, employeeCode: r.employeeCode, name: person(r.id)?.name ?? '', company: companyOf.get(r.companyId)!, dateOfLeaving: r.dateOfLeaving! })) }
@@ -103,6 +106,7 @@ export async function createSettlement(viewer: CurrentUser, { employeeId }: Crea
       if (!leaver.dateOfLeaving) throw new ORPCError('BAD_REQUEST', { message: 'Record the leaving date first (the employee\'s job details)' })
       const company = await companiesService.getCompany(leaver.companyId, tx)
       if (!company.isActive || !company.isIndiaPayroll) throw new ORPCError('BAD_REQUEST', { message: 'The employee\'s company is not active for India payroll' })
+      if ((await outsideService.outsideOn([{ employeeId, day: leaver.dateOfLeaving }], tx)).size) throw new ORPCError('CONFLICT', { message: 'This employee was paid outside HRMS when they left - their settlement is made there' })
       if (await settlementsRepository.findByLeaving(employeeId, leaver.dateOfLeaving, tx)) throw new ORPCError('CONFLICT', { message: 'This leaving is settled already - open it from Payroll runs' })
       if (await settlementsRepository.findOpen(employeeId, tx)) throw new ORPCError('CONFLICT', { message: 'A settlement of this employee for another leaving date is not approved yet - remove it first' })
       const { payMonth, period, regularDraft, salaryDays } = await monthOf(company.id, employeeId, leaver.dateOfLeaving, tx)
@@ -295,7 +299,7 @@ export async function enforceExitClearance(employeeId: number, lwd: Date, runId:
 }
 export async function exitStatus(employeeId: number, lwd: Date, db?: DbClient) {
   const s = await settlementsRepository.exitStatus(employeeId, lwd, db)
-  if (!s) return { runId: null, status: 'NOT_PREPARED' as const }
+  if (!s) return { runId: null, status: (await outsideService.outsideOn([{ employeeId, day: lwd }], db)).size ? ('PAID_OUTSIDE' as const) : ('NOT_PREPARED' as const) }
   const payments = s.run.employees.flatMap(p => p.payments)
   return { runId: s.payrollRunId, status: payments.some(p => p.status === 'PAID') ? 'PAID' as const : payments.some(p => p.status === 'IN_BATCH') ? 'PAYMENT_IN_PROGRESS' as const : s.run.status === 'FINALISED' ? 'APPROVED_AWAITING_PAYMENT' as const : s.run.status }
 }

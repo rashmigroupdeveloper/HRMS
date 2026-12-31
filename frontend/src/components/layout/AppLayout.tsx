@@ -4,7 +4,7 @@ import { WorkspaceSearch } from './WorkspaceSearch'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRightLeft, BadgeIndianRupee, Banknote, CalendarCheck, CalendarDays, ChartPie, CheckCheck, Contact, FilePenLine, House, Network, UserPlus, Users, UsersRound, Megaphone, BedDouble, Building2, ChartColumn, ChevronDown, CirclePause, ClipboardCheck, Cpu, DoorOpen, FileText, GitBranch, HandCoins, History, KeyRound, Landmark, Laptop, ListChecks, LogOut, MailX, Menu, MessageSquareText, Palette, Settings2, ShieldCheck, Timer, UserRound, UtensilsCrossed, Wallet } from 'lucide-react'
+import { ArrowRightLeft, BadgeIndianRupee, Banknote, CalendarCheck, CalendarDays, ChartPie, CheckCheck, Contact, FilePenLine, House, Network, UserPlus, Users, UsersRound, Megaphone, BedDouble, Building2, ChartColumn, ChevronDown, CirclePause, ClipboardCheck, Cpu, DoorOpen, FileText, GitBranch, HandCoins, History, KeyRound, Landmark, Laptop, ListChecks, LogOut, MailX, Menu, MessageSquareText, Palette, Settings2, ShieldCheck, Timer, UserRound, UtensilsCrossed, Wallet, WalletMinimal } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -142,6 +142,8 @@ export function AppLayout() {
           ...(can('PAYROLL') ? [{ to: '/manage/loans', label: 'Loans & advances', short: 'Loans', group: 'money' as const, icon: HandCoins, hint: 'Loans, instalments and recovery' }] : []),
           // what the approved runs must deposit to PF, ESIC, professional tax and LWF (payroll stage 6 slice 3)
           ...(can('STATUTORY_DEPOSITS') ? [{ to: '/manage/statutory-deposits', label: 'Statutory deposits', short: 'Deposits', group: 'money' as const, icon: Landmark, hint: 'PF, ESIC, PT, LWF and TDS challans' }] : []),
+          // people whose payroll is done outside HRMS (the user, 2026-12-31)
+          ...(can('PAYROLL_OUTSIDE') ? [{ to: '/manage/payroll/outside', label: 'Paid outside HRMS', short: 'Outside', group: 'money' as const, icon: WalletMinimal, hint: 'People kept out of the pay runs' }] : []),
           ...(can('LEAVE_ENCASHMENT') ? [{ to: '/manage/leave-encashments', label: 'Leave encashment', short: 'Encashment', group: 'money' as const, icon: Wallet, hint: 'Leave balance paid out' }] : []),
           ...(can('ASSETS') ? [{ to: '/manage/assets', label: 'Assets & custody', short: 'Assets', group: 'facilities' as const, icon: Laptop, hint: 'Equipment issued and returned' }] : []),
           ...(can('CANTEEN') ? [{ to: '/manage/canteen', label: 'Canteen', group: 'facilities' as const, icon: UtensilsCrossed, hint: 'Meal usage and deductions' }] : []),

@@ -25,3 +25,5 @@ export async function pendingForTransfer(employeeId:number,db:DbClient=prisma) {
 
 // data access: explicit transfer employee, so their source company cannot lose an approved encashment debt after moving.
 export function countUnpaid(employeeId:number,companyId:number,db:DbClient=prisma) {return db.leaveEncashment.count({where:{employeeId,companyId,approvedAt:{not:null},OR:[{payrollRunEmployeeId:null},{payrollMember:{run:{status:{not:'FINALISED'}}}}]}})}
+// data access: people the payroll service chose within its own scope (paid outside HRMS, 2026-12-31) - who has approved pay no approved run took; ids only
+export function notPaid(employeeIds:number[],db:DbClient=prisma) {return db.leaveEncashment.findMany({where:{employeeId:{in:employeeIds},approvedAt:{not:null},approvalRequest:{status:'APPROVED'},OR:[{payrollRunEmployeeId:null},{payrollMember:{run:{status:{not:'FINALISED'}}}}]},distinct:['employeeId'],select:{employeeId:true}})}

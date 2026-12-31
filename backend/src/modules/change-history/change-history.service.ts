@@ -106,6 +106,7 @@ const PAYROLL_HISTORY_ACCESS = new Map<string, AccessArea[]>([
   ['EmployeeLoan', ['PAYROLL']],
   ['LoanRecovery', ['PAYROLL']],
   ['LoanPause', ['PAYROLL']],
+  ['EmployeeOutsidePayroll', ['PAYROLL_OUTSIDE']],
   ['PayrollPayment', ['PAYROLL_PAYMENTS']],
   ['PayrollPaymentBatch', ['PAYROLL_PAYMENTS']],
   ['PayrollPaymentHold', ['PAYROLL_PAYMENTS']],

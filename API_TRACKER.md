@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 672**
+**Total APIs: 678**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -346,6 +346,12 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 670 | `attendance.geofencing.setPeople` | Attendance setup: Edit covering each employee | gives employees a punch type of their own, or lets them follow their location |
 | 671 | `attendance.tracking.punch` | Employee self-service | Punch In or Out on tracked duty, anywhere, from the mobile app |
 | 672 | `attendance.tracking.addPoints` | Employee self-service | sends the route recorded on one's own tracked duty |
+| 673 | `payroll.outside.list` | Paid outside HRMS: View | who is paid outside HRMS, from which pay month and why, and what HRMS still has open for them |
+| 674 | `payroll.outside.person` | Paid outside HRMS: View | one employee's months paid outside HRMS (the profile's Job tab) |
+| 675 | `payroll.outside.set` | Paid outside HRMS: Edit | pays someone outside HRMS from a pay month on - they leave the pay runs |
+| 676 | `payroll.outside.comeBack` | Paid outside HRMS: Edit | HRMS pays them again from a later pay month (or that plan is dropped) |
+| 677 | `payroll.outside.remove` | Paid outside HRMS: Edit | removes an entry made by mistake |
+| 678 | `payroll.outside.attendance` | Paid outside HRMS: View | Excel: the month's paid and unpaid days of the people paid outside HRMS, no salary |
 | 588 | `attendance.punches.mobile` | Employee self-service | Punch In or Out inside the assigned site |
 | 201 | `attendance.punches.upload` | Attendance setup: Edit | Import a reviewed export from the biometric machines |
 | 202 | `attendance.punches.uploads` | Attendance setup: View | the earlier uploads |
@@ -6440,6 +6446,8 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   run's leaver; their leaving date changed since it was made; clearance recorded). For a settlement `attendanceLocked` does
   not block (its days are taken before the lock; `daysOutdated` is false) and `blockers` add "Record the clearance first"
   and "The leaving date changed - remove this settlement and make it again".
+  2026-12-31: `paidOutside: [{ employeeCode, name }]` - who would be in this run but is paid outside HRMS in its month; a
+  draft that still has such a person shows a blocker to refresh the people.
 - **Does:** read-only run header detail for `/manage/payroll/:id`. A computed off-cycle draft with no earning lines and no other pay holds or pending calculations shows the blocker to enter earnings.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
 - **Classification snapshots (2026-11-28):** also returns `classificationsVerified` (no stored line has a missing kind) and `classificationNotice: string | null`. An unverified run stays readable; classified pay totals and payment summary are null, draft warning calculation is skipped and sending is blocked until recalculated. The notice does not certify numerical accuracy.
@@ -6527,7 +6535,7 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   every job-timeline change of plant, department, cost centre, employment type or category; days in another company are
   left out. Stage 7 (2026-11-29): a regular run leaves out the leavers whose final settlement is in its month (any
   left out. Stage 7 (2026-11-29): a regular run leaves out the leavers whose final settlement is in its month (any
-  status); an off-cycle `BONUS` / `SUPPLEMENTARY` run includes all period staff; a settlement run holds its leaver alone - their days up to the leaving date, or none when it is in the month
+  status); an off-cycle `BONUS` / `SUPPLEMENTARY` run includes all period staff; people paid outside HRMS in the run's month are in none of these (2026-12-31, `payroll.outside.*`); a settlement run holds its leaver alone - their days up to the leaving date, or none when it is in the month
   after (that month's regular run paid the salary). People who no longer belong are removed unless they have inputs (they
   stay, with no days). The days taken
   from attendance and the pay worked out from them (stage 3) belong to the old stretches: they are removed and
@@ -7385,7 +7393,8 @@ changes); rejected, withdrawn or expired = `DRAFT` again.
   settlement is refused until its clearance is recorded and while its leaving date changed; it goes along the same pay-run
   chain (catalogue L16) with the summary "Final settlement · <name> (<code>) · <company> · <month>".
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT not a draft, attendance not locked, people held,
-  warnings open, no off-cycle earnings, no pay-run chain, sent a moment ago, a settlement not cleared or its leaving date changed.
+  warnings open, no off-cycle earnings, no pay-run chain, sent a moment ago, a settlement not cleared or its leaving date changed,
+  someone paid outside HRMS in this month still in the run (2026-12-31).
 - **Guest-house deductions:** Recalculation picks up eligible released charges before sending a regular run. The source lock serializes releases and reservations during calculation and send.
 - **Classification snapshots:** recalculation captures the line classifications, including taxable and HRA markers. Unverified kinds remain a CONFLICT; unverified earlier taxable earnings can hold automatic withholding. Final approval refuses pending runs missing a taxable snapshot for nonzero earnings. Withdraw and recalculate before sending again.
 - **2026-12-02:** For a settlement with a lifecycle case, rechecks HR finalisation under the subject lock, links the case and copies authoritative clearance/notice into the existing settlement before calculation/approval. This does not mark payment collected or paid; mismatched case/date is refused.
@@ -7511,7 +7520,7 @@ company transfer. The register can be downloaded before the run is final, marked
 - **Scope:** Configuration checklist covers group statutory settings plus active India-payroll companies visible under whole-company `PAYROLL: READ` (`levelOver`). Employee follow-up rows query active/on-notice staff within `scopeOf(viewer, 'EMPLOYEES', 'READ')` intersected with visible companies (`listReadinessFacts`), and evaluate `NO_SALARY`, KYC/bank (`NO_PAN`, `NO_AADHAAR`, `NO_UAN`, `NO_BANK`), and `NO_DOB` strictly when `seesPart` grants `SALARY`, `EMPLOYEE_IDS_BANK`, or `EMPLOYEE_PERSONAL_DETAILS` View on each row (returning `null` gap counts when unpermitted).
 - **Input (optional):** `{ payMonth?: Date (1st of month UTC, default current month), companyId?, gap?: 'NO_SALARY' | 'NO_WORK_LOCATION' | 'NO_PAN' | 'NO_AADHAAR' | 'NO_BANK' | 'NO_UAN' | 'NO_DOB', search? (max 100), page (default 1), pageSize (1-200, default 50) }`; strict.
 - **Returns:** `{ payMonth, period, taxYearFrom, companies, checklist: [{ key, category, title, standing: 'READY' | 'PARTIAL' | 'MISSING', detail, missingItems, setupPath }], canAuditEmployees, totalChecked, employeesWithGaps, counts, items, total, page, pageSize }`.
-- **Does:** Audits statutory rates, PT/LWF coverage per active Indian State, income-tax slabs/claim heads/window, deposit due dates, payroll tolerances, salary component roles, pay-run approval chains, attendance lock/holidays, loan types, and missing active employee prerequisites before running payroll.
+- **Does:** Audits statutory rates, PT/LWF coverage per active Indian State, income-tax slabs/claim heads/window, deposit due dates, payroll tolerances, salary component roles, pay-run approval chains, attendance lock/holidays, loan types, and missing active employee prerequisites before running payroll. People paid outside HRMS in the pay month are not checked (2026-12-31).
 - **Errors:** `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND` (unknown/out-of-scope `companyId`).
 
 ### `payroll.readiness.export`
@@ -7521,6 +7530,88 @@ company transfer. The register can be downloaded before the run is final, marked
 - **Input:** Same as `payroll.readiness.get` without paging (up to 20,000 follow-up rows).
 - **Returns:** Excel workbook `payroll-readiness-YYYY-MM-DD.xlsx` with `Setup checklist`, `Employee follow-up`, and `Review notes` (no salary or ID numbers included).
 - **Errors:** `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `BAD_REQUEST` (> 20,000 rows).
+
+## Paid outside HRMS (2026-12-31)
+
+Approved by the user 2026-12-31: anyone may stay on HRMS for attendance, leave and everything else while their payroll is
+done outside it - from a pay month, with a reason, until HR brings them back from a later one. An access area of its own,
+`PAYROLL_OUTSIDE` ("Paid outside HRMS"), whole company only. While outside, a person is in no regular, bonus or
+supplementary run, their months never become arrears here, and no final settlement or wage deadline is kept for them. A
+month already sent or approved never changes. No API here returns an amount of money.
+
+### `payroll.outside.list`
+- **HTTP:** `POST /api/rpc/payroll/outside/list` · **Code:** `backend/src/modules/payroll/outside/`
+- **Access:** Paid outside HRMS: View.
+- **Scope:** entries of employees whose whole legal company the viewer covers (`wholeCompanyScopeOf`); a plant-level row
+  gives none. `total` uses the same scope.
+- **Input:** `{ companyId?: positive int, show?: 'CURRENT' (default) | 'ALL' (with those HRMS pays again), page (default 1),
+  pageSize }`; strict.
+- **Returns:** `{ items: [{ id, fromMonth, backFrom | null (the first pay month HRMS pays them again), state: OUTSIDE | LATER |
+  BACK, reason, setBy { employeeCode, name }, setAt, updatedAt, employee { employeeCode, name }, company { id, code, name },
+  left: (LOAN_RUNNING | LOAN_TO_PAY_OUT | CANTEEN | GUEST_HOUSE | OVERTIME | LEAVE_ENCASHMENT)[], canChange }], total,
+  companies: [{ id, code, name }], payMonth (the one running now), canAdd }`.
+- **Does:** lists them, latest start first. `left` names what HRMS has not deducted or paid yet (kinds, never amounts):
+  no pay run will take or pay it while they are outside, so HR settles it outside. Empty once HRMS pays them again.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
+
+### `payroll.outside.person`
+- **HTTP:** `POST /api/rpc/payroll/outside/person` · **Code:** `backend/src/modules/payroll/outside/`
+- **Access:** Paid outside HRMS: View.
+- **Scope:** the employee's whole legal company at View (`levelOver`); anyone else reads as NOT_FOUND.
+- **Input:** `{ employeeCode }`; strict.
+- **Returns:** `{ employee, company, isIndiaPayroll, payMonth, entries: [as in list, without employee / company / left /
+  canChange], left[], canChange }`.
+- **Does:** the card on the employee profile's Job tab.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
+
+### `payroll.outside.set`
+- **HTTP:** `POST /api/rpc/payroll/outside/set` · **Code:** `backend/src/modules/payroll/outside/`
+- **Access:** Paid outside HRMS: Edit.
+- **Scope:** the employee's whole legal company at Edit (`levelOver`, `assertWholeSlice`); an employee of any other company reads as
+  NOT_FOUND, whole-company View only = FORBIDDEN, one's own = FORBIDDEN.
+- **Input:** `{ employeeCode, fromMonth: Date (the 1st of a pay month), reason: 3-300 characters }`; strict.
+- **Returns:** `{ id, draftsRefreshed }` - how many draft runs were built again without them.
+- **Does:** in one transaction, under the person's lock: saves the entry and rebuilds the draft runs that have them from
+  that month on. Their salary, loans and records stay as they are.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST the company is not on India payroll; CONFLICT already outside in
+  or after that month, a regular run of those months already sent or approved with them (or a bonus / supplementary run with an amount for
+  them), their final settlement in one of
+  them, or monthly inputs typed for them in a draft.
+
+### `payroll.outside.comeBack`
+- **HTTP:** `POST /api/rpc/payroll/outside/comeBack` · **Code:** `backend/src/modules/payroll/outside/`
+- **Access:** Paid outside HRMS: Edit.
+- **Scope:** the employee's whole legal company at Edit (`levelOver`, `assertWholeSlice`); an employee of any other company reads as
+  NOT_FOUND, whole-company View only = FORBIDDEN, one's own = FORBIDDEN.
+- **Input:** `{ id, backFrom: Date (the 1st of a pay month) | null (no return planned any more), expectedUpdatedAt }`; strict.
+- **Returns:** `{ id, draftsRefreshed }`.
+- **Does:** sets the first pay month HRMS pays them again; the drafts of the months that changed are built again.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST a month not after the start; CONFLICT changed in the meantime,
+  outside again from a later entry, a regular run of a month taken back already sent or approved without them, or (when
+  the return moves later) the refusals of `set`.
+
+### `payroll.outside.remove`
+- **HTTP:** `POST /api/rpc/payroll/outside/remove` · **Code:** `backend/src/modules/payroll/outside/`
+- **Access:** Paid outside HRMS: Edit.
+- **Scope:** the employee's whole legal company at Edit (`levelOver`, `assertWholeSlice`); an employee of any other company reads as
+  NOT_FOUND, whole-company View only = FORBIDDEN, one's own = FORBIDDEN.
+- **Input:** `{ id, expectedUpdatedAt }`; strict.
+- **Returns:** `{ draftsRefreshed }`.
+- **Does:** deletes an entry made by mistake (the change history keeps it); the drafts of its months get them back.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT changed in the meantime, or a regular run of its months already
+  sent or approved without them.
+
+### `payroll.outside.attendance`
+- **HTTP:** `POST /api/rpc/payroll/outside/attendance` · **Code:** `backend/src/modules/payroll/outside/`
+- **Access:** Paid outside HRMS: View.
+- **Scope:** the people outside in that month in the companies the viewer covers in full (`levelOver`); `companyId` only
+  narrows it (outside = NOT_FOUND). It gives no other attendance.
+- **Input:** `{ payMonth: Date (the 1st), companyId? }`; strict.
+- **Returns:** an Excel file: a row a person - days, paid, unpaid and to-check days, present / on duty, weekly off / holiday,
+  paid and unpaid leave, absent, missed punch. No salary.
+- **Does:** the attendance for whoever runs the payroll outside, counted by the pay run's own day rule over the pay month's
+  attendance cycle. Works before the attendance lock; Review notes then says the days may still change.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST nobody is outside in that month.
 
 ## Payroll stage 6 slice 2 — salary payments (2026-11-28)
 
@@ -7557,6 +7648,7 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
   second working day after exit on the employee's attendance calendar even after employment ends. A missing exit date or unavailable calendar yields an
   unknown deadline. Approved exits in India payroll and draft or in-approval settlements appear in the separate
   deadline list until payroll approval. Those rows carry no amounts and do not enter batch selection or owed totals.
+  Exits of people paid outside HRMS in the month they leave are not in it (2026-12-31).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `payroll.payments.batches`
@@ -7927,7 +8019,8 @@ count in the net pay, the payments, the deposits and the payslip ("Basic - arrea
   already being recovered (2026-12-09); a month fully being recovered is not listed.
 - **Does:** the run's Arrears tab: what the last "Work out pay" pays for earlier months and what it lists instead.
   Stage 7 (2026-11-29): an earlier settlement run is compared for its own leaver only and a regular month without the
-  leavers settled in it; a settlement being worked out pays and lists its leaver's arrears only.
+  leavers settled in it; a settlement being worked out pays and lists its leaver's arrears only. 2026-12-31: a month
+  someone was paid outside HRMS is never compared for them, so it never becomes arrears.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
 
 ### `payroll.arrears.recover`
@@ -7972,7 +8065,8 @@ read with the run APIs above.
 - **Returns:** `{ items: [{ employeeId, employeeCode, name, company { id, code, name }, dateOfLeaving }] }` - latest leaving
   first, at most 500.
 - **Does:** people with a leaving date on or after the start of their company's first regular run (earlier leavers were
-  settled outside this system) whose leaving has no settlement yet.
+  settled outside this system) whose leaving has no settlement yet. Someone paid outside HRMS in the pay month of their
+  leaving date is not listed (2026-12-31).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
 
 ### `payroll.settlements.create`
@@ -7988,7 +8082,8 @@ read with the run APIs above.
   period dates), the settlement and the leaver's copy; that month's regular draft that holds the leaver is refreshed
   without them (its pay is worked out again).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST no leaving date / company not active for India payroll;
-  CONFLICT already settled, another settlement open, not in the company on the leaving date.
+  CONFLICT already settled, another settlement open, not in the company on the leaving date, paid outside HRMS in the pay
+  month of the leaving date (2026-12-31).
 
 ### `payroll.settlements.get`
 - **HTTP:** `POST /api/rpc/payroll/settlements/get` · **Code:** `backend/src/modules/payroll/settlements/`
@@ -8412,7 +8507,7 @@ permission is implied. The movement export adds the readable current classificat
 - **Access:** Authenticated, including retained own access.
 - **Scope:** Known case: own employee, scoped EXIT_MANAGEMENT View, linked approval participant, or configured clearance role with EXIT_CLEARANCE View covering the subject. No private feedback answers or salary figures.
 - **Input:** {id:caseId}|{approvalRequestId} (separation, waiver or clearance link).
-- **Returns:** case facts; phase; clearance/feedback metadata; scoped actor capabilities (including whether each approval review, documents, letter issuance and HR finalisation can be opened/performed); HR closure and F&F status (no amounts); run link only with whole-company Payroll View.
+- **Returns:** case facts; phase; clearance/feedback metadata; scoped actor capabilities (including whether each approval review, documents, letter issuance and HR finalisation can be opened/performed); HR closure and F&F status (no amounts; `PAID_OUTSIDE` for someone paid outside HRMS in the month they leave - 2026-12-31); run link only with whole-company Payroll View.
 - **Behaviour:** Keeps separation state, clearance, HR closure and settlement/payment statuses distinct. No private answers, HR interview notes or bank data
 - **Errors:** UNAUTHORIZED; FORBIDDEN; NOT_FOUND outside scope; BAD_REQUEST for invalid input; CONFLICT for changed or ineligible records.
 

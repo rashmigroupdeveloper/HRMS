@@ -208,6 +208,8 @@ model Employee {
   payrollComparisonItems PayrollComparisonItem[]
   // their final settlements, one for each leaving (payroll stage 7)
   payrollSettlements PayrollSettlement[]
+  // the pay months they are paid outside HRMS (the user, 2026-12-31)
+  outsidePayroll    EmployeeOutsidePayroll[]
   // their loans and advances (payroll stage 7)
   loans             EmployeeLoan[]
   // Letters issued to the employee (appointment, confirmation, experience, relieving - letters.prisma)

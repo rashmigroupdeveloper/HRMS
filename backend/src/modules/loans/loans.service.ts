@@ -904,3 +904,14 @@ export async function startRecovery(viewer: CurrentUser, input: RecoveryInput, t
 export function recoveriesOfOverpaid(employeeIds: number[], db?: DbClient) {
   return loansRepository.listOverpaidRecoveries(employeeIds, db)
 }
+
+// Of these people, who has a loan still to repay and who has an approved one still to be paid out with salary - for people
+// whose payroll is done outside HRMS (2026-12-31): HR recovers or pays it there. No amounts; the payroll service chose the
+// people within its own scope.
+export async function openForEmployees(employeeIds: number[]) {
+  const loans = await loansRepository.listForRun(employeeIds)
+  return {
+    running: new Set(loans.filter((l) => l.status === 'ACTIVE' && outstandingOf(l) > 0).map((l) => l.employeeId)),
+    toPayOut: new Set(loans.filter((l) => l.status === 'APPROVED' && l.disbursalMode === 'WITH_SALARY').map((l) => l.employeeId)),
+  }
+}

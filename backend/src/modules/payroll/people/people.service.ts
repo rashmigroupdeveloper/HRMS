@@ -10,6 +10,7 @@ import * as payrollRepository from '../payroll.repository.js'
 import * as calculationRepository from '../calculation/calculation.repository.js'
 import * as checksRepository from '../checks/checks.repository.js'
 import * as daysRepository from '../days/days.repository.js'
+import * as outsideRepository from '../outside/outside.repository.js'
 import * as settlementsRepository from '../settlements/settlements.repository.js'
 import * as peopleRepository from './people.repository.js'
 import type { PersonRow, SegmentRow } from './people.repository.js'
@@ -118,15 +119,17 @@ export function buildPeople(companyId: number, from: Date, to: Date, sources: So
 // Who a run pays (stage 7, approved by the user 2026-11-29 - a person is in one run of a pay month): a regular run everyone
 // on the company's rolls in its period except the leavers whose final settlement is in that month; a settlement run its
 // leaver alone - their days up to the leaving date, or none when the settlement is in the month after (the regular run
-// paid that salary): then they are in it without days, for the leaving items.
+// paid that salary): then they are in it without days, for the leaving items. Nobody paid outside HRMS in the pay month is
+// in a regular, bonus or supplementary run (the user, 2026-12-31 - payroll/outside); a settlement is not made for them.
 async function peopleOf(run: { id: number; kind: PayrollRunKind; companyId: number; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, tx: DbClient): Promise<PersonRow[]> {
   const { from, to } = payPeriodOf(run)
+  const outside = run.kind === 'SETTLEMENT' ? new Set<number>() : (await outsideRepository.outsideIn([run.payMonth], tx)).get(run.payMonth.getTime())!
   if (run.kind === 'REGULAR') {
     const settled = (await settlementsRepository.listSettledIn(run.companyId, [run.payMonth], tx)).get(run.payMonth.getTime()) ?? new Set<number>()
-    return buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, null, tx)).filter((p) => !settled.has(p.employeeId))
+    return buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, null, tx)).filter((p) => !settled.has(p.employeeId) && !outside.has(p.employeeId))
   }
   if (run.kind === 'BONUS' || run.kind === 'SUPPLEMENTARY') {
-    return buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, null, tx))
+    return buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, null, tx)).filter((p) => !outside.has(p.employeeId))
   }
   const settlement = await settlementsRepository.findByRun(run.id, tx)
   if (!settlement) throw new ORPCError('NOT_FOUND', { message: 'No settlement found for this run' })

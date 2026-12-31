@@ -118,3 +118,13 @@ export async function listReleasedComponents(componentIds: number[], db: DbClien
   })
   return new Set(rows.flatMap((row) => row.salaryComponentId === null ? [] : [row.salaryComponentId]))
 }
+
+// data access: people the payroll service chose within its own scope (paid outside HRMS, 2026-12-31) - who has a released
+// charge no approved pay run took; ids only, no amounts
+export function notDeducted(employeeIds: number[], db: DbClient = prisma) {
+  return db.guestHouseCharge.findMany({
+    where: { employeeId: { in: employeeIds }, releasedAt: { not: null }, OR: [{ payrollRunEmployeeId: null }, { payrollRunEmployee: { run: { status: { not: 'FINALISED' } } } }] },
+    distinct: ['employeeId'],
+    select: { employeeId: true },
+  })
+}

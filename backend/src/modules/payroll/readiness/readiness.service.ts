@@ -11,6 +11,7 @@ import { employeesService } from '#modules/employees'
 import { loansService } from '#modules/loans'
 import { companiesService, salaryComponentsService, workLocationsService } from '#modules/organization'
 import { taxYearOf } from '../deductions/deductions.service.js'
+import * as outsideRepository from '../outside/outside.repository.js'
 import * as statutoryRepository from '../statutory/statutory.repository.js'
 import * as statutoryService from '../statutory/statutory.service.js'
 import * as taxDeclarationsRepository from '../tax-declarations/tax-declarations.repository.js'
@@ -349,8 +350,10 @@ async function computeReadiness(viewer: CurrentUser, input?: ReadinessExportInpu
   })
 
   const canAuditEmployees = Boolean(viewer.access.EMPLOYEES) && targetCompanyIds.length > 0
+  // (nobody paid outside HRMS in the month: their pay is not worked out here - 2026-12-31)
+  const outside = (await outsideRepository.outsideIn([payMonth])).get(payMonth.getTime())!
   const empFacts = canAuditEmployees
-    ? await employeesService.listReadinessFacts(scopeOf(viewer, 'EMPLOYEES', 'READ'), targetCompanyIds, period.to)
+    ? (await employeesService.listReadinessFacts(scopeOf(viewer, 'EMPLOYEES', 'READ'), targetCompanyIds, period.to)).filter((e) => !outside.has(e.id))
     : []
 
   const audited = auditEmployeeReadiness(empFacts, {

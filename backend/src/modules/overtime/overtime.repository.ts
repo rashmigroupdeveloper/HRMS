@@ -20,3 +20,5 @@ export function policyById(id:number,db:DbClient=prisma) {return db.overtimePoli
 
 // data access: an explicit transfer employee whose old/new placements the job-change service authorized.
 export function countUnresolvedForTransfer(employeeId:number,companyId:number,db:DbClient=prisma) {return db.overtimeEntry.count({where:{employeeId,companyId,OR:[{approvalRequest:{status:{in:['PENDING','SENT_BACK']}}},{approvedAt:{not:null},OR:[{payrollRunEmployeeId:null},{payrollMember:{run:{status:{not:'FINALISED'}}}}]}]}})}
+// data access: people the payroll service chose within its own scope (paid outside HRMS, 2026-12-31) - who has approved pay no approved run took; ids only
+export function notPaid(employeeIds:number[],db:DbClient=prisma) {return db.overtimeEntry.findMany({where:{employeeId:{in:employeeIds},outcome:'PAY',approvedAt:{not:null},approvalRequest:{status:'APPROVED'},OR:[{payrollRunEmployeeId:null},{payrollMember:{run:{status:{not:'FINALISED'}}}}]},distinct:['employeeId'],select:{employeeId:true}})}

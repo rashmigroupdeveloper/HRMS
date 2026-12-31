@@ -48,6 +48,12 @@ export const AREA_INFO: Record<AccessArea, { label: string; read: string; write:
     read: 'See which attendance months are locked, by whom and when, and what is still open in a month (missed punches, shift changes waiting, unknown machine codes); and, on the month\'s review before locking, everyone\'s attendance of the month - each day\'s two sessions (attendance only, no salary) - one lock for every company, so it needs all companies',
     write: 'Also lock an attendance month once it is over and every day of it has had its full regularization window, and open a locked month again with a reason - all companies',
   },
+  // people whose payroll is done outside HRMS (the user, 2026-12-31)
+  PAYROLL_OUTSIDE: {
+    label: 'Paid outside HRMS',
+    read: 'See who is kept out of the pay runs because their payroll is done outside HRMS, what is still to be recovered or paid (a running loan, canteen charges... - never amounts), and download their paid and unpaid days of a month (companies covered in full)',
+    write: 'Also put someone outside from a pay month and bring them back from a later one - never oneself. Months already sent or approved do not change',
+  },
   ONBOARDING: {
     label: 'Onboarding',
     read: 'See candidates, offers, joining forms, documents, background checks and medical results',
@@ -253,6 +259,7 @@ const AREA_ORDER: AccessArea[] = [
   'SALARY_SETUP',
   'PAYROLL',
   'PAYROLL_MONTH_LOCK',
+  'PAYROLL_OUTSIDE',
   'MEDICAL',
   'ORGANIZATION',
   'HOD_APPOINTMENTS',

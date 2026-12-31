@@ -948,7 +948,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   Payroll alone shows people, days and inputs but not the salaries (also in CLAUDE.md section 4).
 - Monthly inputs are entered and changed only by someone with Payroll Edit covering the whole company; a plant-level
   HR person sends their figures to them (also in CLAUDE.md section 4).
-- Everyone on the company's rolls is in its run - trainees, apprentices and consultants too. How a consultant's pay is
+- Everyone on the company's rolls is in its run - trainees, apprentices and consultants too; since 2026-12-31 except
+  those paid outside HRMS (below). How a consultant's pay is
   taxed (salary slabs, or a flat rate on professional fees) is a question for the CA at stage 4.
 - Rows the system rebuilds on every refresh (the people / salary copy) stay out of the change history, as attendance
   days do (`SKIP_MODELS` in `core/audit/capture.ts`); each refresh is recorded on the run (who, when, how many people),
@@ -997,6 +998,20 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   - Payroll follows attendance half by half with no rule of its own: present, on duty, weekly off, holiday and paid
     leave are paid; absent, missed punch and leave without pay are unpaid; no "sandwich" rule (an off day between
     absences stays paid). An absent Saturday (half working day) costs half a day, as leave counts it.
+  - [ ] **Week off unpaid when the whole week is absent** (the user, 2026-12-31 - wanted, to be built later, after the
+    payroll work in hand): today every week off is paid, so someone absent all month still earns their week offs. Changes
+    "no sandwich rule" above for a full week only. **Needs from the user / HR:** which week a week off belongs to (the
+    working days before it?); whether leave without pay counts as absent; whether a holiday in such a week is unpaid too;
+    a week that crosses the 25th / 26th; whether attendance shows the day as absent or only payroll stops paying it.
+  - **Paid outside HRMS** (the user, 2026-12-31 - built, `payroll/outside/`). Chosen while building, to confirm:
+    - a loan, canteen or guest-house charge, overtime or leave encashment still open is listed without its amount, and HR
+      settles it outside; asking for a new loan "with salary" while outside is not refused, only listed;
+    - they are left out of bonus and supplementary runs too, not only the monthly one;
+    - a final settlement is refused when the pay month of the leaving date is outside;
+    - a late change to an earlier month HRMS did pay is not paid while they are outside - the run lists it under Arrears;
+    - CTC statements, income-tax declarations, the variance report ("Not in this run") and the plant report do not know
+      about it; someone who comes back in the middle of a tax year needs the outside payroll's figures typed as opening tax
+      figures, or their TDS is worked out without those months.
   - A day attendance never worked out, or a leave half with no approved leave found, is "unclear": listed, never
     guessed - that person's pay is held ("days missing in attendance"). The user: payroll starts after the attendance
     lock, so this should not happen; it can only if records change after the lock (see below).

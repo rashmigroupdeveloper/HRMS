@@ -136,6 +136,7 @@ frontend/src/
 ├─ lib/                          orpc.ts (typed API client), utils.ts, form-values.ts (field-list forms),
 │                                choices.ts (dropdown lists used by several pages: countries, states, banks...),
 │                                places.ts (2026-12-29: the place library - states, cities, PIN codes from public/places/),
+│                                paid-outside.ts (2026-12-31: the words of "Paid outside HRMS", for its page and the profile),
 │                                sheet-columns.ts (the choices of the shared "what is each column" table),
 │                                pretend-clock.ts (development only, 2026-12-09: the browser follows the pretend date)
 ├─ hooks/                        (when needed) hooks used by several features
@@ -730,7 +731,18 @@ frontend/src/
   (the salary copy and its lines) are shown only to a viewer who also has `SALARY` View covering the whole company
   (`seesSalaries` in `payroll/people/people.service.ts`) - Payroll alone shows the people, days and inputs but not the
   salaries; everyone on the company's rolls is in its run, consultants included (stage 7, the user 2026-11-29: except the
-  leavers whose final settlement is in that month). The coding plan is in BACKLOG item 31.
+  leavers whose final settlement is in that month; the user, 2026-12-31: and except those paid outside HRMS). The coding
+  plan is in BACKLOG item 31.
+  **Paid outside HRMS (the user, 2026-12-31, `payroll/outside/`, table `EmployeeOutsidePayroll`, More › Paid outside HRMS
+  `/manage/payroll/outside` and the profile's Job tab):** anyone may stay on HRMS for attendance, leave and everything else
+  while their payroll is done outside it - from a pay month, with a reason, until HR brings them back from a later one. An
+  access area of its own, **`PAYROLL_OUTSIDE`** ("Paid outside HRMS", whole company only; never one's own; nobody got it
+  when it came). Meanwhile they are in no regular, bonus or supplementary run, those months never become arrears, and HRMS
+  keeps no final settlement or wage deadline for them; the run names who it leaves out. Their salary may be kept, never
+  needed. A month already sent or approved never changes: nobody goes out of, or comes back into, such a month. Drafts are
+  built again at once. What HRMS has not deducted or paid yet (loans, canteen, guest house, overtime, leave encashment) is
+  listed as kinds, never amounts, and settled outside. An Excel sheet gives the month's paid / unpaid days. A new read of "who payroll
+  pays" leaves them out through `outsideService` / `outsideRepository.outsideIn`, never a check of its own.
   **Monthly inputs from a sheet** (the user, 2026-12-09, `payroll/inputs/`, the run's Inputs tab; no new table): HR's
   sheet of the month - one row per employee, one column per component - read as it is, HR says what each column is,
   every row checked by the single entry's rules (one copy, `whyNotTyped`), then all the rows that can be loaded or none.

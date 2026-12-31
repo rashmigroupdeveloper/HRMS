@@ -386,7 +386,7 @@ HRMS_NEW/
 │     │  │                      payments/ (batches, holds, what is owed), deposits/ (PF, ESIC, PT and LWF
 │     │  │                      due, returns and challans, people left out), arrears/ (differences of earlier
 │     │  │                      approved months, worked out with the pay), settlements/ (a leaver's final
-│     │  │                      settlement - a run of its own)
+│     │  │                      settlement - a run of its own), outside/ (people whose payroll is done outside HRMS)
 │     │  ├─ loans/              loan types (HR's lending settings), loans and advances, their ledger; payroll pays them
 │     │  │                      out and takes the instalments
 │     │  ├─ separations/        separation approval, ordered clearance, HR closure, private interviews and LWD job
@@ -414,7 +414,7 @@ HRMS_NEW/
    └─ src/
       ├─ main.tsx          providers (TanStack Query, Router)
       ├─ app/              page router + query client
-      ├─ lib/orpc.ts       typed API client (`orpc` for queries, `client` for direct calls); lib/form-values.ts field-list forms; lib/choices.ts shared dropdown lists; lib/places.ts the place library (states, cities, Indian PIN codes); lib/pretend-clock.ts the pretend date in development
+      ├─ lib/orpc.ts       typed API client (`orpc` for queries, `client` for direct calls); lib/form-values.ts field-list forms; lib/choices.ts shared dropdown lists; lib/places.ts the place library (states, cities, Indian PIN codes); lib/paid-outside.ts the words of "Paid outside HRMS"; lib/pretend-clock.ts the pretend date in development
       ├─ components/ui/    shadcn components (add with `npx shadcn@latest add <name>`)
       ├─ components/layout/ app shell (pill navigation, logged-in user, logout)
       ├─ components/skeletons/ loading placeholders that look like the real page with the data missing: <feature>/ (one per
@@ -884,7 +884,8 @@ Later setting changes do not rewrite saved dates. Retired companies' existing ru
 
 **Stage 2:** creating a draft also copies its people - everyone the job timeline places in the company on at least one
 day of the pay period (consultants included) - with the salary and placement in force on each day; an increment or
-transfer inside the period makes two stretches. Open a run (`/manage/payroll/:id`) for its **People** (days, stretches, days without a
+transfer inside the period makes two stretches. People **paid outside HRMS** (More › Paid outside HRMS, 2026-12-31: their
+payroll is done elsewhere from a chosen pay month, everything else stays here) are left out and named on the run. Open a run (`/manage/payroll/:id`) for its **People** (days, stretches, days without a
 salary) and **Inputs** (amounts for this month only, e.g. an incentive, with a reason). Managed canteen charges come
 from the Canteen register and show as **From canteen** in the person’s pay breakdown. "Refresh from employee records" rebuilds the copy while the run is a draft; people with inputs are never dropped. Only someone
 with Payroll Edit over the whole company enters inputs, never for themselves. Salary figures also need **Salary** View

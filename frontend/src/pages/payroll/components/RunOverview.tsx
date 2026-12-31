@@ -28,6 +28,8 @@ export function RunOverview({ run }: { run: Run }) {
       })}
     </dl>
     {(!!run.peopleWithUnpaidDays || run.peopleWithoutSalary > 0) && <p className="text-sm text-muted-foreground">{[run.peopleWithUnpaidDays ? `${run.peopleWithUnpaidDays} with unpaid days` : '', run.peopleWithoutSalary ? `${run.peopleWithoutSalary} without a salary` : ''].filter(Boolean).join(' · ')}</p>}
+    {/* nobody is missed unnoticed: who is not in it because they are paid outside HRMS (the user, 2026-12-31) */}
+    {run.paidOutside.length > 0 && <details className="text-sm text-muted-foreground"><summary className="w-fit cursor-pointer rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">{run.paidOutside.length} {run.paidOutside.length === 1 ? 'person' : 'people'} paid outside HRMS, not in this run</summary><p className="mt-1 max-w-3xl break-words">{run.paidOutside.map((p) => `${p.name} (${p.employeeCode})`).join(', ')}</p></details>}
     <div className="grid gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(19rem,1fr)]">
       <section aria-label="Pay summary" className="surface-card min-w-0 p-4">
         <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-medium">Net pay</h2><span className="rounded-full bg-gold-soft px-3 py-1 text-xs text-foreground">{run.salaryHidden ? 'Salary access required' : run.classificationsVerified ? 'INR' : 'Unverified'}</span></div>

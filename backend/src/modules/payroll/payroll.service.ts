@@ -18,6 +18,7 @@ import * as checksService from './checks/checks.service.js'
 import * as daysService from './days/days.service.js'
 import * as inputsService from './inputs/inputs.service.js'
 import * as comparisonService from './comparison/comparison.service.js'
+import * as outsideService from './outside/outside.service.js'
 import * as peopleService from './people/people.service.js'
 import * as peopleRepository from './people/people.repository.js'
 import * as payslipsService from './payslips/payslips.service.js'
@@ -121,7 +122,7 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
   const showSalary = peopleService.seesSalaries(viewer, run.company.id)
   const draft = run.status === 'DRAFT'
   const classificationsVerified = await peopleService.classificationsVerified(run.id)
-  const [counts, inputs, lock, pay, approval, openWarnings, payslips, payments] = await Promise.all([
+  const [counts, inputs, lock, pay, approval, openWarnings, payslips, payments, paidOutside, stillIn] = await Promise.all([
     peopleRepository.countPeople(run.id),
     inputsService.countInputs(run.id),
     daysService.lockStateOf(run),
@@ -135,6 +136,9 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
     payslipsService.statusOf(viewer, run),
     // stage 6 slice 2: where its payments stand (a final run, for a viewer with Payroll payments over the company)
     classificationsVerified ? paymentsService.runSummaryOf(viewer, run) : null,
+    // who is not in it because they are paid outside HRMS (2026-12-31) - and anyone put outside who is still in the draft
+    outsideService.leftOutOf({ id: run.id, kind: run.kind, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }),
+    draft ? outsideService.countStillIn(run) : 0,
   ])
   // stage 7: a settlement's leaver, and whether their leaving date changed since it was made
   const leaver = run.settlement ? await employeesService.findLeaverFacts(run.settlement.employeeId) : null
@@ -147,6 +151,7 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
   // is locked and waits for clearance instead (stage 7, the user 2026-11-29).
   const blockers = draft
     ? [
+        stillIn ? `${stillIn} ${stillIn === 1 ? 'person is' : 'people are'} paid outside HRMS now - refresh the run from the employee records` : '',
         !run.computedAt ? 'Work out the pay first' : '',
         !run.inputsClosedAt ? 'Close the inputs (Inputs)' : '',
         !classificationsVerified ? 'Recalculate to capture the payroll classifications' : '',
@@ -189,6 +194,7 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
     peopleWithoutPf: pay?.withoutPf ?? null,
     people: counts.people,
     peopleWithoutSalary: counts.withoutSalary,
+    paidOutside,
     inputs,
     canChange,
     salaryHidden: !showSalary,
@@ -227,6 +233,7 @@ export async function sendRun(viewer: CurrentUser, { runId }: SendInput) {
       const run = await peopleService.draftRunFor(viewer, runId, 'Sending a payroll run for approval', tx)
       // (the user, 2026-12-09: nothing typed changes once the run is sent - its inputs are closed first)
       if (!run.inputsClosedAt) throw new ORPCError('CONFLICT', { message: 'Close the inputs first (Inputs) - the run is sent with its inputs closed' })
+      if (await outsideService.countStillIn(run, tx)) throw new ORPCError('CONFLICT', { message: 'Someone in this run is paid outside HRMS now - refresh the run from the employee records first' })
       // stage 7: a settlement goes only once its clearance is recorded (the user, 2026-11-29); its leaving date unchanged is
       // checked when the pay is worked out just below
       if (run.settlement) await settlementsService.enforceExitClearance(run.settlement.employeeId, run.settlement.leavingDate, run.id, viewer.employeeId, tx)

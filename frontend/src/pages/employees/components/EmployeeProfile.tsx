@@ -54,6 +54,7 @@ import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { PaidOutsideCard } from '@/components/PaidOutsideCard'
 import { type AccessArea, useAccess } from '@/hooks/useAccess'
 import { client, orpc } from '@/lib/orpc'
 import { cn, errorMessage, formatDate, formatDoneBy, initialsOf, workingPlaceLabel } from '@/lib/utils'
@@ -402,6 +403,7 @@ export function EmployeeProfile({ employeeCode, self }: { employeeCode: string; 
 
         <TabsContent value="job" className="mt-4 xl:col-start-2 xl:row-start-1 xl:mt-0">
           <JobOverview employee={e} self={self} />
+          {!self && e.legalView && access.coversWhole('PAYROLL_OUTSIDE', 'READ', { companyId: e.company.id }) && <div className="mt-4"><PaidOutsideCard employeeCode={e.employeeCode} /></div>}
           {(self || e.legalView) && (
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
               <JobTimeline employee={e} canSeeChanges={!self && access.can('EMPLOYEES')} />

@@ -1543,3 +1543,30 @@ model CtcStatementBatch {
   @@index([companyId, taxYearFrom])
   @@map("ctc_statement_batches")
 }
+
+// --- Paid outside HRMS (approved by the user 2026-12-31) ---
+
+// The pay months someone's payroll is done outside HRMS: attendance, leave, approvals and everything else go on, but no
+// pay run, final settlement or owed list has them. Anyone may be put outside; the salary may still be kept here
+// (optional). Months of one person never overlap (the service checks under a lock), and at most one entry is open (a
+// partial unique index in the migration).
+model EmployeeOutsidePayroll {
+  id          Int       @id @default(autoincrement())
+  employeeId  Int       @map("employee_id")
+  // the first pay month not paid by HRMS (its first day)
+  fromMonth   DateTime  @map("from_month") @db.Date
+  // the last one (its first day) - HRMS pays them again from the month after; null: until HR brings them back
+  toMonth     DateTime? @map("to_month") @db.Date
+  // why, in HR's words (e.g. paid by the parent company)
+  reason      String
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById Int       @map("created_by_id")
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById Int       @map("updated_by_id")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, fromMonth])
+  @@index([fromMonth])
+  @@map("employee_outside_payroll")
+}

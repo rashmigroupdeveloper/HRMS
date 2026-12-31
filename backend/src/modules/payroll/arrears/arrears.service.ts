@@ -12,6 +12,7 @@ import type { LineRow, PaySource } from '../calculation/calculation.repository.j
 import * as daysService from '../days/days.service.js'
 import * as deductionsService from '../deductions/deductions.service.js'
 import type { ComponentInfo } from '../deductions/deductions.service.js'
+import * as outsideRepository from '../outside/outside.repository.js'
 import * as peopleService from '../people/people.service.js'
 import * as settlementsRepository from '../settlements/settlements.repository.js'
 import * as statutoryService from '../statutory/statutory.service.js'
@@ -200,6 +201,8 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
   const ownOnly = run.kind === 'SETTLEMENT'
   const monthNoteFor = ownOnly ? (current[0]?.employeeId ?? null) : null
   const settledIn = await settlementsRepository.listSettledIn(companyId, [...new Set(toDo.filter((m) => m.run.kind === 'REGULAR').map((m) => m.run.payMonth.getTime()))].map((t) => new Date(t)), tx)
+  // whoever was paid outside HRMS in a month has nothing of it owed here, also once HRMS pays them again (2026-12-31)
+  const outsideIn = await outsideRepository.outsideIn([...new Set(toDo.map((m) => m.run.payMonth.getTime()))].map((t) => new Date(t)), tx)
   const jobs: Job[] = []
   for (const month of toDo) {
     const id = month.run.id
@@ -234,7 +237,7 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
     const nextOf = new Map(
       peopleService
         .buildPeople(companyId, month.from, month.to, only ? olderSources : sources)
-        .filter((p) => (settled ? !settled.has(p.employeeId) : oldOf.has(p.employeeId)))
+        .filter((p) => (settled ? !settled.has(p.employeeId) && (oldOf.has(p.employeeId) || !outsideIn.get(month.run.payMonth.getTime())!.has(p.employeeId)) : oldOf.has(p.employeeId)))
         .map((p) => [p.employeeId, p]),
     )
     // (and anyone with arrears already paid for the month: a raise taken back entirely makes the copy match again, yet what

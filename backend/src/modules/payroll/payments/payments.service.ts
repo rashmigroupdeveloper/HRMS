@@ -11,6 +11,7 @@ import { companiesService } from '#modules/organization'
 import { today } from '#shared/utils/dates'
 import { fromPaise, toPaise } from '#shared/utils/money'
 import { addDays } from '#shared/utils/time'
+import * as outsideService from '../outside/outside.service.js'
 import * as peopleService from '../people/people.service.js'
 import * as statutoryService from '../statutory/statutory.service.js'
 import * as paymentsRepository from './payments.repository.js'
@@ -165,9 +166,12 @@ export async function listOwed(viewer: CurrentUser, input: OwedInput) {
   })
   const inDraft = new Set(pending.map((row) => exitKey(row.company.id, row.employeeId, row.leavingDate)))
   if (!input.runId) {
+    // (paid outside HRMS when they leave: their final wages are not HRMS's to pay - 2026-12-31)
+    const outside = await outsideService.outsideOn([...cases.values()].map((exit) => ({ employeeId: exit.employeeId, day: exit.approvedLwd! })))
     for (const [key, exit] of cases) {
       if (inDraft.has(key)) continue
       const leavingDate = exit.approvedLwd!
+      if (outside.has(`${exit.employeeId}:${leavingDate.getTime()}`)) continue
       if (exit.employee.payrollSettlements.some((s) => s.run.companyId === exit.company.id && s.leavingDate.getTime() === leavingDate.getTime())) continue
       pending.push({
         employeeId: exit.employeeId, employeeCode: exit.employee.employeeCode, name: person(exit.employeeId)?.name ?? '',

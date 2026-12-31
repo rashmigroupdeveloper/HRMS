@@ -105,6 +105,9 @@ export async function payrollOwnerCompanies(rows: { model: string | null; record
       JOIN employee_loans l ON l.id = a.loan_id JOIN employees e ON e.id = l.employee_id
       WHERE a.id = ANY(${ids('LoanPause')}::int[])
     UNION ALL
+    SELECT 'EmployeeOutsidePayroll', o.id, e.company_id FROM employee_outside_payroll o
+      JOIN employees e ON e.id = o.employee_id WHERE o.id = ANY(${ids('EmployeeOutsidePayroll')}::int[])
+    UNION ALL
     SELECT 'ApprovalRequest', a.id, e.company_id FROM approval_requests a
       JOIN employees e ON e.id = a.employee_id
       WHERE a.feature::text = 'LOANS' AND a.id = ANY(${ids('ApprovalRequest')}::int[])`

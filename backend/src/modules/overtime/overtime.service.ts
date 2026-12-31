@@ -128,3 +128,6 @@ approvalsService.registerFeature('OVERTIME',{
 export async function assertTransferReady(employeeId:number,companyId:number,db:DbClient) {
  if(await repository.countUnresolvedForTransfer(employeeId,companyId,db)) throw new ORPCError('CONFLICT',{message:'Resolve outstanding overtime and include approved overtime pay in a finalised source-company payroll before this company transfer.'})
 }
+
+// Of these people, who has approved pay a pay run has not paid (paid outside HRMS, 2026-12-31) - the payroll service chose them
+export async function notPaidFor(employeeIds:number[]) {return new Set((await repository.notPaid(employeeIds)).map(r=>r.employeeId))}

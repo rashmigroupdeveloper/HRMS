@@ -249,3 +249,9 @@ export async function takeDeductions(companyId: number, members: { id: number; e
   }
   return results
 }
+
+// Of these people, who has a released charge payroll has not deducted (paid outside HRMS, 2026-12-31) - the payroll service
+// chose them
+export async function notDeductedFor(employeeIds: number[]) {
+  return new Set((await guestHousesRepository.notDeducted(employeeIds)).map((r) => r.employeeId))
+}

@@ -198,3 +198,6 @@ approvalsService.registerFeature('LEAVE_ENCASHMENT',{
   await repository.update(r.id,{days:v.days,leaveTypeId:v.leaveTypeId,effectiveDate:v.effectiveDate,reason:v.reason,policyId:p.id},viewer.employeeId,tx);return summary(v,type.code)
  }},
 })
+
+// Of these people, who has approved pay a pay run has not paid (paid outside HRMS, 2026-12-31) - the payroll service chose them
+export async function notPaidFor(employeeIds:number[]) {return new Set((await repository.notPaid(employeeIds)).map(r=>r.employeeId))}

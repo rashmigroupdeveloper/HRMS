@@ -178,7 +178,8 @@ export const SESSION_STATUSES = ['PRESENT', 'ON_DUTY', 'LEAVE', 'HOLIDAY', 'WEEK
 export const MONTH_MARK = { MISSED_PUNCH: 'Missed punch', ABSENT: 'Absent', LATE: 'Late', LEAVE: 'Leave', ON_DUTY: 'On duty', CORRECTED: 'Corrected' } as const
 export type MonthMark = keyof typeof MONTH_MARK
 export const REVIEW_TABLE_TITLE = 'Everyone\'s month'
-export const REVIEW_TOTALS = ['P', 'A', 'MP', 'L', 'OD', 'Late'] as const
+// with the week offs and holidays (the user, 2026-12-31): all but Late add up to the month's days
+export const REVIEW_TOTALS = ['P', 'A', 'MP', 'L', 'OD', 'WO', 'H', 'Late'] as const
 export const SESSION_HEADS = ['I', 'II'] as const
 // The block of the filters, the table and the pager (the user, 2026-12-18: "the screen to see the attendance is small"; "the
 // page should be changed from the bottom without scrolling down"): on a laptop at most one screen tall below the sticky top

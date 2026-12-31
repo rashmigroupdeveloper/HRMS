@@ -186,6 +186,13 @@ export function Toolbox({ data }: { data?: Overview }) {
       group: 'Time and pay',
     },
     {
+      to: '/manage/payroll/outside',
+      name: 'Paid outside HRMS',
+      detail: 'People whose payroll is done elsewhere',
+      area: 'PAYROLL_OUTSIDE',
+      group: 'Time and pay',
+    },
+    {
       to: '/manage/probation-reviews',
       name: 'Probation reviews',
       detail: 'Evaluations, decisions and confirmation letters',

@@ -616,3 +616,7 @@ export async function downloadOriginal(id: number, viewer: CurrentUser) {
     })
 }
 export const lockSources = repo.lock
+// Of these people, who has meals payroll has not deducted (paid outside HRMS, 2026-12-31) - the payroll service chose them
+export async function notDeductedFor(employeeIds: number[]) {
+    return new Set((await repo.notDeducted(employeeIds)).map(r => r.employeeId))
+}

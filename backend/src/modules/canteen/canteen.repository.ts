@@ -334,3 +334,16 @@ export function findImport(id: number, db: DbClient = prisma) {
         }
     })
 }
+// data access: people the payroll service chose within its own scope (paid outside HRMS, 2026-12-31) - who has meals not charged
+// yet, or a charge no approved pay run took; ids only, no amounts
+export function notDeducted(employeeIds: number[], db: DbClient = prisma) {
+    return db.canteenBooking.findMany({
+        where: {
+            employeeId: { in: employeeIds },
+            OR: [
+                { charges: { none: { voidedAt: null } } },
+                { charges: { some: { voidedAt: null, amount: { gt: 0 }, OR: [{ payrollRunEmployeeId: null }, { payrollMember: { run: { status: { not: 'FINALISED' } } } }] } } },
+            ],
+        }, distinct: ['employeeId'], select: { employeeId: true },
+    })
+}

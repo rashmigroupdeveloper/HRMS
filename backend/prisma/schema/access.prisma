@@ -240,6 +240,11 @@ enum AccessArea {
   // month, each day's two sessions (attendance only); Edit locks a month and opens it again with a reason. One lock covers
   // every company, so it is needed for all companies. On the day it came, every role with Attendance setup Edit got it at Edit.
   PAYROLL_MONTH_LOCK
+  // "Paid outside HRMS" (the user, 2026-12-31 - an area of its own, apart from preparing the payroll): View sees who is
+  // kept out of the pay runs because their payroll is done outside HRMS, what HRMS has not deducted or paid yet (never
+  // amounts) and their paid / unpaid days of a month; Edit puts someone outside from a pay month and brings them back -
+  // never oneself. Whole company only.
+  PAYROLL_OUTSIDE
   // Candidates: offers, joining forms, documents, background checks, medical, joining confirmation
   ONBOARDING
   // "Employee · Directory & job": find employees and open their profile - job, placement, managers, the job timeline and
