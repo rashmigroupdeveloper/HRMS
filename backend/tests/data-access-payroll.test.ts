@@ -4,7 +4,7 @@ import { payrollService } from '#modules/payroll'
 import { companiesService } from '#modules/organization'
 import { createCompany } from './helpers/organization.js'
 import { row, userWith } from './helpers/users.js'
-import { createInput, month } from '../src/modules/payroll/payroll.schema.js'
+import { createInput, listInput, month } from '../src/modules/payroll/payroll.schema.js'
 import { toApiError } from '#core/rpc/errors'
 
 const admin = userWith({ id: 0, employeeCode: 'SYSTEM' }, [], { isSuperAdmin: true })
@@ -39,7 +39,7 @@ describe('Payroll Stage 1: whole-company drafts', () => {
   it('company A never lists, counts, picks or opens company B; full-company View cannot create', async () => {
     const reader = viewer(a, 'READ')
     const result = await payrollService.listRuns(reader, { ...list, companyId: b })
-    expect(result).toEqual({ items: [], total: 0 })
+    expect(result).toEqual({ items: [], total: 0, months: [] })
     expect((await payrollService.listRuns(reader, { ...list, companyId: a })).items.map(r => r.id)).toEqual([runA])
     expect((await payrollService.getSetup(reader, { payMonth })).companies.map(c => c.id)).toEqual([a])
     expect((await payrollService.getSetup(reader, { payMonth })).companies[0]?.canCreate).toBe(false)
@@ -51,7 +51,7 @@ describe('Payroll Stage 1: whole-company drafts', () => {
   it('plant/department grants and several partial rows do not authorize a company run', async () => {
     const partial = [viewer(a, 'WRITE', 1), userWith({ id: 0, employeeCode: 'PARTIAL' }, [{ access: { PAYROLL: 'WRITE' }, rows: [row(a, 1, null), row(a, 2, null)] }]), userWith({ id: 0, employeeCode: 'DEPT' }, [{ access: { PAYROLL: 'WRITE' }, rows: [row(a, null, 1)] }])]
     for (const person of partial) {
-      expect(await payrollService.listRuns(person, list)).toEqual({ items: [], total: 0 })
+      expect(await payrollService.listRuns(person, list)).toEqual({ items: [], total: 0, months: [] })
       expect((await payrollService.getSetup(person, { payMonth })).companies).toEqual([])
       await expect(payrollService.getRun(person, { id: runA })).rejects.toMatchObject({ code: 'NOT_FOUND' })
       await expect(payrollService.createRun(person, await input(a))).rejects.toMatchObject({ code: 'NOT_FOUND' })
@@ -93,6 +93,38 @@ describe('Payroll Stage 1: whole-company drafts', () => {
     expect(second.items).toHaveLength(1)
     expect(first.items[0]!.id).not.toBe(second.items[0]!.id)
     expect(first.items[0]).not.toHaveProperty('createdById')
+  })
+
+  it('a range of pay months, the run kinds and the month counts cover only the companies the role covers', async () => {
+    const [october, november] = [new Date(Date.UTC(2090, 9, 1)), payMonth]
+    const bonus = (await payrollService.createRun(viewer(a), { ...(await input(a)), kind: 'BONUS' })).id
+    const range = { from: october, to: november, page: 1, pageSize: 25 }
+    const seen = await payrollService.listRuns(viewer(a), range)
+    expect(seen.items.map(r => r.company.id)).toEqual([a, a, a])
+    // company B's November run is in none of the counts
+    const none = { runs: 0, people: 0 }
+    expect(seen.months).toEqual([
+      { payMonth: october, regular: { DRAFT: { runs: 1, people: 0 }, IN_APPROVAL: none, FINALISED: none }, other: { runs: 0, open: 0 } },
+      { payMonth: november, regular: { DRAFT: { runs: 1, people: 0 }, IN_APPROVAL: none, FINALISED: none }, other: { runs: 1, open: 1 } },
+    ])
+    expect((await payrollService.listRuns(viewer(a), { ...range, companyId: b }))).toEqual({ items: [], total: 0, months: [] })
+    // one month: its regular runs apart from the others; the counts stay the whole month's
+    const month = { from: november, to: november, page: 1, pageSize: 25 }
+    const regular = await payrollService.listRuns(viewer(a), { ...month, kinds: ['REGULAR'] })
+    expect(regular.items.map(r => r.id)).toEqual([runA])
+    expect(regular.months[0]!.other.runs).toBe(1)
+    expect((await payrollService.listRuns(viewer(a), { ...month, kinds: ['SETTLEMENT', 'BONUS', 'SUPPLEMENTARY'] })).items.map(r => r.id)).toEqual([bonus])
+    expect((await payrollService.getSetup(viewer(a), { payMonth })).attendanceLocked).toBe(false)
+    // the other kinds alone: those not final yet first, whatever their kind
+    const supplementary = (await payrollService.createRun(viewer(a), { ...(await input(a)), kind: 'SUPPLEMENTARY' })).id
+    const others = async () => (await payrollService.listRuns(viewer(a), { ...month, kinds: ['SETTLEMENT', 'BONUS', 'SUPPLEMENTARY'] })).items.map(r => r.id)
+    expect(await others()).toEqual([bonus, supplementary])
+    await prisma.payrollRun.update({ where: { id: bonus }, data: { status: 'FINALISED', finalisedAt: new Date(), finalisedById: 0 } })
+    expect(await others()).toEqual([supplementary, bonus])
+    // a year, or both ends of a range - never neither, both, one end, the wrong way round or more than 24 months
+    expect(listInput.safeParse({ year: 2090 }).success).toBe(true)
+    expect(listInput.safeParse({ from: october, to: november }).success).toBe(true)
+    for (const wrong of [{}, { year: 2090, from: october, to: november }, { from: october }, { to: october }, { from: november, to: october }, { from: new Date(Date.UTC(2088, 0, 1)), to: november }]) expect(listInput.safeParse(wrong).success).toBe(false)
   })
 
   it('keeps captured dates after a cycle change and rejects a stale preview', async () => {

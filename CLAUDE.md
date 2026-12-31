@@ -939,17 +939,24 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   no letter (`[data-day=OUTSIDE]`, lighter than the weekly off's grey), in the key as "Before joining / after leaving".
 - Payroll uses compact summaries and a Payroll tools
   menu for setup/report links and settlement creation; New payroll run stays visible. **The Payroll page (redesigned
-  2026-12-18 - the user: it did not match the site; it uses the Home / Workforce language now):** the pay month in focus
-  is the attendance month that ended last (as the role home's payroll card). **Two tabs** (the user, 2026-12-18), shown
-  when the role has both areas (with one, only its part): **Payroll runs** - the one charcoal card naming the month and
-  its period (companies final "1 of 3"; a status bar - final, in approval (gold, as the run pill; its count opens
-  Approvals), draft, no run yet - and "Open <code> run" for the run that needs someone first) beside the Companies card
-  (logo, on the rolls by legal company from `employees.organisationBoard`, in the run, state; open or create - companies
-  with nobody on the rolls folded away), then All runs (grouped by pay month, the period once); and **Attendance lock**
-  (`?tab=lock`, its count = months over and not locked; the role home and search link there) - a twelve-month rail,
-  months over and not locked as rows with "Review and lock" (the month's review page - its own gold Lock, 2026-12-18),
-  quiet warning / info rings, no gold. No priority strip: everything
-  it would say is on screen. Gold: "New payroll run" only. Counts and states only - amounts stay on the run's page.
+  2026-12-31 - the user: "the ui should not be boring", with Crextio as the reference; it replaces the layout of
+  2026-12-18):** ONE pay month on the whole page, the attendance month that ended last unless another is chosen
+  (`?month=2026-12`). **Two tabs** (the user, 2026-12-18), shown when the role has both areas (with one, only its part).
+  **Payroll runs**, top to bottom: the month's people as one strip by where their company's run stands, with three large
+  figures (people to pay, companies final, other runs); the one charcoal card, **Payroll steps** - lock attendance, create
+  runs, close inputs, work out pay, approve, release payslips - each with how many companies are through it, the next one to
+  do lit with its button; **Pay months**, twelve bars up to the month running now (an earlier year with the arrows,
+  `?year=`), the height the people in the regular runs, to choose a month from; **Companies**, a row a company with its run's
+  four steps and what it needs next (`runNeed`), **in the order of the steps, so its first row is the company the lit button
+  is about** (a step is lit only when a company has come to it, pay only once attendance is locked; open or create - companies with nobody on the rolls folded away; the rolls by legal company from
+  `employees.organisationBoard`), or every run of the months on show (`?month=all`); and **Other runs**, the month's
+  settlements, bonus and supplementary runs, those not final yet first. A company chosen (`?company=`) makes the whole page
+  that company's, its runs listed by month.
+  **A state has one look everywhere** (`payroll-desk.css`): final = charcoal, in approval = gold, draft = hatched, no run yet
+  = an outline - by state, never by position. Gold is only that and the next step's button: "New payroll run" is white.
+  Counts and states only - amounts stay on the run's page. **Attendance lock** (`?tab=lock`, its count = months over and not
+  locked; the role home and search link there) - a twelve-month rail, months over and not locked as rows with "Review and
+  lock" (the month's review page - its own gold Lock, 2026-12-18), quiet warning / info rings, no gold.
 - Call the backend only through `@/lib/orpc`: `useQuery(orpc.x.y.queryOptions(...))`,
   `useMutation(orpc.x.y.mutationOptions())`. Never hand-write API request/response types.
 - `@backend/*` may only be used with `import type`.

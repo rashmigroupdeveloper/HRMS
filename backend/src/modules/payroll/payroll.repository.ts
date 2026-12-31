@@ -4,11 +4,22 @@ import type { ListInput } from './payroll.schema.js'
 
 const select = { id: true, kind: true, company: { select: { id: true, code: true, name: true } }, settlement: { select: { employeeId: true, leavingDate: true, clearedAt: true } }, payMonth: true, attendanceFrom: true, attendanceTo: true, status: true, peopleRefreshedAt: true, peopleRefreshedById: true, computedAt: true, computedById: true, inputsClosedAt: true, inputsClosedById: true, inputsReopenReason: true, approvalRequestId: true, finalisedAt: true, finalisedById: true, payslipsReleasedAt: true, payslipsReleasedById: true, payslipTemplate: { select: { id: true, name: true } }, createdAt: true, createdById: true, updatedAt: true, updatedById: true } as const
 
+// The pay months a list covers: a calendar year, or from..to (the schema asks for one of the two)
+const monthsOf = ({ year, from, to }: ListInput) => (year !== undefined ? { gte: new Date(Date.UTC(year, 0, 1)), lt: new Date(Date.UTC(year + 1, 0, 1)) } : { gte: from!, lte: to! })
+
 // The service supplies wholeCompanyScopeOf: narrower plant/department rows never authorize a whole-company run.
+// Newest pay month first; in a month the companies' regular runs before the others (the kinds' own order in the schema) -
+// asked for the other kinds alone, those not final yet first (the statuses' own order)
 export async function list(scope: DataScope, input: ListInput, db: DbClient = prisma) {
-  const where = { AND: [scopeWhere(scope), { payMonth: { gte: new Date(Date.UTC(input.year, 0, 1)), lt: new Date(Date.UTC(input.year + 1, 0, 1)) } }, ...(input.companyId ? [{ companyId: input.companyId }] : [])] }
-  const [items, total] = await Promise.all([db.payrollRun.findMany({ where, select: { ...select, _count: { select: { employees: true } } }, orderBy: [{ payMonth: 'desc' }, { id: 'desc' }], skip: (input.page - 1) * input.pageSize, take: input.pageSize }), db.payrollRun.count({ where })])
+  const where = { AND: [scopeWhere(scope), { payMonth: monthsOf(input) }, ...(input.companyId ? [{ companyId: input.companyId }] : []), ...(input.kinds ? [{ kind: { in: input.kinds } }] : [])] }
+  const others = !!input.kinds && !input.kinds.includes('REGULAR')
+  const [items, total] = await Promise.all([db.payrollRun.findMany({ where, select: { ...select, _count: { select: { employees: true } } }, orderBy: [{ payMonth: 'desc' }, ...(others ? [{ status: 'asc' as const }] : []), { kind: 'asc' }, { id: 'desc' }], skip: (input.page - 1) * input.pageSize, take: input.pageSize }), db.payrollRun.count({ where })])
   return { items, total }
+}
+
+// Every run of the same months and company, whatever its kind and page: what the list's month-by-month counts are made of
+export function listMonthRuns(scope: DataScope, input: ListInput, db: DbClient = prisma) {
+  return db.payrollRun.findMany({ where: { AND: [scopeWhere(scope), { payMonth: monthsOf(input) }, ...(input.companyId ? [{ companyId: input.companyId }] : [])] }, select: { payMonth: true, kind: true, status: true, _count: { select: { employees: true } } }, orderBy: { payMonth: 'asc' } })
 }
 
 export function find(id: number, scope: DataScope, db: DbClient = prisma) {

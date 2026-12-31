@@ -1,0 +1,60 @@
+import { Building2, Layers, Users } from 'lucide-react'
+import type { CSSProperties } from 'react'
+import { MONTH_FIGURES, MONTH_STATES } from './payroll-labels'
+import { count, type PayMonth, peopleOf, plural, rowsOf, type State, stateOf } from './payroll-month'
+
+const STATES: State[] = ['FINAL', 'APPROVAL', 'DRAFT', 'NONE']
+
+// The pay month in one line (2026-12-31): its people as a strip - whose pay is final, waiting for approval, in a draft or
+// has no run yet - and three figures. By people, not companies: a company of 2,000 is not one of 5. `others`: the
+// month's runs apart from the regular ones. Keep MonthHeadlineSkeleton in step.
+export function MonthHeadline({ month, others }: { month: PayMonth; others: number | undefined }) {
+  const { rows } = rowsOf(month)
+  const people = rows.reduce((n, r) => n + peopleOf(r), 0)
+  const parts = STATES.map((state) => {
+    const of = rows.filter((r) => stateOf(r.run) === state)
+    return { state, companies: of.length, people: of.reduce((n, r) => n + peopleOf(r), 0) }
+  }).filter((p) => p.companies > 0)
+  // nobody to count by (the rolls cannot be read and there is no run): by companies
+  const share = (p: (typeof parts)[number]) => (people ? (p.people * 100) / people : (p.companies * 100) / rows.length)
+  const percent = (value: number) => (value > 0 && value < 1 ? '<1' : value > 99 && value < 100 ? '>99' : String(Math.round(value)))
+  const figures = [
+    { icon: Users, value: count(people), of: null },
+    { icon: Building2, value: count(parts.find((p) => p.state === 'FINAL')?.companies ?? 0), of: count(rows.length) },
+    { icon: Layers, value: others === undefined ? '—' : count(others), of: null },
+  ]
+  return (
+    <div className="grid min-w-0 items-end gap-x-[5vw] gap-y-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+      {parts.length ? (
+        <ul className="pay-strip min-w-0 lg:max-w-[46rem]" aria-label="Where the month’s pay stands, by people">
+          {parts.map((p) => (
+            <li key={p.state} style={{ '--share': Math.max(share(p), 1) } as CSSProperties} title={`${MONTH_STATES[p.state]}: ${plural(p.people, 'person', 'people')}, ${plural(p.companies, 'company', 'companies')}`}>
+              <span className="block truncate pl-2 text-xs">{MONTH_STATES[p.state]}</span>
+              <b className="pay-fill tabular-nums" data-state={p.state}>
+                <span>
+                  {count(p.people)}
+                  <small> {p.people === 1 ? 'person' : 'people'}</small>
+                </span>
+                {parts.length > 1 && <small>{percent(share(p))}%</small>}
+              </b>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No regular run in this month.</p>
+      )}
+      <ul className="pay-figures">
+        {figures.map(({ icon: Icon, value, of }, i) => (
+          <li key={MONTH_FIGURES[i]} style={{ '--i': i } as CSSProperties}>
+            <Icon aria-hidden strokeWidth={1.5} />
+            <strong>
+              {value}
+              {of !== null && <small>/{of}</small>}
+            </strong>
+            <span>{MONTH_FIGURES[i]}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}

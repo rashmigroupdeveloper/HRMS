@@ -5,7 +5,7 @@ import * as checksRepository from './checks/checks.repository.js'
 import { ORPCError } from '@orpc/server'
 import { assertAccess } from '#core/auth/access'
 import { assertWholeSlice, levelOver, wholeCompanyScopeOf } from '#core/auth/scope'
-import { prisma, type ActorId, type DbClient } from '#core/db/prisma'
+import { prisma, type ActorId, type DbClient, type PayrollRunStatus } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { approvalsService } from '#modules/approvals'
 import { loansService } from '#modules/loans'
@@ -97,12 +97,15 @@ approvalsService.registerFeature('PAYROLL', {
 export async function getSetup(viewer: CurrentUser, { payMonth }: { payMonth: Date }) {
   assertAccess(viewer.access, 'PAYROLL', 'READ')
   const [companies, period] = await Promise.all([companiesService.listCompanies(), attendanceService.getPayrollPeriod(payMonth.getUTCFullYear(), payMonth.getUTCMonth() + 1)])
-  return { companies: companies.filter(c => c.isIndiaPayroll && levelOver(viewer, 'PAYROLL', { companyId: c.id, plantId: null, departmentId: null })).map(c => ({ id: c.id, code: c.code, name: c.name, canCreate: levelOver(viewer, 'PAYROLL', { companyId: c.id, plantId: null, departmentId: null }) === 'WRITE' })), attendanceFrom: period.from, attendanceTo: period.to }
+  // the same fact a run's own page shows (payroll.get) - not who locked it, nor the lock's own page (Payroll month lock)
+  const lock = await attendanceService.payrollLockOf(period.from, period.to)
+  return { companies: companies.filter(c => c.isIndiaPayroll && levelOver(viewer, 'PAYROLL', { companyId: c.id, plantId: null, departmentId: null })).map(c => ({ id: c.id, code: c.code, name: c.name, canCreate: levelOver(viewer, 'PAYROLL', { companyId: c.id, plantId: null, departmentId: null }) === 'WRITE' })), attendanceFrom: period.from, attendanceTo: period.to, attendanceLocked: lock.locked }
 }
 
 export async function listRuns(viewer: CurrentUser, input: ListInput) {
   assertAccess(viewer.access, 'PAYROLL', 'READ')
-  const result = await prisma.$transaction(tx => payrollRepository.list(wholeCompanyScopeOf(viewer, 'PAYROLL'), input, tx), { isolationLevel: 'RepeatableRead' })
+  const scope = wholeCompanyScopeOf(viewer, 'PAYROLL')
+  const { runs, ...result } = await prisma.$transaction(async tx => ({ ...(await payrollRepository.list(scope, input, tx)), runs: await payrollRepository.listMonthRuns(scope, input, tx) }), { isolationLevel: 'RepeatableRead' })
   // stage 7: a settlement run names its leaver
   const person = await employeesService.lookupPeople(result.items.flatMap((item) => (item.settlement ? [item.settlement.employeeId] : [])))
   return {
@@ -112,7 +115,28 @@ export async function listRuns(viewer: CurrentUser, input: ListInput) {
       people: _count.employees,
       settlement: settlement && { employee: person(settlement.employeeId), leavingDate: settlement.leavingDate },
     })),
+    months: monthCounts(runs),
   }
+}
+
+// The months that have a run, oldest first: how many companies' regular runs stand where, with how many people, and how
+// many other runs (settlements, bonus, supplementary) there are and are not final yet - counts only, never an amount
+function monthCounts(runs: Awaited<ReturnType<typeof payrollRepository.listMonthRuns>>) {
+  const none = () => ({ runs: 0, people: 0 })
+  const months = new Map<number, { payMonth: Date; regular: Record<PayrollRunStatus, { runs: number; people: number }>; other: { runs: number; open: number } }>()
+  for (const run of runs) {
+    const key = run.payMonth.getTime()
+    const month = months.get(key) ?? { payMonth: run.payMonth, regular: { DRAFT: none(), IN_APPROVAL: none(), FINALISED: none() }, other: { runs: 0, open: 0 } }
+    months.set(key, month)
+    if (run.kind === 'REGULAR') {
+      month.regular[run.status].runs++
+      month.regular[run.status].people += run._count.employees
+    } else {
+      month.other.runs++
+      if (run.status !== 'FINALISED') month.other.open++
+    }
+  }
+  return [...months.values()]
 }
 
 export async function getRun(viewer: CurrentUser, { id }: { id: number }) {

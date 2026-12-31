@@ -1,114 +1,146 @@
-import { Info } from 'lucide-react'
+import { Building2, Info, Layers, Users } from 'lucide-react'
+import type { CSSProperties } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import { COMPANIES_TITLE, COMPANY_COLUMNS, HERO_FIGURE, HERO_STATES, RUN_ROW } from '@/pages/payroll/components/payroll-labels'
+import { MONTH_FIGURES, MONTH_STEPS, RUN_ROW, STEPS_TITLE } from '@/pages/payroll/components/payroll-labels'
+import { STEP_ICONS, addMonths, shortMonth } from '@/pages/payroll/components/payroll-month'
 
-// The Payroll page's loading shapes (redesigned with it, 2026-12-18 - change them together with PayrollDesk and
-// PayrollRunList): the dark pay-month card, the companies card, the runs' rows.
+// The Payroll page's loading shapes (redesigned with it, 2026-12-31): the month's strip and figures, the charcoal steps
+// card, the twelve months, the runs' rows and the other runs. Change them together with MonthHeadline, MonthSteps,
+// MonthRail, RunRow and OtherRuns.
 
-// the dark pay-month card: drawn dark from the start, its texts real, its values bars
-export function PayrollHeroSkeleton({ className }: { className?: string }) {
+// bars straight on the page's canvas, not on a card, need more of the text colour to be seen
+const ON_CANVAS = 'bg-foreground/8'
+
+export function MonthHeadlineSkeleton() {
   return (
-    <section role="status" aria-label="Loading the pay month" className={cn('crextio-dark-surface flex min-w-0 flex-col justify-between gap-4 p-5 text-hero-foreground', className)}>
-      <div className="space-y-1.5">
-        <span className="flex items-center gap-2">
-          <Skeleton className="h-7 w-40 bg-hero-foreground/10" />
-          <Info aria-hidden className="size-4 text-hero-muted" />
-        </span>
-        <Skeleton className="h-3 w-40 bg-hero-foreground/10" />
+    <div role="status" aria-label="Loading the pay month" className="grid min-w-0 items-end gap-x-[5vw] gap-y-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="min-w-0 lg:max-w-[46rem]">
+        <Skeleton className={cn('ml-2 h-4 w-16', ON_CANVAS)} />
+        <Skeleton className={cn('mt-1.5 h-9 w-full rounded-full', ON_CANVAS)} />
       </div>
-      <div>
-        <p className="text-xs font-medium text-hero-muted">{HERO_FIGURE}</p>
-        <Skeleton className="mt-1 h-12 w-32 bg-hero-foreground/10" />
-      </div>
-      <div className="space-y-3">
-        <Skeleton className="h-2 w-full rounded-full bg-hero-foreground/10" />
-        <dl className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-4">
-          {HERO_STATES.map((label) => (
-            <div key={label} className="flex min-w-0 flex-col">
-              <dt className="order-2 mt-1 flex items-center gap-1.5 truncate text-xs text-hero-muted">
-                <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-hero-foreground/30" />
-                {label}
-              </dt>
-              <dd className="order-1"><Skeleton className="h-6 w-8 bg-hero-foreground/10" /></dd>
-            </div>
-          ))}
-        </dl>
-        <Skeleton className="h-3 w-48 bg-hero-foreground/10" />
-      </div>
-    </section>
+      <ul className="pay-figures">
+        {[Users, Building2, Layers].map((Icon, i) => (
+          <li key={MONTH_FIGURES[i]}>
+            <Icon aria-hidden strokeWidth={1.5} />
+            <Skeleton className={cn('h-9 w-14 rounded-xl lg:h-14 lg:w-20', ON_CANVAS)} />
+            <span>{MONTH_FIGURES[i]}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
-export function PayrollCompaniesSkeleton({ className }: { className?: string }) {
+export function MonthStepsSkeleton({ className }: { className?: string }) {
   return (
-    <section role="status" aria-label="Loading the companies" className={cn('home-panel min-w-0 p-5', className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-xl font-medium tracking-tight">
-          {COMPANIES_TITLE}
-          <Skeleton className="h-4 w-5" />
-          <Info aria-hidden className="size-4 text-muted-foreground" />
-        </span>
-      </div>
-      <table className="mt-3 w-full table-fixed text-sm">
-        <thead>
-          <tr className="text-left text-xs text-muted-foreground">
-            <th className="pb-2 font-normal">{COMPANY_COLUMNS[0]}</th>
-            <th className="hidden w-28 pb-2 text-right font-normal sm:table-cell">{COMPANY_COLUMNS[1]}</th>
-            <th className="hidden w-28 pb-2 text-right font-normal sm:table-cell">{COMPANY_COLUMNS[2]}</th>
-            <th className="hidden w-36 pb-2 pl-3 text-right font-normal sm:table-cell">{COMPANY_COLUMNS[3]}</th>
-            <th className="w-11 pb-2" />
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border/60">
-          {[0, 1, 2].map((i) => (
-            <tr key={i}>
-              <td className="py-1.5 pr-3">
-                <div className="flex items-center gap-3">
-                  <Skeleton className="hidden h-8 w-14 rounded-lg sm:block" />
-                  <div className="space-y-1.5">
-                    <Skeleton className="h-4 w-44 max-w-full" />
-                    <Skeleton className="h-3 w-12" />
-                    <Skeleton className="h-6 w-24 rounded-full sm:hidden" />
-                  </div>
-                </div>
-              </td>
-              <td className="hidden py-1.5 text-right sm:table-cell"><Skeleton className="ml-auto h-4 w-8" /></td>
-              <td className="hidden py-1.5 text-right sm:table-cell"><Skeleton className="ml-auto h-4 w-8" /></td>
-              <td className="hidden py-1.5 pl-3 text-right sm:table-cell"><Skeleton className="ml-auto h-6 w-24 rounded-full" /></td>
-              <td className="py-1.5 pl-2"><Skeleton className="ml-auto size-9 rounded-full" /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {/* the fold link ("15 more companies with nobody on the rolls") */}
-      <Skeleton className="mt-2 h-4 w-64 max-w-full" />
-    </section>
-  )
-}
-
-// The rows of PayrollRunList under a month heading (its header row and filters stay real above them)
-export function PayrollRunsSkeleton({ label = 'Loading payroll runs' }: { label?: string }) {
-  return (
-    <ul role="status" aria-label={label}>
-      <li className="flex items-baseline gap-2 px-2 pb-1">
-        <Skeleton className="h-4 w-28" />
-        <Skeleton className="h-3 w-40" />
-      </li>
-      {[0, 1, 2].map((i) => (
-        <li key={i} className={`${RUN_ROW} min-h-13 border-t border-border/50 px-2 py-1.5`}>
-          <span className="flex items-center gap-3">
-            <Skeleton className="hidden h-8 w-14 shrink-0 rounded-lg sm:block" />
-            <span className="space-y-1.5">
-              <Skeleton className="block h-4 w-44 max-w-full" />
-              <Skeleton className="block h-3 w-12" />
+    <section role="status" aria-label="Loading the month’s steps" className={cn('crextio-dark-surface min-w-0 p-3 text-hero-foreground', className)}>
+      <div className="flex items-start justify-between gap-3 px-2.5 pt-2 pb-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1 text-xl font-medium tracking-tight">
+            {STEPS_TITLE}
+            <span className="grid size-7 place-items-center text-hero-muted">
+              <Info aria-hidden className="size-4" />
             </span>
-          </span>
-          <Skeleton className="hidden h-4 w-8 sm:ml-auto sm:block" />
-          <Skeleton className="ml-auto h-6 w-24 rounded-full" />
-          <span className="hidden sm:block" />
-        </li>
-      ))}
+          </p>
+          <Skeleton className="h-4 w-40 bg-hero-foreground/10" />
+        </div>
+        <Skeleton className="h-9 w-12 bg-hero-foreground/10" />
+      </div>
+      <ol className="pay-steps">
+        {MONTH_STEPS.map((label, i) => {
+          const Icon = STEP_ICONS[i]!
+          return (
+            <li key={label} data-step="later">
+              <span className="pay-chip">
+                <Icon aria-hidden className="size-4" strokeWidth={1.75} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">{label}</span>
+                <Skeleton className="my-0.5 block h-3 w-24 bg-hero-foreground/10" />
+              </span>
+              <span className="pay-tick" />
+            </li>
+          )
+        })}
+      </ol>
+      {/* the lit step's button */}
+      <Skeleton className="mx-2.5 mt-3 mb-1.5 h-9 w-36 rounded-full bg-hero-foreground/10" />
+    </section>
+  )
+}
+
+const HEIGHTS = [58, 62, 60, 66, 70, 68, 74, 72, 78, 82, 80, 30]
+// `from`: the first month on show, once it is known
+export function MonthRailSkeleton({ from }: { from: Date | undefined }) {
+  return (
+    <div role="status" aria-label="Loading the pay months">
+      <ul data-loading className="pay-months mt-3">
+        {HEIGHTS.map((height, i) => (
+          <li key={i} className="grid grid-rows-[1.25rem_4.5rem_auto] justify-items-center gap-1.5 pt-1.5 pb-2 text-xs sm:grid-rows-[1.25rem_5rem_auto]">
+            <Skeleton className="h-3 w-5 self-end" />
+            <span className="pay-bar" style={{ '--i': i, height: `${height}%` } as CSSProperties}>
+              <Skeleton className="block flex-1 rounded-full" />
+            </span>
+            {from ? shortMonth(addMonths(from, i)) : <Skeleton className="h-3 w-5" />}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+// The rows of a board, under their real heading; `months`: with a line per pay month (all runs); `byMonth`: one company's
+// history, named by the month
+export function RunRowsSkeleton({ months = false, byMonth = false, label = 'Loading payroll runs' }: { months?: boolean; byMonth?: boolean; label?: string }) {
+  return (
+    <div role="status" aria-label={label}>
+      {months && (
+        <p className="flex items-baseline gap-2 px-2 pt-4 pb-1">
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="h-3 w-40" />
+        </p>
+      )}
+      <ul className="divide-y divide-border/50">
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+          <li key={i}>
+            <div className={cn(RUN_ROW, 'min-h-12 px-2 py-1.5')}>
+              <span className="row-span-2 flex items-center gap-3 lg:row-span-1">
+                {!byMonth && <Skeleton className="hidden h-8 w-14 shrink-0 rounded-xl sm:block" />}
+                <span className="min-w-0 space-y-1.5">
+                  <Skeleton className={cn('block h-4 max-w-full', byMonth ? 'w-28' : 'w-40')} />
+                  <Skeleton className={cn('block h-3 w-24', !byMonth && 'lg:hidden')} />
+                </span>
+              </span>
+              <Skeleton className="ml-auto hidden h-4 w-10 lg:block" />
+              <span className="pay-run-steps order-3 grid grid-cols-4 w-28 justify-self-end opacity-50 lg:order-none lg:w-auto lg:justify-self-stretch">
+                {[0, 1, 2, 3].map((n) => (
+                  <i key={n} data-step="later">
+                    <Skeleton className="rounded-full" />
+                  </i>
+                ))}
+              </span>
+              <Skeleton className="ml-auto h-6 w-24 rounded-full lg:ml-0" />
+              <Skeleton className="ml-auto hidden size-9 rounded-full lg:block" />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+export function OtherRunsSkeleton() {
+  return (
+    <ul role="status" aria-label="Loading the other runs" className="mt-2">
+      <li className="flex min-h-12 items-center gap-3 px-2 py-1.5">
+        <Skeleton className="size-9 shrink-0 rounded-full" />
+        <span className="flex-1 space-y-1.5">
+          <Skeleton className="block h-4 w-32 max-w-full" />
+          <Skeleton className="block h-3 w-24" />
+        </span>
+        <Skeleton className="h-6 w-20 rounded-full" />
+      </li>
     </ul>
   )
 }

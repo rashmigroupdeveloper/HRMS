@@ -1,0 +1,96 @@
+/* The Payroll page's glyphs (2026-12-31, Crextio's language): one state = one fill everywhere - the strip, the months and
+   the key. Final charcoal, waiting for approval gold, draft hatched, no run yet an outline. Coloured by state, never by
+   position. */
+.pay-fill[data-state=FINAL] { background:var(--foreground); color:var(--background); }
+.pay-fill[data-state=APPROVAL] { background:var(--gold); color:var(--gold-foreground); }
+.pay-fill[data-state=DRAFT] { background:repeating-linear-gradient(-55deg, color-mix(in srgb,var(--foreground) 26%,transparent) 0 1.5px, transparent 1.5px 6px),color-mix(in srgb,var(--foreground) 5%,var(--card)); color:var(--foreground); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground) 16%,transparent); }
+.pay-fill[data-state=NONE] { background:color-mix(in srgb,var(--card) 60%,transparent); color:var(--foreground); box-shadow:inset 0 0 0 1.25px color-mix(in srgb,var(--foreground) 38%,transparent); }
+
+/* the month's people, one pill per state */
+.pay-strip { display:flex; gap:4px; }
+.pay-strip > li { flex:var(--share) 1 0; min-width:4.9rem; container-type:inline-size; }
+.pay-strip b { display:flex; align-items:center; justify-content:space-between; gap:.5rem; height:2.25rem; margin-top:.375rem; padding-inline:.875rem; border-radius:99px; font-size:.8125rem; font-weight:500; white-space:nowrap; }
+.pay-strip b small { display:none; font-size:.75rem; font-weight:400; }
+/* the people always, the word where it fits, the share where both do */
+/* words on hatching stand on a plain patch of it */
+.pay-strip b[data-state=DRAFT] > * { padding:.125rem .5rem; margin-inline:-.4rem; border-radius:99px; background:color-mix(in srgb,var(--card) 92%,var(--foreground)); }
+@container (min-width:6.5rem) { .pay-strip b > span small { display:inline; } }
+@container (min-width:10rem) { .pay-strip b > small { display:inline; } }
+
+/* the month's headline figures: large, light, unboxed */
+.pay-figures { display:flex; align-items:end; gap:clamp(1.25rem,3vw,3rem); }
+.pay-figures > li { display:grid; grid-template-columns:auto 1fr; align-items:end; column-gap:.45rem; }
+.pay-figures svg { width:1.125rem; height:1.125rem; margin-bottom:.35rem; }
+.pay-figures strong { font-size:clamp(2.25rem,4vw,3.5rem); font-weight:300; letter-spacing:-.055em; line-height:1; font-variant-numeric:tabular-nums; }
+.pay-figures strong small { font-size:.5em; letter-spacing:-.03em; color:var(--muted-foreground); }
+.pay-figures > li > span:last-child { grid-column:1/-1; margin-top:.35rem; font-size:.8125rem; }
+
+/* the year's pay months as capsules: the height is the people paid, the parts their state */
+.pay-months { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:.25rem; }
+.pay-months button { display:grid; grid-template-rows:1.25rem 5rem auto; justify-items:center; gap:.375rem; width:100%; padding:.375rem 0 .5rem; border-radius:1.25rem; font-size:.75rem; transition:background-color .2s; }
+.pay-months button:enabled:hover { background:color-mix(in srgb,var(--card) 70%,transparent); }
+.pay-months button[aria-pressed=true] { background:var(--card); box-shadow:var(--shadow-card); }
+.pay-months button:disabled { color:var(--muted-foreground); }
+.pay-bar { display:flex; flex-direction:column-reverse; align-self:end; gap:2px; width:1rem; }
+.pay-bar > i { display:block; flex:1 1 0; min-height:.4rem; border-radius:.15rem; }
+.pay-bar > i:first-child { border-bottom-left-radius:.5rem; border-bottom-right-radius:.5rem; }
+.pay-bar > i:last-child { border-top-left-radius:.5rem; border-top-right-radius:.5rem; }
+/* a month with no regular run: a dot */
+.pay-bar > .pay-dot { flex:none; width:.5rem; height:.5rem; min-height:0; margin-inline:auto; border-radius:50%; background:color-mix(in srgb,var(--foreground) 20%,transparent); }
+
+/* a run's four steps: discs on one line - done (charcoal tick), waiting for approval (gold), next (ring), not yet (faint).
+   Small under the row's pill below a laptop */
+.pay-run-steps { --disc:1.5rem; }
+.pay-run-steps > i { position:relative; display:grid; place-items:center; height:var(--disc); }
+.pay-run-steps > i + i::before { content:''; position:absolute; right:calc(50% + var(--disc) / 2); left:calc(-50% + var(--disc) / 2); height:1.5px; background:color-mix(in srgb,var(--foreground) 14%,transparent); }
+.pay-run-steps > i[data-step=done] + i::before { background:var(--foreground); }
+.pay-run-steps > i > span { display:grid; place-items:center; width:var(--disc); height:var(--disc); border-radius:50%; box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--foreground) 16%,transparent); }
+.pay-run-steps svg { width:calc(var(--disc) * .55); height:calc(var(--disc) * .55); }
+.pay-run-steps > i[data-step=done] > span { background:var(--foreground); color:var(--background); box-shadow:none; }
+.pay-run-steps > i[data-step=waiting] > span { background:var(--gold); color:var(--gold-foreground); box-shadow:none; }
+.pay-run-steps > i[data-step=next] > span { box-shadow:inset 0 0 0 1.5px var(--foreground); }
+.pay-run-steps > i[data-step=next] > span::after { content:''; width:calc(var(--disc) * .28); height:calc(var(--disc) * .28); border-radius:50%; background:var(--foreground); }
+@media (max-width:63.99rem) { .pay-run-steps { --disc:1rem; } }
+
+/* the month's checklist, on charcoal */
+.pay-steps > li { position:relative; display:grid; grid-template-columns:2.25rem minmax(0,1fr) auto; align-items:center; column-gap:.75rem; padding:.4rem .625rem; border-radius:1.25rem; }
+.pay-steps > li + li::before { content:''; position:absolute; left:1.72rem; top:-.42rem; height:.84rem; border-left:1.5px dotted color-mix(in srgb,var(--hero-foreground) 34%,transparent); }
+.pay-steps .pay-chip { display:grid; place-items:center; width:2.25rem; height:2.25rem; border-radius:50%; background:color-mix(in srgb,var(--hero-foreground) 11%,transparent); color:var(--hero-muted); }
+.pay-steps > li[data-step=now] { background:color-mix(in srgb,var(--hero-foreground) 9%,transparent); padding-block:.7rem; margin-block:.3rem; }
+.pay-steps > li[data-step=now] .pay-chip { background:var(--hero-foreground); color:var(--hero); }
+.pay-steps .pay-tick { display:grid; place-items:center; width:1.375rem; height:1.375rem; border-radius:50%; box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--hero-foreground) 24%,transparent); }
+/* partly done: a ring as far as it is */
+.pay-steps .pay-tick { position:relative; }
+.pay-steps > li:not([data-step=done]) .pay-tick::before { content:''; position:absolute; inset:0; border-radius:50%; background:conic-gradient(var(--hero-foreground) var(--share,0%), transparent 0); mask:radial-gradient(circle closest-side, transparent calc(100% - 2.5px), black calc(100% - 2px)); }
+.pay-steps > li[data-step=done] .pay-tick { background:var(--hero-foreground); color:var(--hero); box-shadow:none; }
+
+/* between a phone and a laptop the card is as wide as the page: the steps in two columns, three and three */
+@media (min-width:48rem) and (max-width:79.99rem) {
+  .pay-steps { columns:2; column-gap:1.5rem; }
+  .pay-steps > li { break-inside:avoid; }
+  .pay-steps > li:nth-child(4) { break-before:column; }
+  .pay-steps > li:nth-child(4)::before { content:none; }
+}
+@media (max-width:39.99rem) {
+  .pay-figures { justify-content:space-between; gap:.75rem; }
+  .pay-figures > li > span:last-child { font-size:.75rem; }
+  .pay-strip > li { min-width:4.6rem; }
+  .pay-strip b { padding-inline:.7rem; }
+  /* twelve months do not fit: they scroll sideways, the chosen one in view (the skeleton shows the latest) */
+  .pay-months { position:relative; grid-template-columns:repeat(12,3.25rem); gap:0; margin-inline:-.5rem; padding-block:.25rem; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; }
+  .pay-months[data-loading] { justify-content:end; overflow:hidden; }
+  .pay-months button { grid-template-rows:1.25rem 4.5rem auto; border-radius:.875rem; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .pay-strip b { animation:home-grow .55s cubic-bezier(.32,.72,0,1) backwards; transform-origin:left; }
+  .pay-bar { animation:home-rise .55s cubic-bezier(.32,.72,0,1) backwards; transform-origin:bottom; animation-delay:calc(var(--i) * 22ms); }
+  .pay-steps > li, .pay-figures > li { animation:pay-in .28s ease-out backwards; animation-delay:calc(var(--i) * 30ms); }
+}
+@keyframes pay-in { from { opacity:0; transform:translateY(5px); } }
+
+/* the page's title and the light it stands in - the role home's (index.css, [data-home-switch]) */
+.payroll-title { font-size:clamp(1.75rem,3vw,2.75rem); font-weight:400; letter-spacing:-.045em; line-height:1.1; }
+body:has(.payroll-desk)::before { content:none; }
+/* the header in the same light as the page's top, so no edge shows - and solid enough to scroll under */
+body:has(.payroll-desk) .app-header { background:linear-gradient(110deg, color-mix(in srgb, color-mix(in srgb,var(--foreground) 6%,var(--background)) 94%, transparent), color-mix(in srgb,var(--background) 94%,transparent) 60%); }
+body:has(.payroll-desk) { background:radial-gradient(ellipse 80% 95vh at 100% 85vh, var(--canvas-glow), transparent 85%), radial-gradient(ellipse 65% 55vh at 80% 100%, color-mix(in srgb,var(--canvas-glow) 50%,transparent), transparent), linear-gradient(125deg, color-mix(in srgb, var(--foreground) 7%, var(--background)), var(--background) 63%); }

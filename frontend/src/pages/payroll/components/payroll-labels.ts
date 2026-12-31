@@ -3,25 +3,32 @@ import { todayDay } from '@/lib/utils'
 // Texts shared by the payroll pages and their skeletons - change both together.
 export const PAYROLL_NOTE = 'Prepare, review and approve monthly pay, one company at a time.'
 
-// The Payroll page (redesigned 2026-12-18 - the user: it did not match the rest of the site; it follows the Workforce
-// page's language now). The pay month in focus is the attendance month that ended last, as on the role home's payroll card.
-// Its dark card (companies final, and every company's run as a bar - one colour per state, the run pills' too: gold =
-// waiting for approval), the companies card and the runs list - also drawn by their skeletons.
-export const HERO_FIGURE = 'Companies final'
-export const HERO_STATES = ['Final', 'In approval', 'Draft', 'No run yet'] as const
-export const MONTH_FIGURES_HINT =
-  'The pay month is the attendance month that ended last (the 26th to the 25th). Each company is paid by a regular run of its own: created, its pay worked out from the locked attendance, sent for approval, final. Settlements and bonus runs are apart.'
-export const COMPANIES_TITLE = 'Companies'
+// The Payroll page (redesigned 2026-12-31 - the user: "the ui should not be boring", with Crextio as the reference; before
+// 2026-12-18): one pay month on the whole page - its strip and figures, its six steps on the charcoal card, the last
+// twelve pay months, the companies' runs step by step, and the month's other runs. Texts shared with the skeletons.
+export const MONTH_FIGURES = ['People to pay', 'Companies final', 'Other runs'] as const
+export const MONTH_STATES = { FINAL: 'Final', APPROVAL: 'In approval', DRAFT: 'Draft', NONE: 'No run yet' } as const
+export const STEPS_TITLE = 'Payroll steps'
+export const STEPS_HINT =
+  'What a pay month needs, in order, for every company with people on its rolls: the attendance month locked (one lock for every company), a regular run for each company, its monthly inputs closed, its pay worked out from the locked attendance, the run approved, and its payslips released. The bright step is the next one to do.'
+export const MONTH_STEPS = ['Lock attendance', 'Create runs', 'Close inputs', 'Work out pay', 'Approve', 'Release payslips'] as const
+export const RAIL_TITLE = 'Pay months'
+export const RAIL_HINT =
+  'Each bar is a pay month: its height is the people in the companies’ regular runs, its parts where those runs stand. Choose a month to see it on this page. A month with only settlements, bonus or supplementary runs says how many.'
+export const BOARD_TITLE = 'Companies'
 export const COMPANIES_HINT =
-  'Every India-payroll company your role covers in full. On the rolls: people working now (active or on notice) by their legal company; in the run: the people its run holds. Companies with nobody on the rolls are folded away.'
-export const COMPANY_COLUMNS = ['Company', 'On the rolls', 'In the run', 'Status'] as const
-export const NO_RUN = 'No run yet'
+  'Every India-payroll company your role covers in full, the one furthest behind on top. People: how many its run holds - and, where they differ, how many are on its rolls now (by their legal company). Companies with nobody on the rolls are folded away.'
 export const RUNS_TITLE = 'All runs'
 export const RUNS_HINT =
-  'Every run of the year, newest pay month first: the companies\' regular runs, final settlements and bonus or supplementary runs. Runs cover a whole company - only companies your role covers in full are listed.'
-export const RUN_COLUMNS = ['Company', 'People', 'Status'] as const
+  'Every run of these months, newest pay month first: the companies’ regular runs, final settlements and bonus or supplementary runs. Runs cover a whole company - only companies your role covers in full are listed.'
+export const OTHERS_TITLE = 'Other runs'
+export const OTHERS_HINT = 'The month’s runs apart from the companies’ regular ones: a leaver’s final settlement, and bonus or supplementary runs. Those not final yet come first.'
+// a run's steps, as its row shows them - and the row's columns
+export const RUN_STEPS = ['Inputs', 'Pay', 'Approval', 'Payslips'] as const
+export const BOARD_COLUMNS = ['Company', 'People', 'Status'] as const
 // the grid of a run's row - its header row and its skeleton use the same
-export const RUN_ROW = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_5rem_9.5rem_1.25rem] sm:gap-x-4'
+export const RUN_ROW =
+  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 lg:grid-cols-[minmax(0,1fr)_4.75rem_14rem_9rem_2.25rem] lg:gap-y-0 min-[88rem]:grid-cols-[minmax(0,1fr)_5rem_17rem_9.5rem_2.25rem]'
 
 // The run page's header facts and tiles
 // 'Pay period': the attendance cycle of the pay month, captured on the run (26th to 25th with a start day of 26)
@@ -93,9 +100,16 @@ export type ArrearNoteKey = keyof typeof ARREAR_NOTE
 
 // Stage 5: where a run stands (backend PayrollRunStatus - change both together)
 export const RUN_STATUS = { DRAFT: 'Draft', IN_APPROVAL: 'In approval', FINALISED: 'Final' } as const
-// A run's state in one pill (the runs list, the home card): final, in approval, or how far a draft is
+// A run's state in one pill (the home card): final, in approval, or how far a draft is
 export const runState = (r: { status: keyof typeof RUN_STATUS; computedAt: Date | null }) =>
   r.status === 'FINALISED' ? ({ label: 'Final', tone: 'positive' } as const) : r.status === 'IN_APPROVAL' ? ({ label: 'In approval', tone: 'gold' } as const) : r.computedAt ? ({ label: 'Pay worked out', tone: 'neutral' } as const) : ({ label: 'Pay to work out', tone: 'warning' } as const)
+// What a run needs next, in its own words - the Payroll page's lists (2026-12-31): amber while someone has to act, gold
+// while its approvers do, green once its payslips are out
+export const runNeed = (r: { status: keyof typeof RUN_STATUS; computedAt: Date | null; inputsClosedAt: Date | null; payslipsReleasedAt: Date | null }) => {
+  if (r.status === 'IN_APPROVAL') return { label: 'In approval', tone: 'gold' } as const
+  if (r.status === 'FINALISED') return r.payslipsReleasedAt ? ({ label: 'Final', tone: 'positive' } as const) : ({ label: 'Payslips to release', tone: 'warning' } as const)
+  return { label: !r.inputsClosedAt ? 'Inputs open' : r.computedAt ? 'To send' : 'Pay to work out', tone: 'warning' } as const
+}
 export const SEND_LABEL = 'Send for approval'
 export const SEND_NOTE = 'The pay is worked out once more from the records as they are now, then sent along the pay-run approval chain. Nothing in the run can change while it waits; you never approve a run you send.'
 export const FINAL_NOTE = 'Final - nothing in this run changes any more. A correction comes as arrears in a later run.'

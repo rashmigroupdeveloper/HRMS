@@ -451,8 +451,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 288 | `employees.movements.export` | Employee directory & job: View | All matching joining/leaving events as Excel, with review notes |
 | 289 | `dailyMovementReports.settings.get` | Active Super Admin only | Daily movement email configuration and eligible HR Head roles |
 | 290 | `dailyMovementReports.settings.save` | Active Super Admin only | Save the schedule and HR Head role; delivery stays disabled |
-| 291 | `payroll.setup` | Payroll: View | Eligible whole-company India payroll choices and current attendance window |
-| 292 | `payroll.list` | Payroll: View | Scoped company/month draft runs and matching pagination totals |
+| 291 | `payroll.setup` | Payroll: View | Eligible whole-company India payroll choices, the pay month's attendance window and whether it is locked |
+| 292 | `payroll.list` | Payroll: View | Scoped payroll runs of a year or a range of pay months, with totals and counts by month |
 | 293 | `payroll.get` | Payroll: View covering whole company | Run header, pay and attendance periods, people / inputs counts, last refresh |
 | 294 | `payroll.create` | Payroll: Edit covering whole company | Create a regular monthly or off-cycle (`BONUS`, `SUPPLEMENTARY`) draft and copy its people and salaries |
 | 295 | `payroll.people.list` | Payroll: View covering whole company | The run's people: days (in the run, paid, unpaid, to check), pay worked out or held, manual holds, stretches, flags; salary and earned figures only with Salary: View |
@@ -6386,10 +6386,11 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   department at READ; WRITE also qualifies. Partial rows are never combined. Current attendance period is shared
   configuration, not employee attendance data.
 - **Input:** `{ payMonth: Date }`, UTC midnight, first of month, years 2000–2100; strict object.
-- **Returns:** `{ companies: [{ id, code, name, canCreate }], attendanceFrom, attendanceTo }`; canCreate requires
-  Payroll WRITE for the whole company. No bank, statutory, salary or employee data is exposed.
-- **Does:** supplies the company picker and current attendance window for regular monthly India payroll drafts - the
-  window is the pay period the new run will have (2026-11-27).
+- **Returns:** `{ companies: [{ id, code, name, canCreate }], attendanceFrom, attendanceTo, attendanceLocked }`; canCreate
+  requires Payroll WRITE for the whole company. `attendanceLocked` (2026-12-31): whether that window's attendance is locked -
+  the same fact `payroll.get` gives for a run, never who locked it. No bank, statutory, salary or employee data is exposed.
+- **Does:** supplies the company picker and the attendance window of the pay month asked for, for regular monthly India
+  payroll drafts - the window is the pay period the new run will have (2026-11-27) - and the Payroll page's first step.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST for invalid month.
 
 ### `payroll.list`
@@ -6398,14 +6399,20 @@ history. Component labels, PF-wage flags and registrations are outside these sna
 - **Scope:** `wholeCompanyScopeOf(viewer, PAYROLL, READ)` inside the repository's AND conditions; partial plant/department
   grants see no whole-company runs. Items/counts share scope, filters and repeatable-read transaction. Outside-range
   company selection returns zero, never broadens. No own-team or HOD fallback for financial company runs.
-- **Input:** required year integer 2000–2100; optional positive companyId; page integer 1–100000 (default 1), pageSize
-  integer 1–100 (default 25); strict object.
+- **Input:** `year` integer 2000–2100, **or** `from` and `to` (2026-12-31: pay months, UTC first of month, both included, at
+  most 24, the first not after the last) - one of the two, never both; optional positive companyId; optional `kinds` (1–4 of
+  REGULAR | SETTLEMENT | BONUS | SUPPLEMENTARY); page integer 1–100000 (default 1), pageSize integer 1–100 (default 25);
+  strict object.
 - **Returns:** `{ items: [{ id, kind, company: { id, code, name }, payMonth, attendanceFrom, attendanceTo, status,
-  peopleRefreshedAt, computedAt, people, settlement, createdAt, updatedAt }], total }` - `people`: how many people the run
-  holds (stage 2); `computedAt`: when its days were last taken from attendance, null = not yet (stage 3). Stage 7
-  (2026-11-29): `kind` REGULAR | SETTLEMENT; `settlement: { employee { employeeCode, name }, leavingDate } | null` - a
-  settlement run's leaver (the home's runs card and the desk count the regular runs only).
-- **Does:** lists newest month then ID, bounded pagination; existing runs remain readable when a company is retired
+  peopleRefreshedAt, computedAt, inputsClosedAt, approvalRequestId, finalisedAt, payslipsReleasedAt, people, settlement,
+  createdAt, updatedAt }], total, months }` - `people`: how many people the run holds (stage 2); `computedAt`: when its days were last taken from attendance, null = not yet (stage 3). Stage 7
+  (2026-11-29): `kind` REGULAR | SETTLEMENT | BONUS | SUPPLEMENTARY; `settlement: { employee { employeeCode, name },
+  leavingDate } | null` - a settlement run's leaver (the home's runs card and the Payroll page's months count the regular
+  runs only). `months` (2026-12-31): `[{ payMonth, regular: { DRAFT | IN_APPROVAL | FINALISED: { runs, people } }, other:
+  { runs, open } }]`, oldest first, only the months that have a run - every run of the same months, company and scope,
+  whatever `kinds` and the page say; `other` is every kind but the regular one, `open` those not final. Counts only.
+- **Does:** lists newest month first, a month's regular runs before its other runs, then newest ID - with `kinds` given
+  without REGULAR, those not final yet first (2026-12-31); bounded pagination; existing runs remain readable when a company is retired
   or its India flag later changes. No raw actor IDs, employee population, financial totals or calculations.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST for invalid filters.
 
