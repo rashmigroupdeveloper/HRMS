@@ -1,32 +1,28 @@
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { ARREAR_COLUMNS, ARREAR_WIDTHS } from '@/pages/payroll/components/payroll-labels'
+import { ARREAR_TILES } from '@/pages/payroll/components/payroll-labels'
+import { RunTiles } from '@/pages/payroll/components/RunPanel'
 
 const NAME = ['w-28', 'w-36', 'w-24']
 
-// Loading placeholder for a run's arrears (the Arrears tab), drawn like the real table: the real headings and rows of bars
-// (the employee on the first row of each person, the month, the component, three amounts) - the card's heading and note
-// stay real above it
+// Loading placeholder for a run's arrears (the Arrears tab): its figures, and one row a person - the name over the code, the
+// months, the net - as RunArrears draws them closed (change both together); the card's heading stays real above it
 export function RunArrearsSkeleton({ rows = 6, label = 'Loading' }: { rows?: number; label?: string }) {
   return (
-    <div role="status" aria-label={label} className="overflow-x-auto">
-      <Table aria-label="Arrears" className="min-w-[720px] table-fixed text-[13px]">
-        <TableHeader>
-          <TableRow>{ARREAR_COLUMNS.map((h, i) => <TableHead key={h} style={{ width: ARREAR_WIDTHS[i] }} className="h-8 px-2 text-xs">{h}</TableHead>)}</TableRow>
-        </TableHeader>
-        <TableBody>
-          {Array.from({ length: rows }, (_, r) => (
-            <TableRow key={r}>
-              <TableCell className="px-2 py-1.5">{r % 3 === 0 && <><p className="flex h-5 items-center"><Skeleton className={`h-3.5 ${NAME[(r / 3) % 3]}`} /></p><p className="flex h-4 items-center"><Skeleton className="h-3 w-16" /></p></>}</TableCell>
-              <TableCell className="px-2 py-1.5"><p className="flex h-5 items-center"><Skeleton className="h-3.5 w-16" /></p></TableCell>
-              <TableCell className="px-2 py-1.5"><p className="flex h-5 items-center"><Skeleton className="h-3.5 w-24" /></p></TableCell>
-              <TableCell className="px-2 py-1.5"><p className="flex h-5 items-center"><Skeleton className="h-3.5 w-16" /></p></TableCell>
-              <TableCell className="px-2 py-1.5"><p className="flex h-5 items-center"><Skeleton className="h-3.5 w-16" /></p></TableCell>
-              <TableCell className="px-2 py-1.5"><p className="flex h-5 items-center"><Skeleton className="h-3.5 w-14" /></p></TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+    <div role="status" aria-label={label} className="space-y-3">
+      <RunTiles tiles={ARREAR_TILES.map((label) => ({ label, value: <Skeleton className="inline-block h-6 w-16 align-middle" /> }))} />
+      <ul className="divide-y divide-foreground/8 border-t border-foreground/8">
+        {Array.from({ length: rows }, (_, r) => (
+          <li key={r} className="flex items-center gap-3 py-2.5 pr-1">
+            <Skeleton className="size-9 shrink-0 rounded-full" />
+            <span className="min-w-0 flex-1 space-y-1.5 md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] md:items-center md:gap-4 md:space-y-0">
+              <span className="block space-y-1.5"><Skeleton className={`block h-4 ${NAME[r % 3]}`} /><Skeleton className="block h-3 w-16" /></span>
+              <Skeleton className="block h-3 w-28" />
+            </span>
+            <Skeleton className="h-4 w-16 shrink-0" />
+            <Skeleton className="size-4 shrink-0 rounded-full" />
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

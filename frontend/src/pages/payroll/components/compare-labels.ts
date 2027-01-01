@@ -23,6 +23,9 @@ export const COMPARE_HELP =
 export const COMPONENT_GROUPS = { EARNING: 'Earnings', DEDUCTION: 'Deductions', EMPLOYER_CONTRIBUTION: 'Paid by the employer' } as const
 
 export const COMPARE_TILES = ['Compared', 'The same', 'Differ', 'Only in the register', 'Only in the run', 'Rows to correct'] as const
+// (the same order as COMPARE_TILES)
+const COMPARE_TONES = [undefined, 'positive', 'warning', undefined, undefined, 'negative'] as const
+export const compareTiles = (n: readonly number[]) => COMPARE_TILES.map((label, i) => ({ label, value: (n[i] ?? 0).toLocaleString('en-IN'), tone: n[i] ? COMPARE_TONES[i] : undefined }))
 export const MEASURE_HEADS = ['Figure', 'In the register', 'In this run', 'Difference', 'People who differ'] as const
 export const MEASURE_WIDTHS = ['32%', '18%', '18%', '17%', '15%'] as const
 export const PEOPLE_HEADS = ['Row', 'Employee', 'Where it stands', 'What differs'] as const
@@ -41,9 +44,10 @@ export const KEPT_STATE: Record<'SAVED' | 'IN_APPROVAL' | 'SIGNED_OFF', readonly
 }
 export const KEPT_OUTDATED = 'Outdated - pay was worked out again'
 export const KEPT_FACT_LABELS = ['Register', 'Compared', 'Ignoring up to'] as const
-export const KEPT_HEADS = ['Row', 'Employee', 'What differs', 'In the register', 'In this run', 'Difference', 'Reason'] as const
-// (the first column is the tick box)
-export const KEPT_WIDTHS = ['6%', '20%', '17%', '12%', '12%', '11%', '22%'] as const
+export const KEPT_HEADS = ['Employee', 'What differs', 'In the register', 'In this run', 'Difference', 'Reason'] as const
+// (the first column is the tick box; the register's row is under the name)
+export const KEPT_WIDTHS = ['23%', '18%', '14%', '14%', '13%', '18%'] as const
+export const isKeptAmount = (i: number) => i > 1 && i < 5
 export const KEPT_FILTERS = { ALL: 'All', NO_REASON: 'Without a reason' } as const
 export const SEND_SIGN_OFF = 'Send for sign-off'
 export const GIVE_REASON = 'Give a reason'

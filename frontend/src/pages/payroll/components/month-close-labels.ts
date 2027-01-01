@@ -20,8 +20,9 @@ export const PAYMENT_TILES = [
 export const PAYMENTS_LINK = 'Open salary payments'
 export const PAYMENTS_RULE = 'Net pay = paid + in a batch + held + still owed'
 export const NO_PAYMENTS = 'No run of this month is approved yet - nothing to pay.'
-export const HELD_TITLE = 'Pay held'
+export const HELD_TITLE = 'Payments held'
 export const HELD_COLUMNS = ['Employee', 'Amount', 'Why'] as const
+export const HELD_SALARIES_COLUMNS = ['Employee', 'Why'] as const
 export const HELD_SALARIES_TITLE = 'Whole salaries held back - not in the figures above'
 export const MISMATCH_TITLE = 'Paid an amount other than the net pay'
 export const MISMATCH_COLUMNS = ['Employee', 'Net pay', 'Paid'] as const
@@ -33,8 +34,8 @@ export const DEPOSIT_LINE_WIDTHS = ['22%', '15%', '15%', '16%', '32%'] as const
 export const NO_DEPOSITS = 'No statutory amounts this month.'
 export const UNVERIFIED_NOTE = 'A run of this month is from before the line classifications - its deposits cannot be added up yet.'
 
-export const CLOSE_TITLE = 'Close'
+export const CLOSE_TITLE = 'Month close'
 export const CLOSE_LABEL = 'Close the month'
 export const REOPEN_LABEL = 'Reopen'
-export const HISTORY_TITLE = 'History'
+export const HISTORY_TITLE = 'Closed so far'
 export const NO_HISTORY = 'Not closed yet.'

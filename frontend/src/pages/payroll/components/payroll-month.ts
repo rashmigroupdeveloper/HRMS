@@ -20,7 +20,7 @@ export const RUNS_PAGE = 25
 
 // A run's four steps, in their order; an approved run has passed the first three whatever its dates say (inputs are closed
 // since 2026-12-09 - runs approved before have no date for it)
-export const stepsDone = (run: Run | undefined) => {
+export const stepsDone = (run: Pick<Run, 'status' | 'inputsClosedAt' | 'computedAt' | 'payslipsReleasedAt'> | undefined) => {
   const sent = !!run && run.status !== 'DRAFT'
   return [sent || !!run?.inputsClosedAt, sent || !!run?.computedAt, run?.status === 'FINALISED', !!run?.payslipsReleasedAt] as const
 }

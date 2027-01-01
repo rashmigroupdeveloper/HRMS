@@ -152,7 +152,7 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
               )}
               {p.pay && p.pay.status !== 'WORKED_OUT' && p.hold?.what !== 'SALARY' && (
                 <div className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">
-                  <p>{p.pay.status === 'AGAIN' ? AGAIN_NOTE : <><span className="font-medium">Pay held - {p.pay.heldFor.map((reason) => HOLD_REASON[reason]).join(', ')}.</span>{p.pay.heldNote && <> {p.pay.heldNote}.</>}</>}</p>
+                  <p>{p.pay.status === 'AGAIN' ? AGAIN_NOTE : <><span className="font-medium">Cannot be worked out - {p.pay.heldFor.map((reason) => HOLD_REASON[reason]).join(', ')}.</span>{p.pay.heldNote && <> {p.pay.heldNote}.</>}</>}</p>
                   {/* where and how to fix it (the user, 2026-12-21) */}
                   {p.pay.status !== 'AGAIN' && <HoldFixes fixes={holdFixes(p.pay.heldFor, p.pay.heldNote)} />}
                 </div>

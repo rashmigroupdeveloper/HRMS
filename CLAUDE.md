@@ -977,6 +977,24 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   a line of its own. No other amount - the rest stays on the run's page. **Attendance lock** (`?tab=lock`, its count = months over and not
   locked; the role home and search link there) - a twelve-month rail, months over and not locked as rows with "Review and
   lock" (the month's review page - its own gold Lock, 2026-12-18), quiet warning / info rings, no gold.
+  **A pay run's page (redesigned 2027-01-02 - the user: "as good as possible", Crextio as the reference; the same look and
+  fills):** the run's people as one strip by where their pay stands (worked out, not worked out - "To work out" or "Needs a
+  fix" when it is only one of the two - payment held, salary held) with its figures, each opening exactly the people it counts; on the left the charcoal **Run steps** (`run-steps.ts`:
+  lock attendance, close inputs, work out pay, check warnings, approve, release payslips, pay - what each waits for, the next
+  one lit with the page's only gold button; a phone shows only that one, the rest behind "All 7 steps"), then **Held
+  salaries** and **Good to know**; on the right what stops sending, then the tabs with their counts, always in the same
+  place. The net pay, with one bar for where the money goes (only with Salary View), is on the People tab (and a settlement's
+  Settlement tab), not above every tab. Rare actions are in **Run tools**. The tabs are made of the same pieces
+  (`RunPanel.tsx`, `.run-tabs` in `payroll-desk.css`). Pay that cannot be worked out is never called
+  "held" - that word is for what HR holds; the variance and its Excel say "Not worked out" for everyone without a worked-out
+  pay, with the reason beside it ("Salary held back by HR" too).
+  **Made for the worst case (the user, 2027-01-02: "like the salary held list is 100"):** no card or list of a run grows with
+  it. A card names up to five people, more are counted by kind with a link to each list; a list shows a page at a time
+  (`usePaged` when the API sends everything), with a search once it is longer than that and its headings staying under the top
+  bar on a laptop; what is ticked stays ticked while searching and turning pages, in a
+  bar at the foot of the screen that says how many; filters beyond a few are in "More filters"; long names and reasons are
+  cut, amounts never; on a phone a wide table becomes cards (`.run-stack`). A new list of a run follows this and is looked at with a
+  hundred held, thousands of warnings, eleven-digit amounts and very long names before it is done.
 - Call the backend only through `@/lib/orpc`: `useQuery(orpc.x.y.queryOptions(...))`,
   `useMutation(orpc.x.y.mutationOptions())`. Never hand-write API request/response types.
 - `@backend/*` may only be used with `import type`.

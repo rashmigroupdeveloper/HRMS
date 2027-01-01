@@ -122,6 +122,10 @@ export function AllRunsBoard({ data, byMonth, pending, error, page, onPage, empt
   )
 }
 
+// the first page, those around this one and the last; 0 is a gap between them
+const pagesAround = (page: number, last: number) => [...new Set([1, page - 1, page, page + 1, last])].filter((p) => p >= 1 && p <= last).flatMap((p, i, all) => (i && p - all[i - 1]! > 1 ? [0, p] : [p]))
+
+// Back and on; on more than a phone also the pages themselves, once there are more than two
 export function PageButtons({ page, last, onPage }: { page: number; last: number; onPage: (page: number) => void }) {
   const button = 'grid size-9 place-items-center rounded-full bg-surface-2 text-foreground outline-none transition-colors hover:bg-card focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40'
   return (
@@ -129,6 +133,16 @@ export function PageButtons({ page, last, onPage }: { page: number; last: number
       <button type="button" aria-label="Previous page" className={button} disabled={page <= 1} onClick={() => onPage(page - 1)}>
         <ChevronLeft className="size-4" aria-hidden />
       </button>
+      {last > 2 &&
+        pagesAround(page, last).map((p, i) =>
+          p ? (
+            <button key={p} type="button" aria-label={`Page ${p}`} aria-current={p === page ? 'page' : undefined} className="hidden h-9 min-w-9 place-items-center rounded-full px-2 text-xs tabular-nums outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-hero aria-[current]:text-hero-foreground sm:grid" onClick={() => onPage(p)}>
+              {p}
+            </button>
+          ) : (
+            <span key={`gap-${i}`} aria-hidden className="hidden w-5 place-items-center text-xs text-muted-foreground sm:grid">…</span>
+          ),
+        )}
       <button type="button" aria-label="Next page" className={button} disabled={page >= last} onClick={() => onPage(page + 1)}>
         <ChevronRight className="size-4" aria-hidden />
       </button>

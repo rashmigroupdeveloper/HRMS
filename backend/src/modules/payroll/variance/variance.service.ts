@@ -21,7 +21,7 @@ const CHANGE_LABEL: Record<VarianceChangeKind, string> = {
   REMOVED: 'Not in this run',
   INCREASED: 'Net increased',
   DECREASED: 'Net decreased',
-  HELD: 'Pay held',
+  HELD: 'Not worked out',
   UNCHANGED: 'No change',
 }
 
@@ -30,7 +30,7 @@ const CHANGE_DAY_LABEL: Record<VarianceChangeKind, string> = {
   REMOVED: 'Not in this run',
   INCREASED: 'Paid days up',
   DECREASED: 'Paid days down',
-  HELD: 'Pay held',
+  HELD: 'Not worked out',
   UNCHANGED: 'No change',
 }
 
@@ -41,7 +41,7 @@ const KIND_FILTER_LABEL: Record<VarianceKind, string> = {
   DECREASED: 'Decreased',
   ADDED: 'New in run',
   REMOVED: 'Not in this run',
-  HELD: 'Pay held',
+  HELD: 'Not worked out',
 }
 
 const HOLD_SHORT: Record<PayHold, string> = {
@@ -57,6 +57,7 @@ const HOLD_SHORT: Record<PayHold, string> = {
   MANUAL_HOLD: 'salary held back by HR',
 }
 
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 const sumMoney = (amounts: (number | null)[]) => fromPaise(amounts.reduce<number>((acc, v) => acc + toPaise(v ?? 0), 0))
 const deltaMoney = (curr: number | null, prev: number | null) =>
   curr === null && prev === null ? null : fromPaise(toPaise(curr ?? 0) - toPaise(prev ?? 0))
@@ -107,7 +108,7 @@ function classify(args: {
   if (curr.held) {
     return {
       changeKind: 'HELD',
-      reason: `Held (${curr.heldFor.map((h) => HOLD_SHORT[h]).join(', ')})`,
+      reason: capital(curr.heldFor.map((h) => HOLD_SHORT[h]).join(', ')),
     }
   }
   if (!curr.workedOut) return { changeKind: 'HELD', reason: 'Inputs changed — work out pay again' }

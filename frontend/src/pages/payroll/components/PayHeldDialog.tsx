@@ -9,12 +9,14 @@ import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/co
 import { orpc } from '@/lib/orpc'
 import { ChoiceCards } from './ChoiceCards'
 import { type HeldItem, isReleased, mayPay } from './held'
-import { addMonths } from './payroll-month'
+import { addMonths, count } from './payroll-month'
 import { monthLabel } from './payroll-labels'
+import { SearchPill } from './RunPanel'
+import { isNamed } from './usePaged'
 
 // Pays a salary that was held back whole (the user, 2026-12-31): now, in a run of its own of the same month - with whoever
 // else of that month is picked - or with the next month, by releasing them in its draft. `items`: everyone waiting (those
-// of the same month are offered along).
+// of the same month are offered along - found by name, or all of them at once: there may be a hundred).
 export function PayHeldDialog({ item, items, close }: { item: HeldItem; items: HeldItem[]; close: () => void }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -23,6 +25,9 @@ export function PayHeldDialog({ item, items, close }: { item: HeldItem; items: H
   const [how, setHow] = useState<'NOW' | 'NEXT'>('NOW')
   const others = items.filter((i) => i.runId === item.runId && i.personId !== item.personId && mayPay(i))
   const [along, setAlong] = useState<number[]>([])
+  const [search, setSearch] = useState('')
+  const found = others.filter((o) => isNamed(o, search))
+  const allFound = found.length > 0 && found.every((o) => along.includes(o.personId))
   const reload = () => void queryClient.invalidateQueries({ queryKey: orpc.payroll.key() })
   const create = useMutation({ ...orpc.payroll.held.create.mutationOptions(), onSuccess: ({ id }) => { reload(); navigate(`/manage/payroll/${id}`) } })
   const release = useMutation({ ...orpc.payroll.people.releaseHold.mutationOptions(), onSuccess: (_, input) => { reload(); navigate(`/manage/payroll/${input.runId}`) } })
@@ -33,7 +38,7 @@ export function PayHeldDialog({ item, items, close }: { item: HeldItem; items: H
   return (
     <FormDialog onOpenChange={close} dirty={along.length > 0 && !create.isSuccess} busy={pending} className="rounded-3xl sm:max-w-md">
       <DialogHeader>
-        <DialogTitle className="pr-6">Pay {item.name || item.employeeCode} for {month}</DialogTitle>
+        <DialogTitle className="pr-6 leading-snug">Pay {item.name || item.employeeCode} for {month}</DialogTitle>
         <DialogDescription>
           Held: {item.reason}
         </DialogDescription>
@@ -56,13 +61,24 @@ export function PayHeldDialog({ item, items, close }: { item: HeldItem; items: H
       {how === 'NOW' && others.length > 0 && (
         <fieldset className="min-w-0 space-y-1">
           <legend className="mb-1 text-xs font-medium text-muted-foreground">Also held in {month} - pay them in the same run?</legend>
-          <ul className="max-h-48 overflow-y-auto">
-            {others.map((o) => (
+          {others.length > 6 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+              <SearchPill className="sm:w-52" value={search} onChange={setSearch} />
+              <label className="flex min-h-9 cursor-pointer items-center gap-2.5 px-2 text-sm">
+                <Checkbox disabled={!found.length} checked={allFound} onCheckedChange={(on) => setAlong((ids) => (on ? [...new Set([...ids, ...found.map((o) => o.personId)])] : ids.filter((id) => !found.some((o) => o.personId === id))))} />
+                {search.trim() ? `All ${count(found.length)} found` : `All ${count(others.length)}`}
+              </label>
+            </div>
+          )}
+          <ul className="max-h-52 overflow-y-auto overscroll-contain">
+            {!found.length && <li className="px-2 py-3 text-sm text-muted-foreground">Nobody matches.</li>}
+            {found.map((o) => (
               <li key={o.personId}>
                 <label className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-xl px-2 text-sm hover:bg-surface-2/40">
                   <Checkbox checked={along.includes(o.personId)} onCheckedChange={(on) => setAlong((ids) => (on ? [...ids, o.personId] : ids.filter((i) => i !== o.personId)))} />
-                  <span className="min-w-0 truncate">
-                    {o.name || o.employeeCode} <span className="text-xs text-muted-foreground">{o.employeeCode} · {o.reason}</span>
+                  <span className="min-w-0 flex-1 py-1">
+                    <span className="flex items-baseline gap-2"><span className="truncate">{o.name || o.employeeCode}</span><span className="shrink-0 text-xs text-muted-foreground">{o.employeeCode}</span></span>
+                    <span className="block truncate text-xs text-muted-foreground">{o.reason}</span>
                   </span>
                 </label>
               </li>

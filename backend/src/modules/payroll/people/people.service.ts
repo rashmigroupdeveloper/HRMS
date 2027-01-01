@@ -329,7 +329,8 @@ export async function payPeopleOf(runId: number, offCycle = false, db?: DbClient
   return new Map(people.map((p) => [p.id, { status: (pay.get(p.id)?.status ?? null) as PayStatus | null, allAbsent: dayTotals.get(p.id)?.allAbsent ?? false }]))
 }
 
-// For the run's header: how many people have unpaid days, how many need a look (unclear days, absent throughout, or
+// For the run's header: how many people have unpaid days (everyone's, whoever HR holds too - as the list it opens counts
+// them), how many need a look (unclear days, absent throughout, or
 // pay not worked out), how many have their pay held or to work out again, how many HR left out of it (their whole salary
 // held back - the user, 2026-12-31: they need nothing here, the run goes on without them), and the totals - earned gross, deductions,
 // net pay, employer contributions (null when the viewer may not see salaries) - null as a whole until worked out
@@ -341,7 +342,7 @@ export async function runCountsOf(run: { id: number; kind?: PayrollRunKind; comp
   const zero = { paidDays: 0, unpaidDays: 0, unclearDays: 0, allAbsent: false }
   const states = people.filter((p) => p.manualHoldReason === null).map((p) => ({ days: dayTotals.get(p.id) ?? zero, pay: pay.get(p.id) ?? null }))
   return {
-    unpaidDays: states.filter((s) => s.days.unpaidDays > 0).length,
+    unpaidDays: people.filter((p) => (dayTotals.get(p.id)?.unpaidDays ?? 0) > 0).length,
     toCheck: states.filter((s) => s.days.unclearDays > 0 || s.days.allAbsent || (s.pay !== null && s.pay.status !== 'WORKED_OUT')).length,
     workedOut: states.filter((s) => s.pay?.status === 'WORKED_OUT').length,
     held: states.filter((s) => s.pay?.status === 'HELD').length,

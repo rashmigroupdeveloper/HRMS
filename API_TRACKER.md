@@ -6441,7 +6441,8 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   Stage 3 (2026-11-27): `computedAt` (when the days were last taken from attendance; null = not yet),
   `attendanceLocked` (every day of the pay period lies in a locked attendance month now - a shared setting, not anyone's
   attendance), `daysOutdated` (the days were taken, and attendance is now open or was locked again afterwards),
-  `peopleWithUnpaidDays` and `peopleToCheck` (people with unclear days, absent throughout, or whose pay is not worked
+  `peopleWithUnpaidDays` (everyone's, held or not - the same people as `payroll.people.list` with `UNPAID_DAYS`) and
+  `peopleToCheck` (people with unclear days, absent throughout, or whose pay is not worked
   out), `peopleHeld` (pay held - see `payroll.people.list`), `peopleToWorkOutAgain` (their inputs changed after the pay
   was worked out) and `earnedGross` (what everyone earned in the period - a salary figure, null when `salaryHidden`) -
   all null until the pay is worked out (stage 3 money, 2026-11-27). `computedAt` is when the pay was last worked out.

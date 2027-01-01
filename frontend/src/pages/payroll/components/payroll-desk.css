@@ -6,10 +6,18 @@
 .pay-fill[data-state=DRAFT] { background:repeating-linear-gradient(-55deg, color-mix(in srgb,var(--foreground) 26%,transparent) 0 1.5px, transparent 1.5px 6px),color-mix(in srgb,var(--foreground) 5%,var(--card)); color:var(--foreground); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground) 16%,transparent); }
 .pay-fill[data-state=NONE] { background:color-mix(in srgb,var(--card) 60%,transparent); color:var(--foreground); box-shadow:inset 0 0 0 1.25px color-mix(in srgb,var(--foreground) 38%,transparent); }
 
+/* a pay run's people (2027-01-02): payment held grey, whole salary held back a broken line (it is in no figure), cannot be
+   worked out amber */
+.pay-fill[data-state=WAIT] { background:color-mix(in srgb,var(--foreground) 15%,var(--card)); color:var(--foreground); }
+.pay-fill[data-state=OUT] { border:1.25px dashed color-mix(in srgb,var(--foreground) 42%,transparent); color:var(--foreground); }
+.pay-fill[data-state=STUCK] { background:color-mix(in srgb,var(--warning) 24%,var(--card)); color:var(--foreground); }
+
 /* the month's people, one pill per state */
 .pay-strip { display:flex; gap:4px; }
 .pay-strip > li { flex:var(--share) 1 0; min-width:4.9rem; container-type:inline-size; }
 .pay-strip b { display:flex; align-items:center; justify-content:space-between; gap:.5rem; height:2.25rem; margin-top:.375rem; padding-inline:.875rem; border-radius:99px; font-size:.8125rem; font-weight:500; white-space:nowrap; }
+/* a run's own strip: each part at least as wide as its words (RunHeadline) */
+.run-strip > li { min-width:max(4.9rem,var(--word)); }
 .pay-strip b small { display:none; font-size:.75rem; font-weight:400; }
 /* the people always, the word where it fits, the share where both do */
 /* words on hatching stand on a plain patch of it */
@@ -19,10 +27,13 @@
 
 /* the month's headline figures: large, light, unboxed */
 .pay-figures { display:flex; align-items:end; gap:clamp(1.25rem,3vw,3rem); }
-.pay-figures > li { display:grid; grid-template-columns:auto 1fr; align-items:end; column-gap:.45rem; }
+.pay-figures > li { position:relative; display:grid; grid-template-columns:auto 1fr; align-items:end; column-gap:.45rem; }
 .pay-figures svg { width:1.125rem; height:1.125rem; margin-bottom:.35rem; }
 .pay-figures strong { white-space:nowrap; font-size:clamp(2.25rem,4vw,3.5rem); font-weight:300; letter-spacing:-.055em; line-height:1; font-variant-numeric:tabular-nums; }
-.pay-figures strong small { font-size:.5em; letter-spacing:-.03em; color:var(--muted-foreground); }
+/* a run of ten thousand: the strip beside its figures keeps its room */
+.run-figures[data-long] { gap:clamp(1rem,2vw,2rem); }
+.run-figures[data-long] strong { font-size:clamp(1.75rem,2.6vw,2.25rem); }
+.pay-figures strong small { font-size:max(.5em,.75rem); letter-spacing:-.03em; color:var(--muted-foreground); }
 .pay-figures > li > span:last-child { grid-column:1/-1; margin-top:.35rem; font-size:.8125rem; }
 
 /* the year's pay months as capsules: the height is the people paid, the parts their state */
@@ -52,6 +63,62 @@
 .pay-run-steps > i[data-step=next] > span::after { content:''; width:calc(var(--disc) * .28); height:calc(var(--disc) * .28); border-radius:50%; background:var(--foreground); }
 @media (max-width:63.99rem) { .pay-run-steps { --disc:1rem; } }
 
+/* a run's pay (2027-01-02): the net pay large; one bar for where the money goes - net pay charcoal, deductions grey, and apart
+   from them what the company pays on top, hatched */
+.run-net { margin-top:.375rem; font-size:clamp(2.25rem,3.4vw,3rem); font-weight:300; letter-spacing:-.05em; line-height:1; }
+.run-net[data-long] { font-size:clamp(1.875rem,2.8vw,2.5rem); }
+.run-bar { display:flex; gap:3px; height:.875rem; }
+.run-bar > i { flex:var(--share) 1 0; min-width:.5rem; border-radius:99px; }
+.run-bar > [data-part=top] { margin-left:.375rem; }
+[data-part=net] { background:var(--foreground); }
+[data-part=cut] { background:color-mix(in srgb,var(--foreground) 30%,var(--card)); }
+[data-part=top], .run-bar[data-empty] > i { background:repeating-linear-gradient(-55deg, color-mix(in srgb,var(--foreground) 34%,transparent) 0 1.5px, transparent 1.5px 5px),color-mix(in srgb,var(--foreground) 5%,var(--card)); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground) 16%,transparent); }
+.run-bar[data-empty] > i { flex:1; }
+.run-key { flex:none; width:.625rem; height:.625rem; margin-right:.375rem; border-radius:99px; }
+
+/* a person's days: paid charcoal, to check amber, unpaid hatched; nothing known yet an outline */
+.run-days { display:flex; gap:2px; height:.5rem; max-width:9.5rem; }
+.run-days > i { flex:var(--share) 1 0; min-width:.375rem; border-radius:99px; background:var(--foreground); }
+.run-days > i[data-day=check] { background:var(--warning); }
+.run-days > i[data-day=unpaid] { background:repeating-linear-gradient(-55deg, color-mix(in srgb,var(--foreground) 42%,transparent) 0 1.5px, transparent 1.5px 4px),color-mix(in srgb,var(--foreground) 6%,var(--card)); }
+.run-days > i[data-day=none] { background:none; box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground) 24%,transparent); }
+
+/* the run's tabs: chips, figures and tables are the same in every one */
+.run-chips { display:flex; flex-wrap:wrap; gap:.375rem; }
+/* beside a search: they wrap as one line with it */
+.run-chips[data-inline] { display:contents; }
+.run-chips button { display:inline-flex; align-items:center; gap:.375rem; height:2.25rem; padding-inline:.875rem; border-radius:99px; background:var(--surface-2); font-size:.8125rem; white-space:nowrap; outline:none; transition:background-color .2s; }
+.run-chips button:hover { background:color-mix(in srgb,var(--foreground) 10%,var(--surface-2)); }
+.run-chips button:focus-visible { box-shadow:0 0 0 2px var(--ring); }
+.run-chips button[aria-pressed=true] { background:var(--hero); color:var(--hero-foreground); }
+.run-chips small { font-size:.75rem; color:var(--muted-foreground); font-variant-numeric:tabular-nums; }
+.run-chips button[aria-pressed=true] small { color:var(--hero-muted); }
+/* in the dark the chosen one is the light one */
+.dark .run-chips button[aria-pressed=true] { background:var(--foreground); color:var(--background); }
+.dark .run-chips button[aria-pressed=true] small { color:color-mix(in srgb,var(--background) 70%,var(--foreground)); }
+.run-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr)); gap:.875rem 1.25rem; padding-block:.25rem .5rem; }
+/* six counts stay on one line */
+@media (min-width:48rem) { .run-tiles:has(> div:nth-child(6)) { grid-template-columns:repeat(6,minmax(0,1fr)); } }
+.run-tiles > div { min-width:0; padding-left:.875rem; border-left:1px solid color-mix(in srgb,var(--foreground) 14%,transparent); }
+.run-tiles dt { font-size:.75rem; color:var(--muted-foreground); }
+.run-tiles dd:not([data-note]) { margin-top:.125rem; font-size:1.625rem; font-weight:300; letter-spacing:-.035em; line-height:1.25; white-space:nowrap; }
+.run-tiles dd[data-note] { font-size:.75rem; color:var(--muted-foreground); }
+.run-tabs [data-slot=table-head] { height:2.25rem; padding-inline:.625rem; font-size:.75rem; font-weight:400; color:var(--muted-foreground); }
+.run-tabs [data-slot=table-cell] { padding:.4rem .625rem; }
+.run-tabs [data-slot=table-row] { border-color:color-mix(in srgb,var(--foreground) 8%,transparent); }
+.run-tabs [data-slot=table-body] > tr:hover { background:color-mix(in srgb,var(--foreground) 3.5%,transparent); }
+
+/* a long list's headings stay under the header while its rows scroll - where every table fits its panel, so none scrolls
+   sideways (the widest needs 760px) */
+@media (min-width:80rem) {
+  .run-tabs [data-slot=table-container] { overflow:visible; }
+  .run-tabs [data-slot=table-head] { position:sticky; top:5rem; z-index:1; background:color-mix(in srgb,var(--card) 93%,var(--background)); }
+  /* (a table in a box of its own keeps its heading at its top) */
+  .run-tabs :is(.overflow-hidden,.overflow-auto,.overflow-x-auto,.overflow-y-auto):not([data-slot=table-container]) [data-slot=table-head] { position:static; }
+  .run-tabs [data-slot=table-head]:first-child { border-radius:.75rem 0 0 .75rem; }
+  .run-tabs [data-slot=table-head]:last-child { border-radius:0 .75rem .75rem 0; }
+}
+
 /* the month's checklist, on charcoal */
 .pay-steps > li { position:relative; display:grid; grid-template-columns:2.25rem minmax(0,1fr) auto; align-items:center; column-gap:.75rem; padding:.4rem .625rem; border-radius:1.25rem; }
 .pay-steps > li + li::before { content:''; position:absolute; left:1.72rem; top:-.42rem; height:.84rem; border-left:1.5px dotted color-mix(in srgb,var(--hero-foreground) 34%,transparent); }
@@ -70,25 +137,66 @@
   .pay-steps > li { break-inside:avoid; }
   .pay-steps > li:nth-child(4) { break-before:column; }
   .pay-steps > li:nth-child(4)::before { content:none; }
+  /* a run with seven steps: four and three */
+  .pay-steps:has(> li:nth-child(7)) > li:nth-child(4) { break-before:auto; }
+  .pay-steps:has(> li:nth-child(7)) > li:nth-child(4)::before { content:''; }
+  .pay-steps:has(> li:nth-child(7)) > li:nth-child(5) { break-before:column; }
+  .pay-steps:has(> li:nth-child(7)) > li:nth-child(5)::before { content:none; }
 }
 @media (max-width:39.99rem) {
+  /* folded: only the lit step (while it loads, the first) */
+  .pay-steps[data-fold=true] > li:not([data-step=now]), .pay-steps[data-fold=first] > li + li, .pay-steps[data-fold] > li::before { display:none; }
   .pay-figures { flex-wrap:wrap; justify-content:space-between; gap:.75rem; }
   /* the net pay is long: a line of its own */
   .pay-figures > [data-net] { flex-basis:100%; }
   .pay-figures > li > span:last-child { font-size:.75rem; }
+  /* a run has four of them: one line */
+  .run-figures { gap:.625rem; }
+  .run-figures strong { font-size:1.75rem; }
+  .run-figures[data-long] { gap:.5rem; }
+  .run-figures > li { column-gap:0; }
+  .run-figures[data-long] strong { font-size:1.375rem; }
+  .run-figures svg { display:none; }
   .pay-strip > li { min-width:4.6rem; }
   .pay-strip b { padding-inline:.7rem; }
+  /* the run's: the pay worked out on a line of its own, the exceptions under it */
+  .run-strip { flex-wrap:wrap; row-gap:.5rem; }
+  .run-strip > li { min-width:var(--word); }
+  .run-strip > li:first-child:not(:only-child) { flex-basis:100%; }
+  .run-chips, .run-chips[data-inline] { display:flex; max-width:calc(100% + 1.5rem); flex-wrap:nowrap; margin-inline:-.75rem; padding-inline:.75rem; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; }
+  .run-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  /* a table with too many columns for a phone, each row a card: the name (its button or tick in the corner), the rest named
+     under it - a cell with a `data-label` (an empty one is left out) */
+  .run-stack, .run-stack tbody { display:block; }
+  /* (nothing is wider than the card - a tick's own touch area must not start a sideways scroll) */
+  [data-slot=table-container]:has(> .run-stack) { overflow:visible; }
+  .run-stack thead { display:none; }
+  .run-stack tbody > tr { height:auto; display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:.75rem; padding-block:.625rem; }
+  .run-tabs .run-stack [data-slot=table-cell] { padding:0; white-space:normal; }
+  .run-stack td:not([data-label],[data-corner],[data-wide]) { grid-area:1/1; }
+  .run-stack td[data-corner] { grid-area:1/2; }
+  .run-stack td[data-label] { grid-column:1/-1; display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; column-gap:1.25rem; justify-items:end; min-height:1.75rem; text-align:right; }
+  .run-stack td[data-label] > * { grid-column:2; }
+  .run-stack td[data-label]::before { content:attr(data-label); grid-area:1/1; font-size:.75rem; font-weight:400; color:var(--muted-foreground); }
+  .run-stack td[data-label]:empty { display:none; }
+  /* a cell of several lines that say what they are: across the card, unnamed */
+  .run-stack td[data-wide] { grid-area:auto/1/auto/-1; padding-top:.25rem; }
+  .run-tiles dd:not([data-note]) { font-size:1.375rem; }
   /* twelve months do not fit: they scroll sideways, the chosen one in view (the skeleton shows the latest) */
   .pay-months { position:relative; grid-template-columns:repeat(12,3.25rem); gap:0; margin-inline:-.5rem; padding-block:.25rem; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; }
   .pay-months[data-loading] { justify-content:end; overflow:hidden; }
   .pay-months button { grid-template-rows:1.25rem 4.5rem auto; border-radius:.875rem; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .pay-strip b { animation:home-grow .55s cubic-bezier(.32,.72,0,1) backwards; transform-origin:left; }
+  .run-bar > i, .pay-strip b { animation:home-grow .55s cubic-bezier(.32,.72,0,1) backwards; transform-origin:left; }
   .pay-bar { animation:home-rise .55s cubic-bezier(.32,.72,0,1) backwards; transform-origin:bottom; animation-delay:calc(var(--i) * 22ms); }
   .pay-steps > li, .pay-figures > li { animation:pay-in .28s ease-out backwards; animation-delay:calc(var(--i) * 30ms); }
 }
+@media (pointer:coarse) { .run-chips button { height:2.5rem; } }
 @keyframes pay-in { from { opacity:0; transform:translateY(5px); } }
+
+/* a leaver's full name: a size smaller, so it stays a title */
+.payroll-title[data-long] { font-size:clamp(1.375rem,2vw,1.875rem); letter-spacing:-.03em; }
 
 /* the page's title and the light it stands in - the role home's (index.css, [data-home-switch]) */
 .payroll-title { font-size:clamp(1.75rem,3vw,2.75rem); font-weight:400; letter-spacing:-.045em; line-height:1.1; }

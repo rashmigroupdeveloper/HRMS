@@ -1028,6 +1028,9 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     - PF and ESIC of a whole salary held back are late: paid with a later month they are in that month's deposit, paid in a run of
       its own they add to the held month's, whose due date may have passed - any interest or damages are HR's to record on the
       deposit, **the CA to confirm**.
+    - [ ] Releasing many held people at once (found 2027-01-02, while making the run page for a hundred held): "Release" is one
+      person at a time; "Pay" already takes several. Ticking several needs `payroll.people.releaseHold` to take a list - all or
+      none, each by the single release's rules.
     - [ ] A held month whose person, by today's records, was not in the company in that month any more (a corrected joining
       date or placement) stays "waiting" - nothing pays it and nothing takes it off the list; correct the records first.
     - [ ] A hold does not follow someone to another company of the group: their held months stay with the old company, whose

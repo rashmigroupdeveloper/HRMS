@@ -26,6 +26,7 @@ import {
   DEPOSIT_LINE_COLUMNS,
   DEPOSIT_LINE_WIDTHS,
   HELD_COLUMNS,
+  HELD_SALARIES_COLUMNS,
   HELD_SALARIES_TITLE,
   HELD_TITLE,
   HISTORY_TITLE,
@@ -45,11 +46,18 @@ import {
   UNVERIFIED_NOTE,
 } from './month-close-labels'
 import { RUN_STATUS, monthLabel } from './payroll-labels'
+import { count, monthParam, plural } from './payroll-month'
+import { RangePager, RunPanel, RunTiles, SearchPill } from './RunPanel'
+import { isNamed, usePaged } from './usePaged'
 
 type Month = Awaited<ReturnType<typeof client.payroll.monthClose.get>>
 const AREAS = ['PAYROLL', 'PAYROLL_PAYMENTS', 'STATUTORY_DEPOSITS'] as const
+const LINK = 'inline-flex min-h-9 items-center text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground'
 const money = (amount: number) => formatMoney(amount, 'INR')
-const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
+const people = (n: number) => plural(n, 'person', 'people')
+// of a list on the page: how many are named before "show all" or another page
+const FEW = 6
+const PAGE = 10
 
 // The run page's Month close tab (2026-12-09): the company's pay month - its regular run and other runs together - with
 // its books (salary payments: net pay = paid + in a batch + held + still owed; each statutory scheme deducted against
@@ -62,7 +70,7 @@ export function RunMonthClose({ companyId, payMonth }: { companyId: number; payM
   const mayEdit = ready && AREAS.every((area) => can(area, 'WRITE') && coversWhole(area, 'WRITE', { companyId }))
   const query = useQuery({ ...orpc.payroll.monthClose.get.queryOptions({ input: { companyId, payMonth } }), enabled: allowed })
   if (!ready) return <RunMonthCloseSkeleton />
-  if (!allowed) return <p className="surface-card p-3 text-sm text-muted-foreground shadow-card sm:p-4">{NEEDS_VIEW}</p>
+  if (!allowed) return <RunPanel title={CLOSE_TITLE}><p className="text-sm text-muted-foreground">{NEEDS_VIEW}</p></RunPanel>
   if (query.isPending) return <RunMonthCloseSkeleton />
   if (!query.data) return <FormError error={query.error} />
   return <MonthBooks month={query.data} mayEdit={mayEdit} />
@@ -71,157 +79,92 @@ export function RunMonthClose({ companyId, payMonth }: { companyId: number; payM
 function MonthBooks({ month: m, mayEdit }: { month: Month; mayEdit: boolean }) {
   const [closing, setClosing] = useState(false)
   const [reopening, setReopening] = useState(false)
+  const [every, setEvery] = useState(false)
   const queryClient = useQueryClient()
   const reload = () => void queryClient.invalidateQueries({ queryKey: orpc.payroll.monthClose.key() })
   const close = useMutation({ ...orpc.payroll.monthClose.close.mutationOptions(), onSuccess: () => setClosing(false), onSettled: reload })
   const reopen = useMutation({ ...orpc.payroll.monthClose.reopen.mutationOptions(), onSuccess: () => setReopening(false), onSettled: reload })
   const where = { companyId: m.company.id, payMonth: m.payMonth }
   const p = m.payments
+  // several runs not final yet are one line - they are named, with their links, just above it
+  const unfinished = m.runs.filter((r) => r.status !== 'FINALISED')
+  const blockers = unfinished.length > 1 ? [`${count(unfinished.length)} runs are not approved yet`, ...m.blockers.filter((b) => !unfinished.some((r) => b.includes(`run #${r.id} is `)))] : m.blockers
   return (
     <div className="space-y-3">
-      {/* the month and what stops closing it */}
-      <section className="space-y-3 surface-card p-3 shadow-card sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-base font-medium">{monthLabel(m.payMonth)} · {m.company.code}</h2>
-            <p className="text-xs text-muted-foreground">{m.company.name}</p>
-          </div>
-          <Pill tone={m.closed ? 'positive' : 'neutral'}>{m.closed ? 'Closed' : 'Open'}</Pill>
-        </div>
-        <p className="text-xs text-muted-foreground">{MONTH_NOTE}</p>
-        {m.runs.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            Runs:{' '}
-            {m.runs.map((r, i) => (
-              <span key={r.id}>
-                {i > 0 && ' · '}
-                <Link to={`/manage/payroll/${r.id}${r.kind === 'SETTLEMENT' ? '?tab=settlement' : ''}`} className="underline underline-offset-4">{r.kind === 'SETTLEMENT' ? 'Settlement' : r.kind === 'BONUS' ? 'Bonus' : r.kind === 'SUPPLEMENTARY' ? 'Supplementary' : r.kind === 'HELD' ? 'Held salaries' : 'Regular'} #{r.id}</Link>{' '}
-                {RUN_STATUS[r.status as keyof typeof RUN_STATUS] ?? r.status}
-              </span>
-            ))}
-          </p>
-        )}
+      {/* the month, what stops closing it, and closing / reopening it */}
+      <RunPanel
+        title={`${monthLabel(m.payMonth)} · ${m.company.code}`}
+        hint={MONTH_NOTE}
+        state={<Pill tone={m.closed ? 'positive' : 'neutral'} className="ml-1">{m.closed ? 'Closed' : 'Open'}</Pill>}
+        actions={
+          m.closed
+            ? m.canReopen && <Button variant="secondary" className="h-9 gap-1.5 rounded-full px-4" onClick={() => setReopening(true)}><Undo2 className="size-4" aria-hidden />{REOPEN_LABEL}</Button>
+            : (m.canClose || mayEdit) && (
+                <Button className="h-9 gap-1.5 rounded-full px-4" disabled={!m.canClose} title={m.canClose ? undefined : blockers.join(' · ') || undefined} onClick={() => setClosing(true)}>
+                  <Lock className="size-4" aria-hidden />{CLOSE_LABEL}
+                </Button>
+              )
+        }
+      >
+        {!m.canClose && !m.canReopen && !mayEdit && <p className="text-xs text-muted-foreground">{NEEDS_EDIT}</p>}
+        {m.runs.length > 0 && <MonthRuns month={m} />}
         <div className="space-y-1.5">
           <h3 className="text-sm font-medium">{BLOCKERS_TITLE}</h3>
-          {m.blockers.length > 0 ? (
-            <ul className="space-y-1">
-              {m.blockers.map((b) => (
-                <li key={b} className="flex items-start gap-2 text-sm"><CircleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />{b}</li>
-              ))}
-            </ul>
+          {blockers.length > 0 ? (
+            <>
+              <ul className="space-y-1">
+                {(every ? blockers : blockers.slice(0, FEW)).map((b) => (
+                  <li key={b} className="flex items-start gap-2 text-sm"><CircleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />{b}</li>
+                ))}
+              </ul>
+              {blockers.length > FEW && <button type="button" aria-expanded={every} className={LINK} onClick={() => setEvery((v) => !v)}>{every ? 'Show fewer' : `Show all ${blockers.length}`}</button>}
+            </>
           ) : (
             <p role="status" className={cn('rounded-xl px-3 py-2 text-sm', m.closed ? 'bg-surface-2/60' : 'bg-positive/10 text-positive-ink')}>{m.closed ? CLOSED_NOTE : BOOKS_MATCH}</p>
           )}
           {m.closed && m.blockers.length > 0 && <p className="text-xs text-muted-foreground">{CLOSED_NOTE}</p>}
         </div>
-      </section>
+      </RunPanel>
 
       {/* salary payments: net pay = paid + in a batch + held + still owed */}
-      <section className="space-y-3 surface-card p-3 shadow-card sm:p-4">
-        <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-medium">{PAYMENTS_TITLE}</h2>
-          <Link to={`/manage/salary-payments?company=${m.company.id}`} className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground">{PAYMENTS_LINK}</Link>
-        </div>
+      <RunPanel title={PAYMENTS_TITLE} actions={<Link to={`/manage/salary-payments?company=${m.company.id}`} className={LINK}>{PAYMENTS_LINK}</Link>}>
         {!p ? (
           <p className="text-sm text-muted-foreground">{NO_PAYMENTS}</p>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {PAYMENT_TILES.map(([key, title], i) => (
-                <div key={key} className={cn('min-w-0 rounded-2xl bg-surface-2/60 px-3 py-2', i === 0 && 'col-span-2 sm:col-span-1')}>
-                  <p className="text-xs text-muted-foreground">{title}</p>
-                  <p className="truncate text-base font-medium tabular-nums">{money(p.amounts[key])}</p>
-                  <p className="text-xs text-muted-foreground tabular-nums">{people(key === 'net' ? p.count.people : p.count[key])}</p>
-                </div>
-              ))}
-            </div>
+            <RunTiles tiles={PAYMENT_TILES.map(([key, label]) => ({ label, value: money(p.amounts[key]), note: people(key === 'net' ? p.count.people : p.count[key]), tone: key === 'owed' && p.amounts.owed > 0 ? 'warning' : undefined }))} />
             <p className={cn('flex items-start gap-1.5 text-xs', p.matches ? 'text-positive-ink' : 'text-warning-ink')}>
               {p.matches ? <CircleCheck className="size-4 shrink-0" aria-hidden /> : <CircleAlert className="size-4 shrink-0" aria-hidden />}
               {PAYMENTS_RULE} - {p.matches ? 'it adds up.' : 'it does not add up.'}
             </p>
-            {p.held.length > 0 && (
-              <div className="space-y-1">
-                <h3 className="text-sm font-medium">{HELD_TITLE}</h3>
-                <div className="overflow-x-auto">
-                  <Table aria-label={HELD_TITLE} className="min-w-[480px] table-fixed text-[13px]">
-                    <TableHeader>
-                      <TableRow>{HELD_COLUMNS.map((h, i) => <TableHead key={h} style={{ width: ['35%', '20%', '45%'][i] }} className="h-8 px-2 text-xs">{h}</TableHead>)}</TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {p.held.map((h) => (
-                        <TableRow key={h.employeeCode} className="[&>td]:align-top">
-                          <TableCell className="px-2 py-1.5"><p className="font-medium">{h.name || h.employeeCode}</p><p className="text-xs text-muted-foreground">{h.employeeCode}</p></TableCell>
-                          <TableCell className="px-2 py-1.5 tabular-nums">{money(h.amount)}</TableCell>
-                          <TableCell className="whitespace-normal break-words px-2 py-1.5">{h.reason}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              </div>
-            )}
-            {m.heldSalaries.length > 0 && (
-              <div>
-                <h3 className="text-sm font-medium">{HELD_SALARIES_TITLE}</h3>
-                <ul className="divide-y divide-border/60">
-                  {m.heldSalaries.map((h) => (
-                    <li key={h.employeeCode} className="py-1.5 text-[13px]">
-                      <span className="font-medium">{h.name || h.employeeCode}</span> <span className="text-xs text-muted-foreground">{h.employeeCode} · {h.reason}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {p.mismatches.length > 0 && (
-              <div className="space-y-1">
-                <h3 className="text-sm font-medium text-warning-ink">{MISMATCH_TITLE}</h3>
-                <div className="overflow-x-auto">
-                  <Table aria-label={MISMATCH_TITLE} className="min-w-[420px] table-fixed text-[13px]">
-                    <TableHeader>
-                      <TableRow>{MISMATCH_COLUMNS.map((h, i) => <TableHead key={h} style={{ width: ['50%', '25%', '25%'][i] }} className="h-8 px-2 text-xs">{h}</TableHead>)}</TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {p.mismatches.map((x) => (
-                        <TableRow key={x.employeeCode} className="[&>td]:align-top">
-                          <TableCell className="px-2 py-1.5"><p className="font-medium">{x.name || x.employeeCode}</p><p className="text-xs text-muted-foreground">{x.employeeCode}</p></TableCell>
-                          <TableCell className="px-2 py-1.5 tabular-nums">{money(x.net)}</TableCell>
-                          <TableCell className="px-2 py-1.5 tabular-nums">{money(x.paid)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              </div>
-            )}
+            <BookPeople warns title={MISMATCH_TITLE} columns={MISMATCH_COLUMNS} widths={['50%', '25%', '25%']} amounts={2} people={p.mismatches} cells={(x) => [money(x.net), money(x.paid)]} />
+            <BookPeople title={HELD_TITLE} columns={HELD_COLUMNS} widths={['35%', '20%', '45%']} amounts={1} people={p.held} cells={(h) => [money(h.amount), h.reason]} />
+            <BookPeople title={HELD_SALARIES_TITLE} columns={HELD_SALARIES_COLUMNS} widths={['35%', '65%']} people={m.heldSalaries} cells={(h) => [h.reason]} />
           </>
         )}
-      </section>
+      </RunPanel>
 
       {/* statutory deposits: each scheme deducted against deposited */}
-      <section className="space-y-3 surface-card p-3 shadow-card sm:p-4">
-        <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-medium">{DEPOSITS_PANEL_TITLE}</h2>
-          <Link to={monthPath(m.company.id, m.payMonth)} className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground">{DEPOSITS_LINK}</Link>
-        </div>
+      <RunPanel title={DEPOSITS_PANEL_TITLE} actions={<Link to={monthPath(m.company.id, m.payMonth)} className={LINK}>{DEPOSITS_LINK}</Link>}>
         {m.deposits.unverified && <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">{UNVERIFIED_NOTE}</p>}
         {m.deposits.lines.length === 0 ? (
           !m.deposits.unverified && <p className="text-sm text-muted-foreground">{NO_DEPOSITS}</p>
         ) : (
-          <div className="overflow-x-auto">
-            <Table aria-label={DEPOSITS_PANEL_TITLE} className="min-w-[620px] table-fixed text-[13px]">
+          <div>
+            <Table aria-label={DEPOSITS_PANEL_TITLE} className="run-stack table-fixed text-[13px] sm:min-w-[620px]">
               <TableHeader>
-                <TableRow>{DEPOSIT_LINE_COLUMNS.map((h, i) => <TableHead key={h} style={{ width: DEPOSIT_LINE_WIDTHS[i] }} className="h-8 px-2 text-xs">{h}</TableHead>)}</TableRow>
+                <TableRow>{DEPOSIT_LINE_COLUMNS.map((h, i) => <TableHead key={h} style={{ width: DEPOSIT_LINE_WIDTHS[i] }} className={cn(i > 0 && i < 4 && 'text-right')}>{h}</TableHead>)}</TableRow>
               </TableHeader>
               <TableBody>
                 {m.deposits.lines.map((l) => {
                   const [stateLabel, tone] = DEPOSIT_STATE[l.state as DepositStateKey] ?? [l.state, 'neutral']
                   return (
                     <TableRow key={`${l.scheme}-${l.stateCode ?? ''}`} className="[&>td]:align-top">
-                      <TableCell className="whitespace-normal px-2 py-1.5">{SCHEME[l.scheme as Scheme] ?? l.scheme}{l.stateCode && <span className="text-muted-foreground"> ({l.stateCode})</span>}</TableCell>
-                      <TableCell className="px-2 py-1.5 tabular-nums">{money(l.due)}</TableCell>
-                      <TableCell className="px-2 py-1.5 tabular-nums">{money(l.deposited)}</TableCell>
-                      <TableCell className="whitespace-normal px-2 py-1.5 tabular-nums">{l.leftOut.count ? <>{people(l.leftOut.count)}<span className="block text-xs text-muted-foreground">{money(l.leftOut.amount)}</span></> : '—'}</TableCell>
-                      <TableCell className="whitespace-normal px-2 py-1.5">
+                      <TableCell className="font-medium whitespace-normal">{SCHEME[l.scheme as Scheme] ?? l.scheme}{l.stateCode && <span className="font-normal text-muted-foreground"> ({l.stateCode})</span>}</TableCell>
+                      <TableCell data-label={DEPOSIT_LINE_COLUMNS[1]} className="text-right tabular-nums">{money(l.due)}</TableCell>
+                      <TableCell data-label={DEPOSIT_LINE_COLUMNS[2]} className="text-right tabular-nums">{money(l.deposited)}</TableCell>
+                      <TableCell data-label={DEPOSIT_LINE_COLUMNS[3]} className="text-right whitespace-normal tabular-nums">{l.leftOut.count ? <>{people(l.leftOut.count)}<span className="block text-xs text-muted-foreground">{money(l.leftOut.amount)}</span></> : '—'}</TableCell>
+                      <TableCell data-label={DEPOSIT_LINE_COLUMNS[4]} className="whitespace-normal">
                         <Pill tone={tone}>{stateLabel}</Pill>
                         {standing(l) && <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums">{standing(l)}</span>}
                       </TableCell>
@@ -232,23 +175,10 @@ function MonthBooks({ month: m, mayEdit }: { month: Month; mayEdit: boolean }) {
             </Table>
           </div>
         )}
-      </section>
+      </RunPanel>
 
-      {/* closing / reopening, and every close so far */}
-      <section className="space-y-3 surface-card p-3 shadow-card sm:p-4">
-        <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-medium">{CLOSE_TITLE}</h2>
-          {m.closed
-            ? m.canReopen && <Button variant="secondary" className="min-h-9 gap-1.5 rounded-full" onClick={() => setReopening(true)}><Undo2 className="size-4" aria-hidden />{REOPEN_LABEL}</Button>
-            : (m.canClose || mayEdit) && (
-                <Button variant="gold" className="min-h-9 gap-1.5 rounded-full" disabled={!m.canClose} title={m.canClose ? undefined : m.blockers.join(' · ') || undefined} onClick={() => setClosing(true)}>
-                  <Lock className="size-4" aria-hidden />{CLOSE_LABEL}
-                </Button>
-              )}
-        </div>
-        {!m.canClose && !m.canReopen && !mayEdit && <p className="text-xs text-muted-foreground">{NEEDS_EDIT}</p>}
-        <div className="space-y-1.5">
-          <h3 className="text-sm font-medium">{HISTORY_TITLE}</h3>
+      {/* every close so far */}
+      <RunPanel title={HISTORY_TITLE}>
           {m.closes.length === 0 ? (
             <p className="text-sm text-muted-foreground">{NO_HISTORY}</p>
           ) : (
@@ -262,8 +192,7 @@ function MonthBooks({ month: m, mayEdit }: { month: Month; mayEdit: boolean }) {
               ))}
             </ul>
           )}
-        </div>
-      </section>
+      </RunPanel>
 
       {closing && <CloseDialog month={m} pending={close.isPending} error={close.error ? errorMessage(close.error) : null} onConfirm={(note) => close.mutate({ ...where, note })} onClose={() => { if (!close.isPending) { setClosing(false); close.reset() } }} />}
       {reopening && (
@@ -280,6 +209,60 @@ function MonthBooks({ month: m, mayEdit }: { month: Month; mayEdit: boolean }) {
           onClose={() => { if (!reopen.isPending) { setReopening(false); reopen.reset() } }}
         />
       )}
+    </div>
+  )
+}
+
+const RUN_NAME: Record<string, string> = { REGULAR: 'Regular', SETTLEMENT: 'Settlement', BONUS: 'Bonus', SUPPLEMENTARY: 'Supplementary', HELD: 'Held salaries' }
+
+// The month's runs - a company may have dozens of settlements: those not final yet first, then the way to all of them
+function MonthRuns({ month: m }: { month: Month }) {
+  const runs = [...m.runs].sort((a, b) => Number(a.status === 'FINALISED') - Number(b.status === 'FINALISED'))
+  return (
+    <p className="text-xs text-muted-foreground">
+      Runs:{' '}
+      {runs.slice(0, FEW).map((r, i) => (
+        <span key={r.id}>
+          {i > 0 && ' · '}
+          <Link to={`/manage/payroll/${r.id}${r.kind === 'SETTLEMENT' ? '?tab=settlement' : ''}`} className="underline underline-offset-4">{RUN_NAME[r.kind] ?? r.kind} #{r.id}</Link>{' '}
+          {RUN_STATUS[r.status as keyof typeof RUN_STATUS] ?? r.status}
+        </span>
+      ))}
+      {runs.length > FEW && <> · <Link to={`/manage/payroll?month=${monthParam(m.payMonth)}&company=${m.company.id}`} className="underline underline-offset-4">all {count(runs.length)} runs</Link></>}
+    </p>
+  )
+}
+
+// People of the month's books by name, a page at a time, found by name once there is more than one. `cells`: what stands
+// beside each name, in the columns' order; `amounts`: how many of them, from the first, are money
+function BookPeople<T extends { employeeCode: string; name: string }>({ title, columns, widths, amounts = 0, people: all, cells, warns }: { title: string; columns: readonly string[]; widths: readonly string[]; amounts?: number; people: readonly T[]; cells: (person: T) => string[]; warns?: boolean }) {
+  const [search, setSearch] = useState('')
+  const { rows, pager } = usePaged(all.filter((p) => isNamed(p, search)), PAGE, search)
+  if (!all.length) return null
+  return (
+    <div data-list className="scroll-mt-24 space-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className={cn('text-sm font-medium', warns && 'text-warning-ink')}>{title} <span className="ml-1 text-xs font-normal text-muted-foreground tabular-nums">{count(all.length)}</span></h3>
+        {all.length > PAGE && <SearchPill value={search} onChange={setSearch} />}
+      </div>
+      {rows.length ? (
+        <Table aria-label={title} className="run-stack table-fixed text-[13px]">
+          <TableHeader>
+            <TableRow>{columns.map((h, i) => <TableHead key={h} style={{ width: widths[i] }} className={cn(i > 0 && i <= amounts && 'text-right')}>{h}</TableHead>)}</TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((p) => (
+              <TableRow key={p.employeeCode} className="[&>td]:align-top">
+                <TableCell><p className="truncate font-medium">{p.name || p.employeeCode}</p><p className="text-xs text-muted-foreground">{p.employeeCode}</p></TableCell>
+                {cells(p).map((text, i) => <TableCell key={columns[i + 1]} data-label={columns[i + 1]} className={cn('whitespace-normal tabular-nums', i < amounts && 'text-right')}><span className="line-clamp-3 break-words" title={text}>{text}</span></TableCell>)}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : (
+        <p className="py-3 text-sm text-muted-foreground">Nobody matches.</p>
+      )}
+      <RangePager label={`${title} pages`} {...pager} />
     </div>
   )
 }
@@ -307,7 +290,7 @@ function CloseDialog({ month, pending, error, onConfirm, onClose }: { month: Mon
       {error && <p role="alert" className="text-sm text-negative-ink">{error}</p>}
       <DialogFooter>
         <DialogCancel disabled={pending} />
-        <Button variant="gold" disabled={pending} onClick={() => onConfirm(note.trim() || undefined)}>{pending ? 'Closing…' : CLOSE_LABEL}</Button>
+        <Button disabled={pending} onClick={() => onConfirm(note.trim() || undefined)}>{pending ? 'Closing…' : CLOSE_LABEL}</Button>
       </DialogFooter>
     </FormDialog>
   )
