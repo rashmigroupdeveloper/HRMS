@@ -4,7 +4,7 @@ import { ArrowUpRight, Search, SlidersHorizontal, Sun } from 'lucide-react-nativ
 import type { LiveData } from './Live'
 import { ui } from './Workspace'
 import { usePersonal, type useDay } from './Personal'
-import { Rise, Tap, Turn, Unfold } from './Motion'
+import { Rise, Tap, touchSize, Turn, Unfold } from './Motion'
 import { Emblem } from './Festival'
 import { ink, tints, type Tint } from './theme'
 import type { Service } from './Services'
@@ -98,8 +98,8 @@ export function Brief({ day, run, live, tint }: Props) {
   return (
     <View
       style={{
-        marginTop: 12,
-        marginBottom: 2,
+        marginTop: 14,
+        marginBottom: 0,
         backgroundColor: 'white',
         borderRadius: 23,
         paddingHorizontal: 12,
@@ -109,7 +109,7 @@ export function Brief({ day, run, live, tint }: Props) {
     >
       <View style={ui.row}>
         <Tap label="My Day" style={{ flex: 1 }} onPress={() => toggle(!expanded)}>
-          <View style={[ui.inline, { minHeight: 44 }]}>
+          <View style={[ui.inline, { minHeight: touchSize }]}>
             <View style={[ui.round, { backgroundColor: tints[tint][1], width: 38, height: 38 }]}>
               <Sun size={20} color={tints[tint][4]} />
             </View>
@@ -123,12 +123,12 @@ export function Brief({ day, run, live, tint }: Props) {
           </View>
         </Tap>
         <Tap label="Search RashmiOne" onPress={() => run({ page: 'Search' })}>
-          <View style={[ui.round, { backgroundColor: ink }]}>
+          <View style={[ui.round, { width: touchSize, height: touchSize, backgroundColor: ink }]}>
             <Search size={20} color={tints[tint][0]} />
           </View>
         </Tap>
         <Tap label="Preferences" onPress={() => run({ page: 'Preferences' })}>
-          <View style={[ui.round, { backgroundColor: tints[tint][1] }]}>
+          <View style={[ui.round, { width: touchSize, height: touchSize, backgroundColor: tints[tint][1] }]}>
             <SlidersHorizontal size={18} color={tints[tint][4]} />
           </View>
         </Tap>

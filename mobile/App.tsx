@@ -20,7 +20,7 @@ import { fonts, ink, muted, paper, tints } from './theme'
 import { Appearance, palette } from './Appearance'
 import { Sky, useFold } from './Sky'
 import { isPaired, useHomeLayout, useSheet } from './layout'
-import { MotionProvider, useReduced, type Origin, feedback, useScrub,recedeStyle, Rise, Tap, usePush } from './Motion'
+import { MotionProvider, useReduced, type Origin, feedback, touchSize, useScrub,recedeStyle, Rise, Tap, usePush } from './Motion'
 import { Calendar,calendarEntry,attendanceMarks,type Requests } from './Calendar'
 import { Pay } from './Pay'
 import { Member, Team, TeamToday, type Person } from './Team'
@@ -35,6 +35,31 @@ function isTab(name:Section|null): name is Exclude<Destination,'Home'> {
   return name==='Team'||name==='Inbox'||name==='More'
 }
 // The sample calendar, punch timer and balances are device-local, not HRMS records.
+// Keep a single continuous scrub track when it fits. Narrow panes get two independent tracks.
+function WeekRow({ start, count, day, pick, children }: {
+  start: number
+  count: number
+  day: number
+  pick: (index: number) => void
+  children: React.ReactNode
+}) {
+  const selected = day - start
+  const { width, position, bind, dragging } = useScrub(count, selected, (index) => pick(start + index))
+  const { tint } = usePersonal()
+  const slot = width / count
+  return (
+    <View {...bind} style={[s.row, { minHeight: touchSize, ...(Platform.OS === 'web' && { touchAction: 'pan-y' as const }) }]}>
+      {width > 0 && (dragging || (selected >= 0 && selected < count)) && (
+        <Animated.View pointerEvents="none" style={{
+          position: 'absolute', top: 0, bottom: 0, left: 1, width: slot - 2, borderRadius: 28,
+          backgroundColor: tints[tint][0], transform: [{ translateX: Animated.multiply(position, slot) }],
+        }} />
+      )}
+      {children}
+    </View>
+  )
+}
+
 const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
 const records = ['09:02 – 18:12','09:08 · In progress','09:00 – 18:00','09:00 – 18:00','09:00 – 18:00','09:00 – 18:00','Weekly off']
 type Panel = 'Preferences'|'Search'|'Help centre'|'Plan a break'|'Punch In' | 'Punch Out' | 'Preview settings' | 'Appearance'
@@ -72,7 +97,6 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
   const [accent,soft]=tints[tint]
   const [panel,open]=useState<Panel|null>(null)
   const [day,pick]=useState(index)
-  const {width:weekWidth,position:cursor,bind:weekBind}=useScrub(7,day,pick)
   const [desk,setDesk]=useState(false)
   const deskMotion=usePush()
   const openDesk=()=>{transition.current++;setDesk(true)}
@@ -215,7 +239,13 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
       {page:({attendance:'Attendance',leave:'Leave',inbox:'Inbox'} as const)[place]})
   })
   const summary=!former&&<Brief day={briefing} run={run} live={live} tint={tint}/>
-  const {wide,short,rail,top,gutter,hero,overlap,columns,end,laptop}=useHomeLayout()
+  const {wide,short,cover,rail,top,gutter,hero,overlap,columns,end,laptop}=useHomeLayout()
+  const weekSpace=(wide?columns[1]:columns[0])-34
+  const needed=7*Math.max(touchSize,Math.ceil(38*fontScale))
+  const splitWeek=weekSpace+34<needed
+  const weekBleed=splitWeek?0:Math.max(0,(needed-weekSpace)/2)
+  const smallBalance=(wide?columns[1]:columns[0])<380
+  const weekRows=splitWeek?[[0,4],[4,3]]:[[0,7]]
   const sheet=useSheet(540)
   const split=wide&&isPaired(section)
   const {fold,held:standing,toggle}=useFold(wide&&!short)
@@ -250,12 +280,12 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
             <Pressable disabled={short} accessible={!wide} accessibilityRole="button" accessibilityLabel={bookLabel} onPress={()=>{if(Date.now()-swiped.current>300)turnBook()}} style={{flex:1}}/>
           </View>
           <View style={[s.row,{zIndex:2,paddingTop:top+5,paddingLeft:gutter.left,paddingRight:gutter.right}]}>
-            <Pressable disabled={!hasDesk} accessibilityRole={hasDesk?'button':undefined} accessibilityLabel={hasDesk?'Choose workspace':'RashmiOne'} onPress={()=>{feedback();openDesk()}} style={[s.inline,{minHeight:44}]}>
+            <Pressable disabled={!hasDesk} accessibilityRole={hasDesk?'button':undefined} accessibilityLabel={hasDesk?'Choose workspace':'RashmiOne'} onPress={()=>{feedback();openDesk()}} style={[s.inline,{minHeight:touchSize,flexShrink:1}]}>
               <Image source={require('./app-icon.png')} style={s.logo} accessible={false} />
-              <Text style={s.brand}>RashmiOne</Text>
+              <Text style={[s.brand,{flexShrink:1}]} numberOfLines={1} adjustsFontSizeToFit>RashmiOne</Text>
               {hasDesk&&width>=365&&<ChevronRight size={15} color={ink} style={{transform:[{rotate:'90deg'}]}}/>}
             </Pressable>
-            <View style={s.inline}>
+            <View style={[s.inline,width<360&&{gap:4}]}>
               {wide&&!short&&<Tap label={bookLabel} selected={standing} onPress={turnBook}><View style={[s.circle,standing&&{backgroundColor:accent}]}>
                 <BookOpen size={20} color={ink} strokeWidth={1.8}/>
               </View></Tap>}
@@ -274,18 +304,20 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
               </Pressable>}
             </View>
           </View>
-          <Animated.View pointerEvents="none" style={{opacity:fold.interpolate({inputRange:[0,.5,.85,1],outputRange:[wide||laptop?1:0,wide||laptop?1:0,1,1]})}}><Rise><View style={short?{height:44,marginTop:-44,marginLeft:gutter.left+172,marginRight:gutter.right+168,justifyContent:'center'}:{paddingLeft:gutter.left+4,paddingRight:gutter.right+4,marginTop:11,alignItems:'flex-start'}}>
-            <Text style={[s.date,short&&{marginBottom:0}]}>{week[index].toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})}</Text>
-            <View style={short&&{flexDirection:'row',alignItems:'center',gap:6}}><Text style={[s.greeting,width<365&&{fontSize:28,lineHeight:34},short&&s.inlineGreeting]}>{!live||hours<12?'Good morning,':hours<17?'Good afternoon,':'Good evening,'}</Text>
-            <Text style={[s.name,width<365&&{fontSize:36,lineHeight:42},short&&[s.inlineGreeting,{flexShrink:1}]]} numberOfLines={1} adjustsFontSizeToFit>{live?live.me.name.trim().split(/\s+/)[0]:'Anoop'}</Text></View>
-          </View></Rise></Animated.View>
+          <Animated.View pointerEvents="none" style={{opacity:fold.interpolate({inputRange:[0,.5,.85,1],outputRange:[wide||laptop?1:0,wide||laptop?1:0,1,1]})}}><Rise>{cover?<View style={{marginLeft:gutter.left+3,marginRight:gutter.right,marginTop:4}}>
+            <Text style={s.inlineGreeting} numberOfLines={1} adjustsFontSizeToFit>{!live||hours<12?'Good morning, ':hours<17?'Good afternoon, ':'Good evening, '}{live?live.me.name.trim().split(/\s+/)[0]:'Anoop'}</Text>
+          </View>:<View style={short?{height:44,marginTop:-44,marginLeft:gutter.left+172,marginRight:gutter.right+168,justifyContent:'center'}:{paddingLeft:gutter.left,paddingRight:wide?Math.max(gutter.right,width-gutter.left-(width<780?204:244)):gutter.right,marginTop:wide?(hero-top<350?5:17):hero<280?5:11,alignItems:'flex-start'}}>
+            <Text numberOfLines={1} style={[s.date,short&&{marginBottom:0}]}>{week[index].toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})}</Text>
+            <View style={short&&{flexDirection:'row',alignItems:'center',gap:6}}><Text numberOfLines={1} adjustsFontSizeToFit style={[s.greeting,(width<365||hero<290||(wide&&width<780))&&{fontSize:28,lineHeight:34},short&&s.inlineGreeting]}>{!live||hours<12?'Good morning,':hours<17?'Good afternoon,':'Good evening,'}</Text>
+            <Text style={[s.name,(width<365||hero<290||(wide&&width<780))&&{fontSize:36,lineHeight:42},short&&[s.inlineGreeting,{flexShrink:1}]]} numberOfLines={1} adjustsFontSizeToFit>{live?live.me.name.trim().split(/\s+/)[0]:'Anoop'}</Text></View>
+          </View>}</Rise></Animated.View>
         </View>
         <View style={[{paddingLeft:gutter.left,paddingRight:gutter.right,marginTop:-overlap},wide&&{flexDirection:'row',alignItems:'flex-start',justifyContent:'space-between',paddingRight:0}]}>
           <View style={wide&&{width:columns[0]}}>
           <Rise delay={70}><View collapsable={false} ref={v=>{widgets.current.today=v}}>{live?today?<><PunchTimes plan={today.shiftHours&&today.employed&&!today.notTracked?{from:today.shiftHours.startsAt.getTime(),to:today.shiftHours.endsAt.getTime(),start:today.shiftHours.start,end:today.shiftHours.end}:undefined} active={active&&!covered&&!panel} accent={accent} title={work?.cycle.locked?'Day locked':today.notTracked?'Not tracked':today.status==='MISSED_PUNCH'?'Missing punch':work?.overview.trackedDuty?(work.overview.trackedDuty.session?'On tracked duty':'Tracked duty'):work?.overview.mobileSite?.name??'Attendance'} start={today.inAt} end={today.outAt} button={live.button} punch={live.ask} details={()=>expand('today','Attendance')}/></>:former?null:<View style={s.card}><Text style={s.body}>Attendance unavailable</Text><Tap label="Retry" onPress={live.refresh}><Text style={s.body}>Retry</Text></Tap></View>:attendance&&<Shift origin={origin} accent={accent} active={active&&!covered&&!panel} day={attendance}
             details={()=>expand('today','Attendance')} punch={()=>open(action(attendance))}/>}</View></Rise>
           {choices.brief&&summary}
-          <Rise delay={90}><View style={{marginVertical:14}}>
+          <Rise delay={90}><View style={{marginTop:14,marginBottom:wide&&choices.brief?0:14}}>
             <Shortcuts names={pins} tint={tint} measure={(key,v)=>{widgets.current[key]=v}} open={name=>{
               if(isMain(name))expand(name,name)
               else expand(name,'More',undefined,name)
@@ -294,21 +326,25 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
           {!choices.brief&&summary}
           </View>
           <View style={wide&&{width:columns[1],marginRight:end}}>
-          {(!live||work)&&<Rise delay={120}><View collapsable={false} ref={v=>{widgets.current.week=v}} style={s.card}>
+          {(!live||work)&&<Rise delay={120}><View collapsable={false} ref={v=>{widgets.current.week=v}} style={[s.card,splitWeek&&{paddingTop:4,paddingBottom:7},wide&&{minHeight:179+(touchSize-44)*2,justifyContent:'space-between'}]}>
             <View style={[s.row,{flexWrap:'wrap'}]}>
               <Text style={s.heading}>This week</Text>
               <Tap label="Open attendance" onPress={()=>expand('week','Attendance',live?week[day].getTime():14+day)}><View style={s.link}><Text style={s.sub}>{week[0].getUTCDate()} – {week[6].toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})}</Text><ArrowUpRight size={16} color={ink}/></View></Tap>
             </View>
-            <View {...weekBind} style={[s.row,{marginVertical:6,...(Platform.OS==='web'&&{touchAction:'pan-y' as const})}]}>
-              {!!weekWidth && <Animated.View pointerEvents="none" style={{position:'absolute',top:0,bottom:0,left:1,width:weekWidth/7-2,borderRadius:28,backgroundColor:accent,transform:[{translateX:Animated.multiply(cursor,weekWidth/7)}]}}/>}
-              {days.map((d,i)=><Tap key={d} selected={day===i} label={week[i].toLocaleDateString('en-GB',{dateStyle:'full',timeZone:'UTC'})+(live?' · '+(dayName(i)??'Outside cycle'):'')} onPress={()=>pick(i)} style={{flex:1}}>
-                <View style={s.day}>
-                  <Text style={[s.sub,day===i&&{color:ink}]}>{weekWidth && weekWidth < 280*fontScale ? d.slice(0,2) : d}</Text>
+            <View style={{marginVertical:splitWeek?0:6,marginHorizontal:-weekBleed}}>
+              {weekRows.map(([start,count])=><WeekRow key={start} start={start} count={count} day={day} pick={pick}>
+                {Array.from({length:count},(_,n)=>{
+                  const i=start+n
+                  return <Tap key={days[i]} selected={day===i} label={week[i].toLocaleDateString('en-GB',{dateStyle:'full',timeZone:'UTC'})+(live?' · '+(dayName(i)??'Outside cycle'):'')} onPress={()=>pick(i)} style={{flex:1}}>
+                <View style={[s.day,splitWeek&&{paddingVertical:1,gap:0,minHeight:touchSize,justifyContent:'center'}]}>
+                  <Text style={[s.sub,day===i&&{color:ink}]}>{days[i]}</Text>
                   <Text style={[s.number,i===6 && day!==i && {color:muted}]}>{week[i].getUTCDate()}</Text>
                   {live?attendanceMarks(marks[i]?.halves??[marks[i]?.status??'Scheduled',marks[i]?.status??'Scheduled']):<View style={{width:5,height:5,borderRadius:3,backgroundColor:i===0||(i===1&&first)?'#397155':i===4?'#D07F2C':'transparent'}}/>}
-                </View></Tap>)}
+                </View></Tap>
+                })}
+              </WeekRow>)}
             </View>
-            <Rise key={day}><View style={[s.row,{borderTopWidth:1,borderColor:'#EEEDE7',paddingTop:10,flexWrap:'wrap',gap:6}]}>
+            <Rise key={day}><View style={[s.row,{borderTopWidth:1,borderColor:'#EEEDE7',paddingTop:splitWeek?3:10,flexWrap:'wrap',gap:6}]}>
               <View style={[s.inline,{maxWidth:'100%'}]}><Clock3 size={16} color={muted}/><Text style={[s.body,{flexShrink:1}]}>{live?(results[day]?(results[day]?.inAt??'—')+' – '+(results[day]?.outAt??'—'):'Outside cycle'):day===1?punchSummary(attendance!):records[day]}</Text></View>
               <Text style={[s.sub,{flexShrink:1,textAlign:'right'}]}>{live?dayName(day):['Present','Today','General shift','General shift','Leave pending','General shift','Sunday'][day]}</Text>
             </View></Rise>
@@ -316,25 +352,27 @@ function Home({signIn,live}:{signIn:()=>void;live?:LiveData}){
           }
           <Rise delay={155}><View style={[s.row,{gap:12,marginTop:14}]}>
             {(['Leave','Payslips'] as const).map((title,i)=>canShow(title)&&<Tap label={title+' summary'} key={title} style={{flex:1}} onPress={()=>expand(title+' summary',title)}>
-              <Animated.View collapsable={false} ref={v=>{widgets.current[title+' summary']=v}} style={[s.card,{backgroundColor:i?ink:soft,padding:15,gap:7,overflow:'hidden'}]}>
-                <BalanceArt tint={tint} active={active&&!covered&&!panel} pay={!!i}/>
+              <Animated.View collapsable={false} ref={v=>{widgets.current[title+' summary']=v}} style={[s.card,{backgroundColor:i?ink:soft,padding:smallBalance?13:17,paddingBottom:smallBalance?40:17,gap:7,overflow:'hidden',minHeight:wide?150+(touchSize-44):smallBalance?136:114}]}>
+                <BalanceArt compact={smallBalance} tint={tint} active={active&&!covered&&!panel} pay={!!i}/>
                 <View style={s.row}><Text style={[s.body,{color:i?accent:ink}]}>{i?'Latest pay':'Leave left'}</Text><ArrowUpRight size={17} color={i?accent:ink}/></View>
                 <Text numberOfLines={1} adjustsFontSizeToFit style={[s.heading,{color:i?paper:ink}]}>{choices.private?'••••':live?(i?live.slip?.toLocaleDateString('en-GB',{month:'long',timeZone:'UTC'})??'—':live.leave==null?'—':live.leave+' days'):i?'November':'15 days'}</Text>
-                <Text style={[s.sub,{maxWidth:'65%',color:i?paper:muted}]}>{choices.private?'Tap to view':live?(i?'Released payslips':'View balances'):i?'Payslip ready':examples.length+' pending'}</Text>
+                <Text style={[s.sub,{maxWidth:smallBalance?'100%':'65%',color:i?paper:muted}]}>{choices.private?'Tap to view':live?(i?'Released payslips':'View balances'):i?'Payslip ready':examples.length+' pending'}</Text>
               </Animated.View>
             </Tap>)}
           </View></Rise>
-          {!former&&<Tap label="Edit Home shortcuts" onPress={()=>{offsets.current.More=0;go('More');editHome(true)}}><View style={[s.row,{marginTop:14,padding:14,backgroundColor:'white',borderRadius:22}]}>
+          </View>
+        </View>
+        <View style={{paddingLeft:gutter.left,paddingRight:end,marginTop:14,gap:10,flexDirection:wide?'row':'column',justifyContent:'space-between'}}>
+          {!former&&<Tap style={wide?{width:columns[0]}:undefined} label="Edit Home shortcuts" onPress={()=>{offsets.current.More=0;go('More');editHome(true)}}><View style={[s.row,s.setting]}>
             <View style={s.inline}><LayoutGrid size={18} color={ink}/><Text style={s.body}>Edit Home shortcuts</Text></View>
             <ChevronRight color={ink} size={17}/>
           </View></Tap>}
-          <Tap label="Choose colour tint" onPress={()=>go('Appearance')}><View style={[s.row,{paddingHorizontal:6,minHeight:62}]}>
+          <Tap style={wide?{width:columns[1]}:undefined} label="Choose colour tint" onPress={()=>go('Appearance')}><View style={[s.row,s.setting]}>
             <View style={s.inline}><Palette color={ink} size={18}/><Text style={s.body}>Colour tint</Text></View>
             <View style={s.inline}><Animated.View style={{width:16,height:16,borderRadius:8,backgroundColor:accent}}/><Text style={s.sub}>{tint}</Text><ChevronRight color={ink} size={16}/></View>
           </View></Tap>
-          <Text style={[s.sub,{textAlign:'center'}]}>{live?live.me.employeeCode:'RashmiOne preview · Sample records only'}</Text>
-          </View>
         </View>
+        <Text style={[s.sub,{textAlign:'center',marginTop:14,paddingLeft:gutter.left,paddingRight:end}]}>{live?live.me.employeeCode:'RashmiOne preview · Sample records only'}</Text>
       </Animated.ScrollView>
       </Animated.View>
       {profile && <Animated.View style={[StyleSheet.absoluteFill,recedeStyle(stage)]} pointerEvents={section?'none':'auto'} accessibilityElementsHidden={!!section} importantForAccessibility={section?'no-hide-descendants':'auto'}>
@@ -417,7 +455,7 @@ const s=StyleSheet.create({
   canvas:{flex:1,alignItems:'center',backgroundColor:'#E9E6DE'},
   row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
   inline:{flexDirection:'row',alignItems:'center',gap:8},
-  circle:{width:44,height:44,borderRadius:24,backgroundColor:'#FFFFFFBA',alignItems:'center',justifyContent:'center'},
+  circle:{width:touchSize,height:touchSize,borderRadius:24,backgroundColor:'#FFFFFFBA',alignItems:'center',justifyContent:'center'},
   newDot:{position:'absolute',top:11,right:12,width:8,height:8,borderRadius:5,borderWidth:1.2,borderColor:'white',backgroundColor:'#F08040'},
   logo:{width:34,height:34,borderRadius:9},
   brand:{fontSize:17,fontFamily:fonts.heavy,letterSpacing:-.95,color:ink},
@@ -429,7 +467,8 @@ const s=StyleSheet.create({
   heading:{fontSize:21,fontFamily:fonts.bold,color:ink,letterSpacing:-.9},
   body:{fontFamily:fonts.bold,fontSize:14,color:ink,letterSpacing:-.28},
   sub:{fontSize:12,color:muted,fontFamily:fonts.medium},
-  link:{flexDirection:'row',alignItems:'center',gap:6,minHeight:44},
+  link:{flexDirection:'row',alignItems:'center',gap:6,minHeight:touchSize},
+  setting:{paddingHorizontal:16,minHeight:52,backgroundColor:'white',borderRadius:22},
   day:{borderRadius:24,gap:3,marginHorizontal:1,paddingVertical:7,alignItems:'center'},
   number:{color:ink,fontFamily:fonts.heavy,fontSize:16},
   backdrop:{flex:1,backgroundColor:'rgba(25,23,20,.43)',justifyContent:'flex-end',alignItems:'center'},

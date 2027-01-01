@@ -2635,14 +2635,11 @@ Built: a switch per kind of e-mail (the approval notices per request type), the 
 
 ## Mobile Home on foldables and tablets (built 2026-12-23, first version)
 
-- [ ] **Try it on real devices:** frame rate, battery and memory of the pop-up landscape (up to about 25 small moving parts), rotation, large text, VoiceOver /
-  TalkBack. Checked only in a desktop browser so far, as are the panels
-  that open by height on the HR and self-service pages (`Unfold` runs on the JS thread). Until 2026-12-24 these never opened on a phone
-  (Directory's arrow): the browser hid it, so try each one. Needs a new native build and a phone, a tablet and a foldable.
+- [ ] **Physical device checks (2026-12-30).** Measure frame pacing, touch latency, battery and memory with scenery
+  running. Check large text, VoiceOver, TalkBack and interrupting `Unfold` on HR and self-service pages. Native panels
+  use layout transitions and a native fade. Browser results cannot establish hardware performance.
 - [ ] **Read a document on a real phone:** a PDF opens in the right half in desktop Chrome, which uses the browser's own viewer
   (2026-12-24). The app's viewer on iPhone and Android, and photos, are not tried.
-- [ ] **Follow the hinge:** feed the device's hinge angle to `fold` in `mobile/Sky.tsx`. Today the book opens when the
-  screen becomes wide, or on a tap. Waits for a native module (the user's approval) and Xcode 27.1 for iPhone Duo.
-- [ ] **Half-folded postures:** laptop (view above the fold, controls below) and tent. Two columns avoid a fold that runs
-  down the screen; on iPhone Duo held upright the fold runs across it, and content still scrolls over it. Needs the hinge
-  angle, so it waits with the item above.
+- [ ] **Fold posture checks (2026-12-30).** Angle-driven scenery, book-side sheets and tabletop controls use
+  `expo-hinge`. Verify real hinges, tent mode, rotation, keyboard and the Duo system strip. The module does not
+  expose hinge bounds or orientation, so check the window-based direction on devices with unusual aspect ratios.

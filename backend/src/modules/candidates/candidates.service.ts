@@ -541,6 +541,17 @@ function atsProgressStatus(row: AtsProgressRow) {
   return 'DRAFT'
 }
 
+export async function getAtsVacancyProgress(approvedPositionId: number, approvalReference: string) {
+  const viewer = await accountsService.resolveAtsBridgeUser()
+  assertAccess(viewer.access, 'ONBOARDING', 'READ')
+  return prisma.$transaction(async (tx) => {
+    const observedAt = new Date().toISOString()
+    const position = await approvedPositionsService.getPositionFor(viewer, approvedPositionId, 'READ', tx)
+    if (position.approvalReference !== approvalReference) throw new ORPCError('NOT_FOUND', { message: 'ATS vacancy not found' })
+    return { approvedPositionId, approvalReference, observedAt, capacity: await approvedPositionsService.getAtsCapacity(viewer, approvedPositionId, tx) }
+  }, { isolationLevel: 'RepeatableRead' })
+}
+
 export async function getAtsProgress(selectionId: string) {
   const viewer = await accountsService.resolveAtsBridgeUser()
   assertAccess(viewer.access, 'ONBOARDING', 'READ')

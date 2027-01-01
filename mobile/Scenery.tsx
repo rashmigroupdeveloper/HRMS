@@ -50,7 +50,7 @@ export type Actor = {
   art?: ReactNode
 }
 export type Plane = { art: ReactNode; actors?: Actor[] }
-export type World = { back: ReactNode; planes: Plane[]; ground: [string, string]; water?: boolean }
+export type World = { back: ReactNode; planes: Plane[]; ground: [string, string]; water?: boolean; banks?: (y: number) => [number, number] }
 
 type P = [number, number]
 type Tones = (typeof tints)[Tint]
@@ -371,6 +371,18 @@ function marigold(t: Tones): World {
   return {
     ground: [blend(light, pale, 0.45), light],
     water: true,
+    // Continue the visible shoreline onto the paper at the actual crop, including shallow landscapes.
+    banks: (y) => {
+      const edge = (from: number, to: number) => {
+        for (let i = 0; i < 12; i++) {
+          const x = (from + to) / 2
+          if (heightAt(shore, x) < y) from = x
+          else to = x
+        }
+        return to
+      }
+      return [edge(-EDGE, 600), edge(1200 + EDGE, 600)]
+    },
     back: <><Air id="Ma" tones={t} sun={sun} /><Sun at={sun} /></>,
     planes: [
       {

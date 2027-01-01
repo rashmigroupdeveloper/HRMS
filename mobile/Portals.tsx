@@ -1,7 +1,7 @@
 import { Animated, View, Text } from 'react-native'
 import { ArrowUpRight, ChevronsUpDown, Palette, Search, SlidersHorizontal, LifeBuoy } from 'lucide-react-native'
 import Svg, { Circle, Path, Rect, G } from 'react-native-svg'
-import { Tap, useFloat } from './Motion'
+import { touchSize, Tap, useFloat } from './Motion'
 import { ui } from './Workspace'
 import { ink, paper, tints, type Tint } from './theme'
 
@@ -83,7 +83,7 @@ export function MorePass({
             {!former && (
               <Tap label="Profile" onPress={() => open('Profile')}>
                 <View
-                  style={[ui.inline, { backgroundColor: a, paddingHorizontal: 13, height: 39, borderRadius: 22 }]}
+                  style={[ui.inline, { backgroundColor: a, paddingHorizontal: 13, height: touchSize, borderRadius: 22 }]}
                 >
                   <Text style={ui.body}>Profile</Text>
                   <ArrowUpRight size={16} color={ink} />
@@ -91,7 +91,7 @@ export function MorePass({
               </Tap>
             )}
             <Tap label="Appearance" onPress={() => open('Appearance')}>
-              <View style={[ui.round, { height: 39, width: 39, backgroundColor: '#FFFFFF24' }]}>
+              <View style={[ui.round, { height: touchSize, width: touchSize, backgroundColor: '#FFFFFF24' }]}>
                 <Palette size={18} color={a} />
               </View>
             </Tap>
@@ -141,7 +141,7 @@ export function MorePass({
   )
 }
 
-export function BalanceArt({ tint, active, pay }: ArtProps & { pay: boolean }) {
+export function BalanceArt({ tint, active, pay, compact }: ArtProps & { pay: boolean; compact: boolean }) {
   const [a, s, l, m, d, k] = tints[tint]
   const wind = useFloat(pay ? 3500 : 4300, active)
   return (
@@ -149,12 +149,12 @@ export function BalanceArt({ tint, active, pay }: ArtProps & { pay: boolean }) {
       pointerEvents="none"
       style={{
         position: 'absolute',
-        bottom: -6,
-        right: -5,
+        bottom: compact ? 3 : 6,
+        right: compact ? 9 : 12,
         transform: [{ translateY: Animated.multiply(wind, -5) }],
       }}
     >
-      <Svg width={72} height={55} viewBox="0 0 72 55">
+      <Svg width={compact ? 48 : 72} height={compact ? 37 : 55} viewBox="0 0 72 55">
         {pay ? (
           <G transform="rotate(-14 40 30)">
             {[m, l, s].map((c, i) => (

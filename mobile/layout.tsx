@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useRef, type ComponentRef, type ReactNode, type RefObject } from 'react'
 import {
-  AccessibilityInfo,
   Animated,
   Easing,
   ScrollView,
@@ -10,6 +9,7 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { touchSize, useReduced } from './Motion'
 import { usePosture } from './Hinge'
 import { paper } from './theme'
 
@@ -55,9 +55,9 @@ export function useDialogSide(edge: number) {
   const { width, height } = useWindowDimensions()
   const { left, right } = useSafeAreaInsets()
   const { wide } = useWide()
-  const { laptop } = usePosture()
+  const { laptop, book } = usePosture()
   return {
-    paddingLeft: wide ? (width + FOLD) / 2 : edge + left,
+    paddingLeft: !laptop && (wide || (book && width >= 600)) ? (width + FOLD) / 2 : edge + left,
     paddingRight: edge + right,
     // Half open on a table, the questions are answered on the half that lies flat.
     ...(laptop && { paddingTop: height / 2 + FOLD }),
@@ -68,10 +68,10 @@ export function useDialogSide(edge: number) {
 export function useSheet(limit: number) {
   const { width, height } = useWindowDimensions()
   const { right } = useSafeAreaInsets()
-  const { wide } = useWide()
   const { space } = useStrip()
-  const { hinged, laptop } = usePosture()
-  const beside = wide && hinged && width > height
+  const { book, laptop } = usePosture()
+  // Text scaling can collapse the page to one column while a vertical crease still divides the window.
+  const beside = book && width >= 600
   const side = beside ? { paddingLeft: (width + FOLD) / 2, paddingRight: right } : space
   return {
     side,
@@ -97,12 +97,12 @@ export function useLeaf(page: unknown) {
   const gain = air && !laptop ? air - 14 : 0
   const raised = useRef(false)
   const lift = useRef(new Animated.Value(0)).current
-  const still = useRef(false)
+  const reduced = useReduced()
+  const still = useRef(reduced)
   useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then((on) => (still.current = on)).catch(() => {})
-    const change = AccessibilityInfo.addEventListener('reduceMotionChanged', (on) => (still.current = on))
-    return () => change.remove()
-  }, [])
+    still.current = reduced
+    if (reduced) lift.setValue(raised.current ? 1 : 0)
+  }, [reduced, lift])
   const raise = useRef((up: boolean) => {
     if (raised.current === up) return
     raised.current = up
@@ -219,22 +219,37 @@ export function useHomeLayout() {
   const { width, height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const top = Math.max(insets.top, 16)
-  const gutter = useGutter(1110)
+  const gutter = useGutter(1110, 13, width >= 600 && width < 700 ? 13 : 19)
   const { wide, rail, room } = useWide()
   const { laptop } = usePosture()
   // A phone on its side: the greeting moves up beside the logo and the horizon is low.
   const short = wide && height < 500
+  // Leave room above the floating dock for both punch times on a square cover and shortcuts on a small phone.
+  const cover = !wide && !laptop && height < 500
+  const bottom = Math.max(insets.bottom, 14)
+  // On phones tall enough for the whole week, leave its status line clear of the dock.
+  const available = height - bottom
+  const phoneHero = available >= 770
+    ? Math.max(top + 238, Math.min(top + 296, available - 544 - (touchSize - 44) * 4))
+    : Math.max(top + 230, Math.min(top + 296, available - 360 - (touchSize - 44) * 3))
+  // Reserve the main cards, settings and account caption above the floating dock.
+  // The cards overlap the hero by the same 64 points the dock occupies.
+  const rows = 179 + 14 + 150 + 14 + 52 + 14 + 18 + 16 + (touchSize - 44) * 4
+  const wideHero = Math.min(
+    top + Math.round(Math.min(410, Math.max(300, height * 0.42))),
+    Math.max(top + 298, available - rows),
+  )
   const hero = laptop
     ? // The landscape stands on the upper half; the first cards start below the fold.
       Math.round(height / 2) + FOLD + 64
     : short
     ? top + 134
     : wide
-      ? top + Math.round(Math.min(410, Math.max(300, Math.min(width * 0.36, height * 0.45))))
+      ? wideHero
       : // The cover of a flip phone is nearly square: less sky, so the punch times clear the tab bar.
-        top + (height < 500 ? 246 : 296)
+        cover ? Math.max(top + 148, Math.min(top + 246, available - 156)) : phoneHero
   const end = Math.max(gutter.right, room ? room + insets.right : 0)
   const half = (width - FOLD) / 2
   const columns = wide ? [half - gutter.left, half - end] : [width - gutter.left - gutter.right, 0]
-  return { wide, short, rail, laptop, top, gutter, end, hero, overlap: short ? 26 : 64, columns }
+  return { wide, short, cover, rail, laptop, top, gutter, end, hero, overlap: short ? 26 : 64, columns }
 }
