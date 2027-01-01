@@ -12,6 +12,7 @@ import type { LineRow, PaySource } from '../calculation/calculation.repository.j
 import * as daysService from '../days/days.service.js'
 import * as deductionsService from '../deductions/deductions.service.js'
 import type { ComponentInfo } from '../deductions/deductions.service.js'
+import * as heldRepository from '../held/held.repository.js'
 import * as outsideRepository from '../outside/outside.repository.js'
 import * as peopleService from '../people/people.service.js'
 import * as settlementsRepository from '../settlements/settlements.repository.js'
@@ -50,6 +51,11 @@ import type { RecoverInput } from './arrears.schema.js'
 //   difference paid like any arrear - only months approved in this HRMS can be: a change starting before the company's first
 //   approved run is listed (OLDER, no month - a month paid before the HRMS), and so is an older month that cannot be worked
 //   out again now (OLDER with the month: unverified, or its attendance open - taken once, so HR handles it by hand).
+// - A salary HR held back whole (the user, 2026-12-31): the month was approved without the person, so it had nothing - all
+//   of it is paid here once they are released, however old: the days and salary from today's records, the inputs typed for
+//   them in that month (its deductions too, but no income tax). Nothing for a month a run of its own pays (payroll/held,
+//   whatever its status), and nothing at all for someone still held in the run being worked out. A held month that comes
+//   to nothing is written as a line of 0, so it is known to be settled.
 
 type Day = { date: Date; firstHalf: PayClass; secondHalf: PayClass }
 type Pay = { heldFor: PayHold[]; lines: { salaryComponentId: number; amount: number }[] }
@@ -112,6 +118,8 @@ type Job = {
   oldDays: Day[]
   next: PaySource | undefined
   nextDays: Day[]
+  // held out of the month (its inputs are in `next`)
+  held: boolean
   // the month's own: ESIC coverage, work location and employment type (never raising arrears by themselves)
   esicCovered: boolean | undefined
   workLocationId: number | null
@@ -121,10 +129,12 @@ type Job = {
 // The arrears a draft run pays (its lines - by the person's id in this run), what it lists instead, and each person's
 // arrears totals for this month's TDS and the half-of-wages check. Inside the caller's transaction; the caller found the
 // run with whole-company Payroll scope and may change it.
+// `leftOut`: the employees HR holds back whole in this run - nothing is paid or listed for them.
 // Stage 7, settlements (approved by the user 2026-11-29): a person is in one run of a pay month - a leaver settled in a
 // month is in their settlement run, not the regular one. So an earlier settlement run is compared for its own leaver only,
 // a regular month without the leavers settled in it; and a settlement being worked out pays (and lists) only its leaver's.
-export async function workOutArrears(run: { id: number; kind: PayrollRunKind; company: { id: number }; payMonth: Date }, current: { id: number; employeeId: number }[], shared: Shared, engine: Engine, tx: DbClient) {
+// A run of held salaries (2026-12-31) is the same: its own people only, both ways.
+export async function workOutArrears(run: { id: number; kind: PayrollRunKind; company: { id: number }; payMonth: Date }, current: { id: number; employeeId: number }[], leftOut: Set<number>, shared: Shared, engine: Engine, tx: DbClient) {
   const lines: ArrearLine[] = []
   const notes: NoteRow[] = []
   const perPerson = new Map<number, PersonArrears>()
@@ -134,6 +144,8 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
   const windowStart = addMonths(run.payMonth, -arrearsMonths)
   const months: Month[] = all.filter((r) => r.payMonth >= windowStart).map((r) => ({ run: r, ...peopleService.payPeriodOf(r) }))
   const personOf = new Map(current.map((p) => [p.employeeId, p.id]))
+  const monthOf = new Map(all.map((r) => [r.id, r.payMonth]))
+  const heldOut = await heldRepository.listOf({ companyId, beforeMonth: run.payMonth }, tx)
 
   // salary changes starting before the look-back, made since the company's last approved run was last worked out (that run
   // took the ones before) - so each is taken by the run after it, not by every later run (2026-12-12: no time limit). Each
@@ -141,13 +153,25 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
   // by run); a change starting before the company's first approved run also lists the months paid before the HRMS (OLDER)
   const older = all.filter((r) => r.payMonth < windowStart)
   const extra = new Map<number, Set<number>>()
-  const last = all.reduce<(typeof all)[number] | null>((l, r) => (r.finalisedAt && (!l || r.finalisedAt > l.finalisedAt!) ? r : l), null)
-  const since = last && (last.computedAt ?? last.finalisedAt)
+  // (a run of its own - a settlement, held salaries - takes only its people's changes, so the regular runs decide; whoever
+  // was held out of the last ones: since the last regular run that had them)
+  const latestOf = (runs: typeof all) => runs.reduce<(typeof all)[number] | null>((l, r) => (r.finalisedAt && (!l || r.finalisedAt > l.finalisedAt!) ? r : l), null)
+  const takenAt = (r: (typeof all)[number] | null) => r && (r.computedAt ?? r.finalisedAt)
+  const regular = all.filter((r) => r.kind === 'REGULAR')
+  const since = takenAt(latestOf(regular) ?? latestOf(all))
   if (since && current.length) {
+    const bySince = new Map<number, number[]>()
+    for (const { employeeId } of current) {
+      const missed = new Set(heldOut.filter((h) => h.employeeId === employeeId).map((h) => h.run.id))
+      const own = missed.size ? takenAt(latestOf(regular.filter((r) => !missed.has(r.id)))) ?? new Date(0) : since
+      bySince.set(own.getTime(), [...(bySince.get(own.getTime()) ?? []), employeeId])
+    }
     const cutoff = months[0]?.from ?? peopleService.payPeriodOf(older.at(-1)!).to
     const firstFrom = peopleService.payPeriodOf(all[0]!).from
     const listed = new Set<number>()
-    for (const change of await employeesService.listSalaryChanges(current.map((p) => p.employeeId), cutoff, since, tx)) {
+    const changes = []
+    for (const [time, employeeIds] of bySince) changes.push(...(await employeesService.listSalaryChanges(employeeIds, cutoff, new Date(time), tx)))
+    for (const change of changes) {
       if (listed.has(change.employeeId)) continue
       const beforeHrms = change.effectiveFrom < firstFrom
       const affected = older.filter((r) => peopleService.payPeriodOf(r).to >= change.effectiveFrom)
@@ -162,8 +186,11 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
       }
     }
   }
+  // (a month someone was held out of is owed to them whatever its age, until something pays it)
+  const olderIds = new Set(older.map((r) => r.id))
+  for (const h of heldOut) if (olderIds.has(h.run.id) && personOf.has(h.employeeId)) extra.set(h.run.id, (extra.get(h.run.id) ?? new Set<number>()).add(h.employeeId))
   const olderMonths: Month[] = older.filter((r) => extra.has(r.id)).map((r) => ({ run: r, ...peopleService.payPeriodOf(r) }))
-  if (!months.length && !olderMonths.length) return { lines, notes, perPerson }
+  if (!months.length && !olderMonths.length) return { lines, notes, perPerson, monthOf }
 
   // today's records over the look-back, read once - and over the older months of the people worked out again there alone
   const sources = months.length ? await employeesService.listForPayrollRun(companyId, months[0]!.from, months.at(-1)!.to, null, tx) : []
@@ -198,15 +225,17 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
   })
 
   // who to work out again, month by month (a note about a whole month names the leaver when a settlement is worked out)
-  const ownOnly = run.kind === 'SETTLEMENT'
-  const monthNoteFor = ownOnly ? (current[0]?.employeeId ?? null) : null
+  const ownOnly = run.kind === 'SETTLEMENT' || run.kind === 'HELD'
+  const monthNoteFor = run.kind === 'SETTLEMENT' ? (current[0]?.employeeId ?? null) : null
   const settledIn = await settlementsRepository.listSettledIn(companyId, [...new Set(toDo.filter((m) => m.run.kind === 'REGULAR').map((m) => m.run.payMonth.getTime()))].map((t) => new Date(t)), tx)
+  const apartIn = await heldRepository.listApartIn(companyId, [...new Set(toDo.map((m) => m.run.payMonth.getTime()))].map((t) => new Date(t)), tx)
   // whoever was paid outside HRMS in a month has nothing of it owed here, also once HRMS pays them again (2026-12-31)
   const outsideIn = await outsideRepository.outsideIn([...new Set(toDo.map((m) => m.run.payMonth.getTime()))].map((t) => new Date(t)), tx)
   const jobs: Job[] = []
   for (const month of toDo) {
     const id = month.run.id
-    const settlementMonth = month.run.kind === 'SETTLEMENT'
+    // a settlement, or held salaries paid in a run of their own: compared for its own people
+    const ownMonth = month.run.kind !== 'REGULAR'
     // a month older than the look-back: only the people whose salary changed in it (2026-12-12) - taken once, so a month
     // that cannot be worked out again now lists them for HR (OLDER) instead of waiting
     const only = extra.get(id)
@@ -226,18 +255,28 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
     if (!lock.locked) {
       // (an earlier settlement took its leaver's days before the lock - compared once the month is locked; nothing to say to
       // anyone else meanwhile)
-      if (!settlementMonth) notes.push({ employeeId: monthNoteFor, forRunId: id, reason: 'MONTH_OPEN', amount: null })
+      if (!ownMonth) notes.push({ employeeId: monthNoteFor, forRunId: id, reason: 'MONTH_OPEN', amount: null })
       continue
     }
     // locked again after the month was approved (or locked after a settlement took the days): anyone's days may differ
     const relocked = lock.lockedAt !== null && month.run.computedAt !== null && lock.lockedAt > month.run.computedAt
     const oldOf = new Map((await calculationRepository.listHistoricalPaySources(id, tx)).map((s) => [s.employeeId, s]))
-    // today's records of the month's people: a settlement run's leaver alone; a regular month without the leavers settled in it
-    const settled = settlementMonth ? null : (settledIn.get(month.run.payMonth.getTime()) ?? new Set<number>())
+    // whoever was held out of the month had nothing of it: only what was typed for them is kept from its copy - and nobody a
+    // run of its own pays the month to (whatever its status: it is not paid twice)
+    const apart = ownMonth ? new Set<number>() : apartIn.get(month.run.payMonth.getTime())!
+    const heldInputs = new Map<number, PaySource['inputs']>()
+    for (const [e, source] of oldOf) {
+      if (source.manualHoldReason === null) continue
+      oldOf.delete(e)
+      if (!apart.has(e)) heldInputs.set(e, source.inputs)
+    }
+    // today's records of the month's people: a settlement run's leaver alone (or a held-salaries run's people); a regular month
+    // without the leavers settled in it
+    const settled = ownMonth ? null : (settledIn.get(month.run.payMonth.getTime()) ?? new Set<number>())
     const nextOf = new Map(
       peopleService
         .buildPeople(companyId, month.from, month.to, only ? olderSources : sources)
-        .filter((p) => (settled ? !settled.has(p.employeeId) && (oldOf.has(p.employeeId) || !outsideIn.get(month.run.payMonth.getTime())!.has(p.employeeId)) : oldOf.has(p.employeeId)))
+        .filter((p) => (settled ? !settled.has(p.employeeId) && !apart.has(p.employeeId) && (oldOf.has(p.employeeId) || !outsideIn.get(month.run.payMonth.getTime())!.has(p.employeeId)) : oldOf.has(p.employeeId)))
         .map((p) => [p.employeeId, p]),
     )
     // (and anyone with arrears already paid for the month: a raise taken back entirely makes the copy match again, yet what
@@ -245,8 +284,10 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
     const candidates = [...new Set([...oldOf.keys(), ...nextOf.keys()])].filter((e) => {
       const old = oldOf.get(e)
       const next = nextOf.get(e)
-      // a settlement being worked out: its leaver's arrears only
+      // a settlement being worked out: its leaver's arrears only (held salaries: its people's)
       if (ownOnly && !personOf.has(e)) return false
+      // held back whole in this run too: nothing now
+      if (leftOut.has(e)) return false
       // an older month: its changed people only
       if (only && !only.has(e)) return false
       // a settlement without salary days (the month after the leaving month): no salary to compare
@@ -274,7 +315,8 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
         employeeId: e,
         old,
         oldDays: oldDays.get(e) ?? [],
-        next: next ? asPaySource(e, next.segments, old?.inputs ?? []) : undefined,
+        next: next ? asPaySource(e, next.segments, old?.inputs ?? heldInputs.get(e) ?? []) : undefined,
+        held: heldInputs.has(e),
         nextDays: nextDays.get(e) ?? [],
         esicCovered: old ? esic.has(e) : undefined,
         workLocationId: last.workLocationId,
@@ -282,7 +324,7 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
       })
     }
   }
-  if (!jobs.length) return { lines, notes, perPerson }
+  if (!jobs.length) return { lines, notes, perPerson, monthOf }
 
   const facts = new Map((await employeesService.listPayrollFacts([...new Set(jobs.map((j) => j.employeeId))], toDo.at(-1)!.to, tx)).map((f) => [f.id, f]))
   const none: Pay = { heldFor: [], lines: [] }
@@ -299,9 +341,11 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
     }
     const stateCode = job.workLocationId === null ? undefined : (shared.stateOf.get(job.workLocationId) ?? null)
     const ctx: deductionsService.Context = { from: month.from, to: month.to, payMonth: month.run.payMonth, settings: shared.settings, components: shared.componentInfo, roleComponent: shared.roleComponent, arrears: true }
+    // (deductions typed for a month never change it - except the ones of a month nothing was taken for yet)
+    const typed = job.held ? job.next!.inputs.filter((i) => i.kind === 'DEDUCTION' && shared.componentInfo.get(i.salaryComponentId)?.statutoryRole !== 'INCOME_TAX') : []
     const personWith = (earnings: Pay['lines']): deductionsService.Person => ({
       earnings,
-      deductionInputs: [],
+      deductionInputs: typed,
       employmentType: job.employmentType,
       stateCode,
       monthlyTaxable: 0,
@@ -335,7 +379,12 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
     }
     const was = byComponent(hadEarnings, oldDeductions.lines)
     const now = byComponent(nextPay.lines, nextDeductions.lines)
-    const difference = differenceOf(was, now, (componentId) => shared.componentInfo.get(componentId)?.kind)
+    const kindOf = (componentId: number) => shared.componentInfo.get(componentId)?.kind
+    const difference = differenceOf(was, now, kindOf)
+    // a held month that comes to nothing: a line of 0 says it is settled
+    if (job.held && !paidEarnings.length && nextPay.lines.length && !difference.lines.some((l) => kindOf(l.salaryComponentId) === 'EARNING')) {
+      difference.lines.unshift({ salaryComponentId: nextPay.lines[0]!.salaryComponentId, was: 0, now: 0, amount: 0 })
+    }
     if (!difference.lines.length) continue
     if (difference.overpaid) {
       notes.push({ employeeId: job.employeeId, forRunId: month.run.id, reason: 'OVERPAID', amount: -difference.earnings })
@@ -376,7 +425,7 @@ export async function workOutArrears(run: { id: number; kind: PayrollRunKind; co
     }
     perPerson.set(personId, totals)
   }
-  return { lines, notes: await lessRecovering(notes, tx), perPerson }
+  return { lines, notes: await lessRecovering(notes, tx), perPerson, monthOf }
 }
 
 // The overpaid months less what is already being recovered of them (requested, running or done - 2026-12-09): only the

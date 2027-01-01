@@ -29,7 +29,7 @@ const HOLD: Record<PayHold, string> = {
   NO_COMPONENT: 'a statutory component missing',
   OVER_HALF: 'deductions over half the wages',
   TAX_TO_TYPE: 'TDS to type',
-  MANUAL_HOLD: 'manual salary hold',
+  MANUAL_HOLD: 'salary held back by HR',
 }
 const sum = (amounts: number[]) => fromPaise(amounts.reduce((total, a) => total + toPaise(a), 0))
 

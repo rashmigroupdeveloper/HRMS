@@ -10,8 +10,9 @@
 // facts, not recalculated from mutable cycle settings. No employee amounts or payment actions in Stage 1.
 // Stage 7 (approved by the user 2026-11-29): a run is the company's REGULAR run of the month (one per company and month -
 // the partial unique index payroll_runs_one_regular) or one leaver's final SETTLEMENT (PayrollSettlement), which keeps its
-// month's pay period dates so a day is worth the same in both. A person is in one run of a pay month: the regular run
-// leaves out a leaver whose settlement is in that month.
+// month's pay period dates so a day is worth the same in both. A person is paid by one run of a pay month: the regular run
+// leaves out a leaver whose settlement is in that month, and someone whose whole salary HR held (they stay in it, unpaid,
+// with why - manualHoldReason); a HELD run pays such people later (the user, 2026-12-31).
 model PayrollRun {
   id Int @id @default(autoincrement())
   companyId Int @map("company_id")
@@ -90,6 +91,9 @@ enum PayrollRunKind {
   BONUS
   // off-cycle supplementary adjustment run; pays entered items with TDS & wage-cap checks
   SUPPLEMENTARY
+  // the month's salary of people held out of its approved regular run, paid later in a run of their own - worked out,
+  // approved, put on a payslip and deposited like the regular run (the user, 2026-12-31)
+  HELD
 
   @@map("payroll_run_kind")
 }
@@ -166,6 +170,9 @@ model PayrollRunEmployee {
   // force on 26 Feb 2027").
   heldFor          PayHold[] @default([]) @map("held_for")
   heldNote         String?   @map("held_note")
+  // HR held the whole salary (the user, 2026-12-31): the run goes ahead without them - no pay is worked out for them here -
+  // until HR releases them; then the next regular run, or a HELD run of the month, pays it. The hold is copied to the next
+  // month's draft with who placed it and when. (Only the payment held: a PayrollPaymentHold - the pay is worked out.)
   manualHoldReason String?   @map("manual_hold_reason")
   manualHeldById   Int?      @map("manual_held_by_id")
   manualHeldAt     DateTime? @map("manual_held_at") @db.Timestamptz(3)
@@ -1145,8 +1152,9 @@ model PayrollPayment {
   @@map("payroll_payments")
 }
 
-// A person's pay of a run held back (left out of batches) with a reason, until it is released. At most one open hold per
-// person (a partial unique index in the migration); released holds stay as the record.
+// A person's pay of a run held back (left out of batches) with a reason, until it is released - placed on Salary payments
+// once the run is approved, or while it is a draft (the user, 2026-12-31). At most one open hold per person (a partial
+// unique index in the migration); released holds stay as the record.
 model PayrollPaymentHold {
   id                   Int       @id @default(autoincrement())
   payrollRunEmployeeId Int       @map("payroll_run_employee_id")

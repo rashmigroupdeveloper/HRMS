@@ -28,6 +28,9 @@ import * as statutoryService from './statutory/statutory.service.js'
 import type { CreateInput, ListInput, SendInput } from './payroll.schema.js'
 
 const noOffCycleEarnings = 'Enter earnings for at least one person before sending this off-cycle run'
+// everyone's whole salary is held back: there is nothing to approve
+const everyoneHeld = "Everyone's salary in this run is held - release someone first"
+const nobodyLeft = (pay: { workedOut: number; held: number; again: number; leftOut: number }) => pay.leftOut > 0 && !pay.workedOut && !pay.held && !pay.again
 
 // EPS membership of someone joining PF on `onDate` with this monthly breakup (a trainee's move into probation, the user
 // 2026-12-12): the EPS rule (statutoryService.epsMembership) with the dated Statutory settings and the components marked
@@ -105,7 +108,21 @@ export async function getSetup(viewer: CurrentUser, { payMonth }: { payMonth: Da
 export async function listRuns(viewer: CurrentUser, input: ListInput) {
   assertAccess(viewer.access, 'PAYROLL', 'READ')
   const scope = wholeCompanyScopeOf(viewer, 'PAYROLL')
-  const { runs, ...result } = await prisma.$transaction(async tx => ({ ...(await payrollRepository.list(scope, input, tx)), runs: await payrollRepository.listMonthRuns(scope, input, tx) }), { isolationLevel: 'RepeatableRead' })
+  // net pay is a salary figure: only of the companies whose salaries the viewer may see too (the user, 2026-12-31)
+  const sees = (companyId: number) => peopleService.seesSalaries(viewer, companyId)
+  const oneMonth = input.from !== undefined && input.from.getTime() === input.to?.getTime()
+  const { runs, netOfRun, netOfMonth, ...result } = await prisma.$transaction(
+    async (tx) => {
+      const page = await payrollRepository.list(scope, input, tx)
+      const runs = await payrollRepository.listMonthRuns(scope, input, tx)
+      const netOfRun = new Map<number, number | null>()
+      if (input.withNet) for (const run of page.items) if (run.computedAt && sees(run.company.id)) netOfRun.set(run.id, await payrollRepository.netOf([run.id], tx))
+      // (the month's total never leaves a company out unsaid: with one the viewer may not see the salaries of, there is none)
+      const netOfMonth = input.withNet && oneMonth && runs.every((r) => sees(r.companyId)) ? await payrollRepository.netOf(runs.filter((r) => r.computedAt).map((r) => r.id), tx) : null
+      return { ...page, runs, netOfRun, netOfMonth }
+    },
+    { isolationLevel: 'RepeatableRead' },
+  )
   // stage 7: a settlement run names its leaver
   const person = await employeesService.lookupPeople(result.items.flatMap((item) => (item.settlement ? [item.settlement.employeeId] : [])))
   return {
@@ -113,14 +130,16 @@ export async function listRuns(viewer: CurrentUser, input: ListInput) {
     items: result.items.map(({ createdById: _created, updatedById: _updated, peopleRefreshedById: _refreshed, computedById: _computed, finalisedById: _finalised, payslipsReleasedById: _released, payslipTemplate: _template, _count, settlement, ...item }) => ({
       ...item,
       people: _count.employees,
+      // what it pays out - null until worked out, when not asked for, or without Salary View over the company
+      netPay: netOfRun.get(item.id) ?? null,
       settlement: settlement && { employee: person(settlement.employeeId), leavingDate: settlement.leavingDate },
     })),
-    months: monthCounts(runs),
+    months: monthCounts(runs).map((m) => ({ ...m, netPay: netOfMonth })),
   }
 }
 
 // The months that have a run, oldest first: how many companies' regular runs stand where, with how many people, and how
-// many other runs (settlements, bonus, supplementary) there are and are not final yet - counts only, never an amount
+// many other runs (settlements, bonus, supplementary, held salaries) there are and are not final yet
 function monthCounts(runs: Awaited<ReturnType<typeof payrollRepository.listMonthRuns>>) {
   const none = () => ({ runs: 0, people: 0 })
   const months = new Map<number, { payMonth: Date; regular: Record<PayrollRunStatus, { runs: number; people: number }>; other: { runs: number; open: number } }>()
@@ -146,7 +165,7 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
   const showSalary = peopleService.seesSalaries(viewer, run.company.id)
   const draft = run.status === 'DRAFT'
   const classificationsVerified = await peopleService.classificationsVerified(run.id)
-  const [counts, inputs, lock, pay, approval, openWarnings, payslips, payments, paidOutside, stillIn] = await Promise.all([
+  const [counts, inputs, lock, pay, approval, openWarnings, payslips, payments, paidOutside, stillIn, heldPeople] = await Promise.all([
     peopleRepository.countPeople(run.id),
     inputsService.countInputs(run.id),
     daysService.lockStateOf(run),
@@ -163,6 +182,8 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
     // who is not in it because they are paid outside HRMS (2026-12-31) - and anyone put outside who is still in the draft
     outsideService.leftOutOf({ id: run.id, kind: run.kind, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }),
     draft ? outsideService.countStillIn(run) : 0,
+    // whose whole salary or payment HR holds back in it (2026-12-31)
+    peopleService.heldPeopleOf(viewer, { id: run.id, kind: run.kind, status: run.status, companyId: run.company.id }),
   ])
   // stage 7: a settlement's leaver, and whether their leaving date changed since it was made
   const leaver = run.settlement ? await employeesService.findLeaverFacts(run.settlement.employeeId) : null
@@ -179,10 +200,12 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
         !run.computedAt ? 'Work out the pay first' : '',
         !run.inputsClosedAt ? 'Close the inputs (Inputs)' : '',
         !classificationsVerified ? 'Recalculate to capture the payroll classifications' : '',
-        run.kind === 'REGULAR' && !lock.attendanceLocked ? 'The attendance month is not locked' : '',
+        (run.kind === 'REGULAR' || run.kind === 'HELD') && !lock.attendanceLocked ? 'The attendance month is not locked' : '',
         settlement && !settlement.clearedAt ? 'Record the clearance first (Settlement)' : '',
         leavingDateChanged ? 'The leaving date changed - remove this settlement and make it again' : '',
-        pay && pay.held ? `${pay.held} ${pay.held === 1 ? 'person is' : 'people are'} held` : '',
+        // (whoever HR holds back is not in the way: the run goes on without them)
+        pay && pay.held ? `The pay of ${pay.held} ${pay.held === 1 ? 'person' : 'people'} cannot be worked out - fix it, or hold their salary to go on without them` : '',
+        pay && nobodyLeft(pay) ? everyoneHeld : '',
         pay && pay.again ? `${pay.again} to work out again` : '',
         isOffCycle(run.kind) && pay?.workedOut === 0 && !pay.held && !pay.again ? noOffCycleEarnings : '',
         openWarnings ? `${openWarnings} ${openWarnings === 1 ? 'warning is' : 'warnings are'} not acknowledged` : '',
@@ -207,7 +230,10 @@ export async function getRun(viewer: CurrentUser, { id }: { id: number }) {
     daysOutdated: draft && lock.daysOutdated,
     peopleWithUnpaidDays: pay?.unpaidDays ?? null,
     peopleToCheck: pay?.toCheck ?? null,
+    // whose pay could not be worked out, and whom HR left out of the run (their whole salary held back)
     peopleHeld: pay?.held ?? null,
+    peopleLeftOut: pay?.leftOut ?? null,
+    heldPeople,
     peopleToWorkOutAgain: pay?.again ?? null,
     earnedGross: pay?.earnedGross ?? null,
     // stage 4: the deductions, the net pay and what the company pays on top (salary figures), and how many worked-out
@@ -245,8 +271,9 @@ export function movePayslipsToCode(employeeId: number, employeeCode: string, act
 }
 
 // "Send for approval" (stage 5): in one transaction, while the run is a draft - by someone with Payroll Edit over the whole
-// company - its pay is worked out once more from the records as they are now; then nobody may be held or to work out
-// again and every warning must be acknowledged (the user, 2026-11-27); then it goes to the approval service as a request
+// company - its pay is worked out once more from the records as they are now; then nobody's pay may be missing or to work
+// out again and every warning must be acknowledged (the user, 2026-11-27) - whoever HR holds back never stops it (the user,
+// 2026-12-31: it goes on without them, they are paid later); then it goes to the approval service as a request
 // about the whole company, and nothing in it changes until it is decided. The sender never approves it.
 export async function sendRun(viewer: CurrentUser, { runId }: SendInput) {
   await settlementsService.syncOpenAttendanceBeforeRun(viewer, runId)
@@ -266,17 +293,19 @@ export async function sendRun(viewer: CurrentUser, { runId }: SendInput) {
       await calculationService.workOutRun(run, viewer.employeeId, tx)
       const pay = await peopleService.runCountsOf({ id: run.id, kind: run.kind, computedAt: new Date() }, false, tx)
       if (pay && (pay.held || pay.again)) {
-        throw new ORPCError('CONFLICT', { message: `${pay.held + pay.again} ${pay.held + pay.again === 1 ? 'person' : 'people'} with pay not worked out - fix them first (Show: Pay not worked out)` })
+        throw new ORPCError('CONFLICT', { message: `${pay.held + pay.again} ${pay.held + pay.again === 1 ? 'person' : 'people'} with pay not worked out - fix them first (Show: Pay not worked out), or hold their salary to go on without them` })
       }
+      if (pay && nobodyLeft(pay)) throw new ORPCError('CONFLICT', { message: everyoneHeld })
       const paidPeople = pay?.workedOut ?? 0
       if (isOffCycle(run.kind) && paidPeople === 0) throw new ORPCError('CONFLICT', { message: noOffCycleEarnings })
       const open = await checksService.openWarningsCount({ id: run.id, kind: run.kind, companyId: run.company.id, payMonth: run.payMonth, attendanceFrom: run.attendanceFrom, attendanceTo: run.attendanceTo }, tx)
       if (open) throw new ORPCError('CONFLICT', { message: `${open} ${open === 1 ? 'warning is' : 'warnings are'} not acknowledged yet (Checks) - the pay was worked out again just now` })
-      const people = isOffCycle(run.kind) ? paidPeople : (await peopleRepository.countPeople(run.id, tx)).people
+      const leftOut = pay?.leftOut ?? 0
+      const people = isOffCycle(run.kind) ? paidPeople : (await peopleRepository.countPeople(run.id, tx)).people - leftOut
       const leaver = settlement ? (await employeesService.lookupPeople([settlement.employeeId]))(settlement.employeeId) : null
       const summary = leaver
         ? `Final settlement · ${leaver.name} (${leaver.employeeCode}) · ${run.company.code} · ${monthName(run.payMonth)}`
-        : `${run.kind === 'BONUS' ? 'Bonus run' : run.kind === 'SUPPLEMENTARY' ? 'Supplementary run' : 'Pay run'} ${monthName(run.payMonth)} · ${run.company.code} · ${people} ${people === 1 ? 'person' : 'people'}`
+        : `${run.kind === 'BONUS' ? 'Bonus run' : run.kind === 'SUPPLEMENTARY' ? 'Supplementary run' : run.kind === 'HELD' ? 'Held salaries' : 'Pay run'} ${monthName(run.payMonth)} · ${run.company.code} · ${people} ${people === 1 ? 'person' : 'people'}${leftOut ? ` · ${leftOut} held back` : ''}`
       // (a settlement is approved like a pay run - the pay-run chain, the sender never approves; catalogue L16)
       const { id, outcome } = await approvalsService.raiseRequest({ feature: 'PAYROLL', kinds: ['PAY_RUN'], companyId: run.company.id, requestedById: viewer.employeeId, summary }, tx)
       if (!(await payrollRepository.markSent(run.id, id, viewer.employeeId, tx))) throw new ORPCError('CONFLICT', { message: 'This run was sent a moment ago - reload it' })

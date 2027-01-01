@@ -1,20 +1,20 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, ChevronDown, FileText, PauseCircle, PlayCircle, Plus } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, FileText, PauseCircle, PlayCircle, Plus, UserMinus } from 'lucide-react'
 import { Link } from 'react-router'
 import { FormDialog, DialogCancel } from '@/components/FormDialog'
 import { FormError } from '@/components/FormError'
-import { ReasonDialog } from '@/components/ReasonDialog'
 import { PersonDetailsSkeleton } from '@/components/skeletons/payroll/PersonDetailsSkeleton'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { EMPLOYMENT_TYPE, SALARY_REASON, WORKFORCE } from '@/lib/choices'
 import { client, orpc } from '@/lib/orpc'
-import { cn, costCentreLabel, errorMessage, formatDate, formatDateTime, formatMoney, openPdf, plantLabel } from '@/lib/utils'
+import { cn, costCentreLabel, formatDate, formatDateTime, formatMoney, openPdf, plantLabel } from '@/lib/utils'
+import { HoldDialog } from './HoldDialog'
 import { InputDrawer } from './InputDrawer'
 import { type HoldFix, holdFixes } from './hold-fixes'
-import { AGAIN_NOTE, ALL_ABSENT_NOTE, DAYS_LEGEND, DAYS_NOT_WORKED_OUT, DAY_TOTAL_LABELS, DEDUCTIONS_TITLE, EMPLOYER_TITLE, HOLD_REASON, PAY_TITLE, SALARY_HIDDEN_NOTE, STATUS_CODE, dayCount } from './payroll-labels'
+import { AGAIN_NOTE, ALL_ABSENT_NOTE, DAYS_LEGEND, DAYS_NOT_WORKED_OUT, DAY_TOTAL_LABELS, DEDUCTIONS_TITLE, EMPLOYER_TITLE, HOLD_REASON, HOLD_WHAT, PAY_TITLE, SALARY_HIDDEN_NOTE, STATUS_CODE, dayCount } from './payroll-labels'
 
 type Status = keyof typeof STATUS_CODE
 type PayClass = 'PAID' | 'UNPAID' | 'UNCLEAR'
@@ -106,14 +106,16 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
   const queryClient = useQueryClient()
   const query = useQuery(orpc.payroll.people.get.queryOptions({ input: { runId, personId } }))
   // the run (already loaded by the page): whether its payslips are released, and the templates to preview one with
-  const payslips = useQuery(orpc.payroll.get.queryOptions({ input: { id: runId } })).data?.payslips ?? null
+  const run = useQuery(orpc.payroll.get.queryOptions({ input: { id: runId } })).data
+  const payslips = run?.payslips ?? null
   const [adding, setAdding] = useState(false)
   const [holding, setHolding] = useState(false)
   const [templateId, setTemplateId] = useState<number | null>(null)
   const [payslipError, setPayslipError] = useState<string | null>(null)
   const reload = () => void queryClient.invalidateQueries({ queryKey: orpc.payroll.key() })
-  const hold = useMutation({ ...orpc.payroll.people.hold.mutationOptions(), onSuccess: () => { setHolding(false); reload() } })
   const releaseHold = useMutation({ ...orpc.payroll.people.releaseHold.mutationOptions(), onSuccess: reload })
+  // a run of held salaries: someone taken out of it is held again
+  const takeOut = useMutation({ ...orpc.payroll.held.takeOut.mutationOptions(), onSuccess: () => { reload(); close() } })
   const p = query.data
   // stage 6: a final run's payslip - as made (released), or a preview with a payslip template (before the release); only
   // with the salaries in view and the pay worked out
@@ -140,15 +142,15 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
                   ))}
                 </dl>
               ) : p.segments.length > 0 && <p className="text-xs text-muted-foreground">{DAYS_NOT_WORKED_OUT}</p>}
-              {p.manualHold && (
+              {p.hold && (
                 <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">
-                  <span className="font-medium">Manual salary hold: </span>
-                  {p.manualHold.reason}
-                  {p.manualHold.by ? ` · placed by ${p.manualHold.by.name}` : ''}
-                  {p.manualHold.at ? `, ${formatDateTime(p.manualHold.at)}` : ''}
+                  <span className="font-medium">{HOLD_WHAT[p.hold.what][0]} held: </span>
+                  {p.hold.reason}
+                  {p.hold.by ? ` · ${p.hold.by.name}` : ''}
+                  {p.hold.at ? `, ${formatDateTime(p.hold.at)}` : ''}
                 </p>
               )}
-              {p.pay && p.pay.status !== 'WORKED_OUT' && !(p.manualHold && p.pay.heldFor.length === 1 && p.pay.heldFor[0] === 'MANUAL_HOLD') && (
+              {p.pay && p.pay.status !== 'WORKED_OUT' && p.hold?.what !== 'SALARY' && (
                 <div className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">
                   <p>{p.pay.status === 'AGAIN' ? AGAIN_NOTE : <><span className="font-medium">Pay held - {p.pay.heldFor.map((reason) => HOLD_REASON[reason]).join(', ')}.</span>{p.pay.heldNote && <> {p.pay.heldNote}.</>}</>}</p>
                   {/* where and how to fix it (the user, 2026-12-21) */}
@@ -233,7 +235,7 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
           ) : <FormError error={query.error} />}
         </div>
         {payslipError && <p role="alert" className="text-xs text-negative-ink">{payslipError}</p>}
-        <FormError error={releaseHold.error} />
+        <FormError error={releaseHold.error ?? takeOut.error} />
         <DialogFooter>
           {withPay && payslips?.releasedAt && (
             <Button variant="secondary" className="gap-1.5" onClick={() => void openPdf(() => client.payroll.payslips.download({ runId, personId }), setPayslipError)}>
@@ -253,9 +255,9 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
             </>
           )}
           {canChange && p && !p.own && (
-            p.manualHold ? (
+            p.hold ? (
               <Button variant="secondary" className="gap-1.5" disabled={releaseHold.isPending} onClick={() => releaseHold.mutate({ runId, personId: p.id })}>
-                <PlayCircle className="size-4" aria-hidden />{releaseHold.isPending ? 'Releasing…' : 'Release hold'}
+                <PlayCircle className="size-4" aria-hidden />{releaseHold.isPending ? 'Releasing…' : 'Release'}
               </Button>
             ) : (
               <Button variant="secondary" className="gap-1.5" onClick={() => setHolding(true)}>
@@ -263,24 +265,18 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
               </Button>
             )
           )}
+          {canChange && p && !p.own && run?.kind === 'HELD' && run.people > 1 && (
+            <Button variant="secondary" className="gap-1.5" disabled={takeOut.isPending} onClick={() => takeOut.mutate({ runId, personId: p.id })}>
+              <UserMinus className="size-4" aria-hidden />{takeOut.isPending ? 'Taking out…' : 'Take out of this run'}
+            </Button>
+          )}
           {canChange && p && <Button variant="secondary" className="gap-1.5" onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />Add input</Button>}
           <DialogCancel>Close</DialogCancel>
         </DialogFooter>
       </FormDialog>
       {adding && p && <InputDrawer runId={runId} person={{ id: p.id, employeeCode: p.employeeCode, name: p.name }} close={() => setAdding(false)} />}
       {holding && p && (
-        <ReasonDialog
-          title={`Hold salary for ${p.name || p.employeeCode}?`}
-          description="Pay will not be worked out or sent for approval for this employee in this draft run until the hold is released."
-          label="Reason for holding salary"
-          confirm="Place hold"
-          required
-          destructive={false}
-          pending={hold.isPending}
-          error={hold.error ? errorMessage(hold.error) : null}
-          onConfirm={(reason) => { if (reason) hold.mutate({ runId, personId: p.id, reason }) }}
-          onClose={() => setHolding(false)}
-        />
+        <HoldDialog runId={runId} person={{ id: p.id, name: p.name || p.employeeCode }} whole={run?.kind === 'REGULAR'} workedOut={p.pay?.status !== 'HELD'} close={() => setHolding(false)} />
       )}
     </>
   )

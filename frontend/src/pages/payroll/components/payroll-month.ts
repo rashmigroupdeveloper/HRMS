@@ -54,4 +54,9 @@ export const parseMonth = (text: string | null) => (text && /^(20\d{2}|2100)-(0[
 // three letters for every month (the browser's own list says "Sept")
 export const shortMonth = (month: Date) => month.toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'long' }).slice(0, 3)
 export const count = (n: number) => n.toLocaleString('en-IN')
+// a large rupee amount at a glance: 12.46 Cr, 2.94 L, and 84,300 as it is
+export const compactRupees = (n: number) => {
+  const [value, unit] = Math.abs(n) >= 9_999_500 ? [n / 10_000_000, 'Cr'] : Math.abs(n) >= 100_000 ? [n / 100_000, 'L'] : [n, null]
+  return { value: value.toLocaleString('en-IN', { maximumFractionDigits: unit ? 2 : 0 }), unit }
+}
 export const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`

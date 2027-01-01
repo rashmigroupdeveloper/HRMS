@@ -1012,6 +1012,26 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     - CTC statements, income-tax declarations, the variance report ("Not in this run") and the plant report do not know
       about it; someone who comes back in the middle of a tax year needs the outside payroll's figures typed as opening tax
       figures, or their TDS is worked out without those months.
+  - **Held salaries** (the user, 2026-12-31 - built, `payroll/held/`): HR holds only the payment or the whole salary, the rest of
+    the company goes on; a whole salary is paid later in a run of its own or with a later month. Chosen while building, to
+    confirm:
+    - a hold on the payment only goes on into the next months too, as a whole salary's does, and releasing one month releases the
+      later drafts with it;
+    - a payment held on the run is released there only until the run is approved; after that it is on Salary payments (Payroll
+      payments Edit, not Payroll), and releasing it there also ends the hold in the company's later drafts;
+    - a late salary change (arrears without a time limit) is now looked for since the last approved MONTHLY run: before, any
+      approved settlement in between moved the date on, so another employee's late change could be missed;
+    - nobody is asked again each month: whoever is held is shown (Payroll page, run, month close), but no e-mail reminds HR and
+      there is no limit on how long. Wages are due by law: ask HR whether a reminder is wanted;
+    - paid with a later month, a held month's income tax falls in the month that pays it. A March held and paid in April or later
+      so counts in the next tax year - **the CA to confirm**; a run of its own ("Pay now") keeps it in March;
+    - PF and ESIC of a whole salary held back are late: paid with a later month they are in that month's deposit, paid in a run of
+      its own they add to the held month's, whose due date may have passed - any interest or damages are HR's to record on the
+      deposit, **the CA to confirm**.
+    - [ ] A held month whose person, by today's records, was not in the company in that month any more (a corrected joining
+      date or placement) stays "waiting" - nothing pays it and nothing takes it off the list; correct the records first.
+    - [ ] A hold does not follow someone to another company of the group: their held months stay with the old company, whose
+      next run no longer has them - pay them with "Pay now" there.
   - A day attendance never worked out, or a leave half with no approved leave found, is "unclear": listed, never
     guessed - that person's pay is held ("days missing in attendance"). The user: payroll starts after the attendance
     lock, so this should not happen; it can only if records change after the lock (see below).
@@ -1051,7 +1071,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
       tracked" filter still works.
   - [ ] **The late rule and the wage law** (told to the user 2026-11-27): the law lets only the time actually missed be
     cut without the fine procedure (plan, "Payable days"). The user decided the half is cut; worth confirming with the CA.
-  - Held pay now blocks sending a run for approval (stage 5, the user 2026-11-27).
+  - Pay that could not be worked out blocks sending a run for approval (stage 5, the user 2026-11-27); a salary HR holds back does
+    not (the user, 2026-12-31 - "Held salaries" below).
   - [ ] The run's days are taken 100 employees at a time, because the leave reader stops at 2,000 applications - fine
     for one month; to revisit if a period can ever be longer.
 - **Stage 4, deductions and net pay - built 2026-11-27** (the user approved, one by one: `StatutoryRate`,
@@ -1107,8 +1128,9 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   `companyId` - a request about a whole company; kind `PAY_RUN`, feature `PAYROLL`; `PayrollRun.status` IN_APPROVAL /
   FINALISED, `approvalRequestId`, `finalisedAt / ById`; `PayrollRunAcknowledgement` and the `PayWarning` list;
   `PayrollSetting`). Checks tab with 15 warnings, each acknowledged with a comment; "Send for approval" (`payroll.send`)
-  works the pay out once more, refuses while anyone is held or a warning is open, and raises the request; withdraw and
-  decide through the approval service; approved = final. **Decided by the user 2026-11-27:** fix everyone before sending;
+  works the pay out once more, refuses while anyone's pay is not worked out or a warning is open, and raises the request; withdraw and
+  decide through the approval service; approved = final. **Decided by the user 2026-11-27:** fix everyone before sending
+  (since 2026-12-31: or hold their salary and go on without them);
   every warning acknowledged; the pay-run chain has role steps only, each role with Payroll View and Salary View; no
   auto-approve or escalation to a manager; no chain = refused (no fallback approver); TDS counts finalised runs only by
   default and the tolerances are settings ("nothing should be hardcoded").
@@ -1295,7 +1317,8 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   - [ ] Automatically value exit encashment under agreed finance/exit rules. Current-policy approved leave encashments now debit the leave ledger and feed payroll once (2026-12-01); amounts manually typed as settlement inputs still do not imply a leave deduction. Do not enter an approved encashment source again manually.
   - [ ] The settlement statement PDF (catalogue L24 - with the letters module), the experience and relieving letters.
   - [ ] Waiving the notice recovery by a named approver with the reason (L5); per-department clearance (the exit module).
-  - [ ] Pay held in Salary payments for earlier months is not shown on the settlement - it is released there.
+  - [ ] A payment held in Salary payments for earlier months is not shown on the settlement - it is released there (a whole salary
+    held back is paid by the settlement, 2026-12-31).
   - [ ] Money that turns up after the settlement (L19), death in service (part K), retrenchment compensation (L22), the
     statutory bonus in proportion (L11) - each when its part is built.
   - [ ] A settlement in the month after the leaving month (no day in its pay period) has no professional tax or LWF
@@ -1309,7 +1332,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
   user approved `PayrollRun.inputsClosedAt / ById / inputsReopenReason` and `PayrollMonthClose`, and decided: a "Close
   inputs" button, close when the books match, a record only, one person with the three areas at Edit). Chosen while
   building - to confirm:
-  - [ ] The month is the company's pay month as a whole - its regular run and every settlement of it; any run of it not
+  - [ ] The month is the company's pay month as a whole - its regular run and every other run of it; any run of it not
     approved stops the close.
   - [ ] "Paid" counts what the payments paid; someone paid other than their net pay stops the close (listed). A payment
     returned by the bank counts as still owed.
@@ -1332,7 +1355,7 @@ policy, sample reconciled payslips/registers and approved schema. See items 11, 
     month's figures of its components for its people (people not in the sheet keep theirs).
   - [ ] A sheet uploaded twice without the tick doubles the amounts - the check warns about each person concerned.
   - [ ] The uploaded file is not kept; each input is in the change history.
-- [x] **Draft calculation salary holds and releases — built 2026-12-11** (`MANUAL_HOLD` + `payroll.people.{hold,releaseHold}` with non-self guard; off-cycle `BONUS` and `SUPPLEMENTARY` pay runs also built 2026-12-11 alongside `REGULAR` & `SETTLEMENT`). Payment-stage holds remain on `/manage/salary-payments`.
+- [x] **Draft calculation salary holds and releases — built 2026-12-11, changed 2026-12-31** (no longer stops the run: "Held salaries" above; `MANUAL_HOLD` + `payroll.people.{hold,releaseHold}` with non-self guard; off-cycle `BONUS` and `SUPPLEMENTARY` pay runs also built 2026-12-11 alongside `REGULAR` & `SETTLEMENT`). Payment-stage holds remain on `/manage/salary-payments`.
 - [ ] Run output bundles: bank payment files and SAP GL/JV mapping/exports (payslips and one's own payslips: stage 6
   slice 1, built 2026-11-27; month-over-month regular run variance report + Excel export: stage 7 slice 3, built
   2026-11-30, `payroll.variance.*`, run **Variance** tab).

@@ -11,6 +11,7 @@ import { fromPaise, toPaise } from '#shared/utils/money'
 import * as payrollRepository from '../payroll.repository.js'
 import * as calculationRepository from '../calculation/calculation.repository.js'
 import * as checksRepository from '../checks/checks.repository.js'
+import * as heldRepository from '../held/held.repository.js'
 import * as inputsRepository from '../inputs/inputs.repository.js'
 import * as outsideService from '../outside/outside.service.js'
 import * as peopleRepository from '../people/people.repository.js'
@@ -57,8 +58,10 @@ export function serviceLength(joined: Date, left: Date) {
 // --- Where a leaver is settled ---
 
 // The pay month of the leaving date (the one whose pay period has it) - or the next one when that month's regular run was
-// already sent or approved with the leaver in it (it pays that salary; the user, 2026-11-29). With the month's regular run
-// while it is a draft that has the leaver (it leaves them out once the settlement exists).
+// already sent or approved with the leaver in it (it pays that salary; the user, 2026-11-29) - not when HR held their whole
+// salary back there (2026-12-31: nothing was paid, the settlement pays the month - and the months held before it, as
+// arrears), unless a run of held salaries paid it since. With the month's regular run while it is a draft that has the leaver
+// (it leaves them out once the settlement exists).
 async function monthOf(companyId: number, employeeId: number, leavingDate: Date, tx: DbClient) {
   let payMonth = new Date(Date.UTC(leavingDate.getUTCFullYear(), leavingDate.getUTCMonth(), 1))
   let period = await periodOf(payMonth, tx)
@@ -66,12 +69,18 @@ async function monthOf(companyId: number, employeeId: number, leavingDate: Date,
   while (leavingDate > period.to) period = await periodOf((payMonth = addMonths(payMonth, 1)), tx)
   while (leavingDate < period.from) period = await periodOf((payMonth = addMonths(payMonth, -1)), tx)
   const regular = await payrollRepository.findMonth(companyId, payMonth, tx)
-  const withLeaver = regular ? (await peopleRepository.listMembers(regular.id, tx)).some((m) => m.employeeId === employeeId) : false
-  if (regular && withLeaver && regular.status !== 'DRAFT') {
+  const member = regular && (await peopleRepository.listMembers(regular.id, tx)).find((m) => m.employeeId === employeeId)
+  const withLeaver = !!member
+  const { apart } = await heldRepository.listPayers([employeeId], [], tx)
+  const ofCompany = apart.filter((p) => p.run.companyId === companyId)
+  const waiting = ofCompany.find((p) => p.run.status !== 'FINALISED')
+  if (waiting) throw new ORPCError('CONFLICT', { message: `They are in a run of held salaries that is not approved yet (run #${waiting.run.id}) - finish it, or take them out of it, first` })
+  const paidApart = ofCompany.some((p) => p.run.payMonth.getTime() === payMonth.getTime())
+  if (regular && withLeaver && regular.status !== 'DRAFT' && (member.manualHoldReason === null || paidApart)) {
     payMonth = addMonths(payMonth, 1)
     return { payMonth, period: await periodOf(payMonth, tx), regularDraft: null, salaryDays: false }
   }
-  return { payMonth, period, regularDraft: regular && withLeaver ? regular : null, salaryDays: true }
+  return { payMonth, period, regularDraft: regular && withLeaver && regular.status === 'DRAFT' ? regular : null, salaryDays: true }
 }
 
 // --- From the API ---
@@ -244,6 +253,7 @@ export async function removeSettlement(viewer: CurrentUser, { runId }: RunInput)
       const members = await peopleRepository.listMembers(run.id, tx)
       await inputsRepository.deleteOfRun(run.id, tx)
       await checksRepository.deleteAcksOf(members.map((m) => m.id), tx)
+      await peopleRepository.deletePaymentHoldsOf(members.map((m) => m.id), tx)
       const linked = await settlementsRepository.findByRun(run.id, tx)
       if (linked) {
         if (!exitLifecycle) throw new ORPCError('INTERNAL_SERVER_ERROR', { message: 'Exit lifecycle is not registered' })

@@ -501,7 +501,7 @@ export type RunLoans = {
   problem: string | null
 }
 
-// What a draft run does about its people's loans. A regular run pays out the approved loans set to "with salary" (kept
+// What a draft run does about its people's loans. A regular run (and a run of held salaries - 2026-12-31) pays out the approved loans set to "with salary" (kept
 // for this run - never two runs) and takes each running loan's instalment from its first recovery month on, unless the
 // month is paused or the loan was already recovered for this pay month. A settlement pays nothing out and returns the whole
 // balance of each running loan - the caller takes what the settlement can bear.
@@ -527,7 +527,7 @@ export async function forRun(
       const mine = result.get(personId) ?? { disbursals: [], recoveries: [], benefit: 0, problem: null }
       result.set(personId, mine)
       if (loan.status === 'APPROVED') {
-        if (run.kind !== 'REGULAR' || loan.disbursalMode !== 'WITH_SALARY') continue
+        if ((run.kind !== 'REGULAR' && run.kind !== 'HELD') || loan.disbursalMode !== 'WITH_SALARY') continue
         if (disbursal === null) mine.problem = 'A loan is to be paid out with salary, but no component is marked "Loan paid out" (Salaries › Salary components)'
         else if (await loansRepository.reserve(loan.id, personId, actorId, tx)) {
           keep.push(loan.id)

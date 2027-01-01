@@ -54,10 +54,12 @@ export type Declaration = {
 export const NO_DECLARATION: Declaration = { regime: 'NEW', claims: [], rents: [] }
 
 // A line of an earlier pay run of the tax year, as the repository reads it (rupees)
-export type TaxLine = { employeeId: number; runKind?: PayrollRunKind; payMonth: Date; amount: number; kind: SalaryComponentKind | null; taxable: boolean | null; taxRole: TaxRole | null; loanBenefit: number; statutoryRole: StatutoryRole | null }
+export type TaxLine = { employeeId: number; runKind?: PayrollRunKind; payMonth: Date; amount: number; kind: SalaryComponentKind | null; taxable: boolean | null; taxRole: TaxRole | null; loanBenefit: number; statutoryRole: StatutoryRole | null; arrearsOfMonth?: Date | null }
 
 // The months of the tax year each person was paid in, from the runs' lines. `unverified`: a line from before the
 // classification snapshots (its kind was not saved) - such history is never counted, the caller refuses or says so.
+// A month paid later as arrears (a salary held back, 2026-12-31; a joiner recorded late) is income of the month that paid
+// it: it counts as paid, with nothing of its own - never estimated at a full month's salary on top.
 export function earlierMonthsOf(lines: TaxLine[]) {
   const earlierOf = new Map<number, Map<string, EarlierMonth>>()
   let unverified = false
@@ -85,7 +87,15 @@ export function earlierMonthsOf(lines: TaxLine[]) {
     month.taxable += line.loanBenefit
     months.set(key, month)
   }
+  for (const line of lines) if (line.arrearsOfMonth && line.kind === 'EARNING') markPaidLater(earlierOf, line.employeeId, line.arrearsOfMonth)
   return { earlierOf, unverified }
+}
+
+// The month of someone's year is paid as arrears of another month (`earlierMonthsOf`; and those "Work out pay" pays now)
+export function markPaidLater(earlierOf: Map<number, Map<string, EarlierMonth>>, employeeId: number, payMonth: Date) {
+  const months = earlierOf.get(employeeId) ?? earlierOf.set(employeeId, new Map()).get(employeeId)!
+  const month = months.get(monthKey(payMonth)) ?? { taxable: 0, tds: 0, workedOut: false, rentAllowance: 0, rentSalary: 0, byRole: {}, taxableUnverified: false }
+  months.set(monthKey(payMonth), { ...month, workedOut: true, offCycleOnly: false })
 }
 
 export type Person = {

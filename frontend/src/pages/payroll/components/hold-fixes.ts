@@ -81,8 +81,8 @@ const FIXES: Record<Reason, HoldFix> = {
     ],
   },
   MANUAL_HOLD: {
-    title: 'Pay was held by hand',
-    steps: ['Read the reason above. When it is settled, use "Release hold" on this person, then work out pay again.'],
+    title: 'Their salary is held by HR',
+    steps: ['Read the reason above. When it is settled, use "Release" on this person, then work out pay again.'],
   },
 }
 

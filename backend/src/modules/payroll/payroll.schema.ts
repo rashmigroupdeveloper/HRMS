@@ -12,7 +12,9 @@ export const listInput = z
     from: month.optional(),
     to: month.optional(),
     companyId: id.optional(),
-    kinds: z.array(z.enum(['REGULAR', 'SETTLEMENT', 'BONUS', 'SUPPLEMENTARY'])).min(1).max(4).optional(),
+    kinds: z.array(z.enum(['REGULAR', 'SETTLEMENT', 'BONUS', 'SUPPLEMENTARY', 'HELD'])).min(1).max(5).optional(),
+    // what each run pays out - and, for one pay month, the month: added up from every line, so only where it is shown
+    withNet: z.boolean().optional(),
     page: z.number().int().min(1).max(100000).default(1),
     pageSize: z.number().int().min(1).max(100).default(25),
   })

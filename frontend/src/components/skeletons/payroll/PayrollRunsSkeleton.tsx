@@ -1,8 +1,8 @@
-import { Building2, Info, Layers, Users } from 'lucide-react'
+import { Banknote, Building2, Info, Layers, Users } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import { MONTH_FIGURES, MONTH_STEPS, RUN_ROW, STEPS_TITLE } from '@/pages/payroll/components/payroll-labels'
+import { MONTH_FIGURES, MONTH_STEPS, NET_PAY, RUN_ROW, RUN_ROW_NET, STEPS_TITLE } from '@/pages/payroll/components/payroll-labels'
 import { STEP_ICONS, addMonths, shortMonth } from '@/pages/payroll/components/payroll-month'
 
 // The Payroll page's loading shapes (redesigned with it, 2026-12-31): the month's strip and figures, the charcoal steps
@@ -12,7 +12,8 @@ import { STEP_ICONS, addMonths, shortMonth } from '@/pages/payroll/components/pa
 // bars straight on the page's canvas, not on a card, need more of the text colour to be seen
 const ON_CANVAS = 'bg-foreground/8'
 
-export function MonthHeadlineSkeleton() {
+// `money`: the viewer may see salaries - the net pay is there too
+export function MonthHeadlineSkeleton({ money }: { money: boolean }) {
   return (
     <div role="status" aria-label="Loading the pay month" className="grid min-w-0 items-end gap-x-[5vw] gap-y-4 lg:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0 lg:max-w-[46rem]">
@@ -20,6 +21,18 @@ export function MonthHeadlineSkeleton() {
         <Skeleton className={cn('mt-1.5 h-9 w-full rounded-full', ON_CANVAS)} />
       </div>
       <ul className="pay-figures">
+        {money && (
+          <li data-net>
+            <Banknote aria-hidden strokeWidth={1.5} />
+            <Skeleton className={cn('h-9 w-24 rounded-xl lg:h-14 lg:w-40', ON_CANVAS)} />
+            <span className="flex items-center gap-1">
+              {NET_PAY}
+              <span className="-my-1.5 grid size-7 place-items-center text-muted-foreground">
+                <Info aria-hidden className="size-4" />
+              </span>
+            </span>
+          </li>
+        )}
         {[Users, Building2, Layers].map((Icon, i) => (
           <li key={MONTH_FIGURES[i]}>
             <Icon aria-hidden strokeWidth={1.5} />
@@ -91,8 +104,8 @@ export function MonthRailSkeleton({ from }: { from: Date | undefined }) {
 }
 
 // The rows of a board, under their real heading; `months`: with a line per pay month (all runs); `byMonth`: one company's
-// history, named by the month
-export function RunRowsSkeleton({ months = false, byMonth = false, label = 'Loading payroll runs' }: { months?: boolean; byMonth?: boolean; label?: string }) {
+// history, named by the month; `money`: with the net pay column
+export function RunRowsSkeleton({ months = false, byMonth = false, money, label = 'Loading payroll runs' }: { months?: boolean; byMonth?: boolean; money: boolean; label?: string }) {
   return (
     <div role="status" aria-label={label}>
       {months && (
@@ -104,7 +117,7 @@ export function RunRowsSkeleton({ months = false, byMonth = false, label = 'Load
       <ul className="divide-y divide-border/50">
         {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
           <li key={i}>
-            <div className={cn(RUN_ROW, 'min-h-12 px-2 py-1.5')}>
+            <div className={cn(money ? RUN_ROW_NET : RUN_ROW, 'min-h-12 px-2 py-1.5')}>
               <span className="row-span-2 flex items-center gap-3 lg:row-span-1">
                 {!byMonth && <Skeleton className="hidden h-8 w-14 shrink-0 rounded-xl sm:block" />}
                 <span className="min-w-0 space-y-1.5">
@@ -113,6 +126,7 @@ export function RunRowsSkeleton({ months = false, byMonth = false, label = 'Load
                 </span>
               </span>
               <Skeleton className="ml-auto hidden h-4 w-10 lg:block" />
+              {money && <Skeleton className="ml-auto hidden h-4 w-20 lg:block" />}
               <span className="pay-run-steps order-3 grid grid-cols-4 w-28 justify-self-end opacity-50 lg:order-none lg:w-auto lg:justify-self-stretch">
                 {[0, 1, 2, 3].map((n) => (
                   <i key={n} data-step="later">

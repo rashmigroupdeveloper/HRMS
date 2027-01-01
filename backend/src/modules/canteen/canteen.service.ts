@@ -587,6 +587,12 @@ export async function takeDeductions(companyId: number, members: {
     }
     return result
 }
+// A person whose whole salary is held back leaves the draft run (the user, 2026-12-31): what the run had taken for them is free
+// again, for the run that pays them later.
+export async function releaseFor(memberIds: number[], actorId: ActorId, tx: DbClient) {
+    await repo.lock(tx)
+    await repo.release(memberIds, actorId, tx)
+}
 export function pendingForPayroll(companyId: number, employeeIds: number[], until: Date, db?: DbClient) {
     return repo.pending(companyId, employeeIds, until, db)
 }

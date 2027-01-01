@@ -3,7 +3,7 @@ import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type Prisma 
 // Database access for closing a company's pay month (2026-12-09). Every function takes the company and month the service
 // found within the viewer's whole-company scope of Payroll, Payroll payments and Statutory deposits.
 
-// Every pay run of the company's month - its regular run and any settlements, in any state
+// Every pay run of the company's month - its regular run and any others (settlements, held salaries...), in any state
 // data access: one company's month the month-close service checked whole-company access for first
 export function listRuns(companyId: number, payMonth: Date, db: DbClient = prisma) {
   return db.payrollRun.findMany({ where: { companyId, payMonth }, orderBy: { id: 'asc' }, select: { id: true, kind: true, status: true } })

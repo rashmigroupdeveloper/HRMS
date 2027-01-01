@@ -2,7 +2,7 @@ import { guestHousesService } from '#modules/guest-houses'
 import { ORPCError } from '@orpc/server'
 import { assertAccess } from '#core/auth/access'
 import { assertWholeSlice, levelOver, wholeCompanyScopeOf } from '#core/auth/scope'
-import { prisma, type ActorId, type DayStatus, type DbClient, type PayClass, type PayHold, type PayrollRunKind, type SalaryComponentKind } from '#core/db/prisma'
+import { prisma, type ActorId, type DayStatus, type DbClient, type PayClass, type PayHold, type PayrollRunKind, type PayrollRunStatus, type SalaryComponentKind } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { employeesService } from '#modules/employees'
 import { fromPaise, toPaise } from '#shared/utils/money'
@@ -10,11 +10,14 @@ import * as payrollRepository from '../payroll.repository.js'
 import * as calculationRepository from '../calculation/calculation.repository.js'
 import * as checksRepository from '../checks/checks.repository.js'
 import * as daysRepository from '../days/days.repository.js'
+import * as heldRepository from '../held/held.repository.js'
+import type { HeldRow } from '../held/held.repository.js'
 import * as outsideRepository from '../outside/outside.repository.js'
+import * as paymentsRepository from '../payments/payments.repository.js'
 import * as settlementsRepository from '../settlements/settlements.repository.js'
 import * as peopleRepository from './people.repository.js'
 import type { PersonRow, SegmentRow } from './people.repository.js'
-import type { PeopleListInput } from './people.schema.js'
+import type { HoldPersonInput, PeopleListInput } from './people.schema.js'
 
 // Payroll stage 2 (approved 2026-11-26): who is in a pay run and the salary copy it is built from.
 // A run keeps its own copy of the salary and placement in force on each day of its period (salary rows and the latest
@@ -116,17 +119,24 @@ export function buildPeople(companyId: number, from: Date, to: Date, sources: So
 
 // --- Writing the copy ---
 
+type RunSlice = { id: number; kind: PayrollRunKind; companyId: number; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }
+
 // Who a run pays (stage 7, approved by the user 2026-11-29 - a person is in one run of a pay month): a regular run everyone
 // on the company's rolls in its period except the leavers whose final settlement is in that month; a settlement run its
 // leaver alone - their days up to the leaving date, or none when the settlement is in the month after (the regular run
 // paid that salary): then they are in it without days, for the leaving items. Nobody paid outside HRMS in the pay month is
 // in a regular, bonus or supplementary run (the user, 2026-12-31 - payroll/outside); a settlement is not made for them.
-async function peopleOf(run: { id: number; kind: PayrollRunKind; companyId: number; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, tx: DbClient): Promise<PersonRow[]> {
+// A run of held salaries: the people picked for it (`picks`, when it is made), then whoever it has (payroll/held).
+async function peopleOf(run: RunSlice, picks: number[] | undefined, tx: DbClient): Promise<PersonRow[]> {
   const { from, to } = payPeriodOf(run)
   const outside = run.kind === 'SETTLEMENT' ? new Set<number>() : (await outsideRepository.outsideIn([run.payMonth], tx)).get(run.payMonth.getTime())!
   if (run.kind === 'REGULAR') {
     const settled = (await settlementsRepository.listSettledIn(run.companyId, [run.payMonth], tx)).get(run.payMonth.getTime()) ?? new Set<number>()
     return buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, null, tx)).filter((p) => !settled.has(p.employeeId) && !outside.has(p.employeeId))
+  }
+  if (run.kind === 'HELD') {
+    const ids = picks ?? (await peopleRepository.listMembers(run.id, tx)).map((m) => m.employeeId)
+    return buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, ids, tx)).filter((p) => !outside.has(p.employeeId))
   }
   if (run.kind === 'BONUS' || run.kind === 'SUPPLEMENTARY') {
     return buildPeople(run.companyId, from, to, await employeesService.listForPayrollRun(run.companyId, from, to, null, tx)).filter((p) => !outside.has(p.employeeId))
@@ -146,14 +156,15 @@ async function peopleOf(run: { id: number; kind: PayrollRunKind; companyId: numb
 // Rebuilds the run's people and salary copy from the employee records, inside the caller's transaction. People who no
 // longer belong are removed - except those with inputs, who stay (with no days) so their inputs are not lost. The days
 // taken from attendance and the pay worked out from them (stage 3) belong to the old stretches, so they are removed too
-// and worked out again.
-export async function rebuildCopy(run: { id: number; kind: PayrollRunKind; companyId: number; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
-  const people = await peopleOf(run, tx)
+// and worked out again. Someone new in a regular draft who is held in the month before comes in held (`carryHolds`).
+export async function rebuildCopy(run: RunSlice, actorId: ActorId, tx: DbClient, picks?: number[]) {
+  const people = await peopleOf(run, picks, tx)
   const belong = new Set(people.map((p) => p.employeeId))
   const dropIds = (await peopleRepository.listMembers(run.id, tx)).filter((m) => !belong.has(m.employeeId) && m._count.inputs === 0).map((m) => m.id)
   // (a dropped person's acknowledgements go first, through Prisma - so the change history keeps them; stage 5)
   await checksRepository.deleteAcksOf(dropIds, tx)
-  await peopleRepository.replaceCopy(run.id, people, dropIds, actorId, tx)
+  await peopleRepository.deletePaymentHoldsOf(dropIds, tx)
+  await carryHolds(run, await peopleRepository.replaceCopy(run.id, people, dropIds, actorId, tx), actorId, tx)
   await daysRepository.clearDays(run.id, tx)
   await calculationRepository.clearLines(run.id, actorId, tx)
   await payrollRepository.markRefreshed(run.id, actorId, tx)
@@ -319,7 +330,8 @@ export async function payPeopleOf(runId: number, offCycle = false, db?: DbClient
 }
 
 // For the run's header: how many people have unpaid days, how many need a look (unclear days, absent throughout, or
-// pay not worked out), how many have their pay held or to work out again, and the totals - earned gross, deductions,
+// pay not worked out), how many have their pay held or to work out again, how many HR left out of it (their whole salary
+// held back - the user, 2026-12-31: they need nothing here, the run goes on without them), and the totals - earned gross, deductions,
 // net pay, employer contributions (null when the viewer may not see salaries) - null as a whole until worked out
 export async function runCountsOf(run: { id: number; kind?: PayrollRunKind; computedAt: Date | null }, showSalary: boolean, db?: DbClient) {
   if (!run.computedAt) return null
@@ -327,12 +339,13 @@ export async function runCountsOf(run: { id: number; kind?: PayrollRunKind; comp
   const [dayTotals, people, inPf] = await Promise.all([dayTotalsOf(run.id, db), peopleRepository.listPeople(run.id, db), calculationRepository.peopleWithRole(run.id, 'PF_EMPLOYEE', db)])
   const pay = await payStatesOf(run.id, people, offCycle, db)
   const zero = { paidDays: 0, unpaidDays: 0, unclearDays: 0, allAbsent: false }
-  const states = people.map((p) => ({ days: dayTotals.get(p.id) ?? zero, pay: pay.get(p.id) ?? null }))
+  const states = people.filter((p) => p.manualHoldReason === null).map((p) => ({ days: dayTotals.get(p.id) ?? zero, pay: pay.get(p.id) ?? null }))
   return {
     unpaidDays: states.filter((s) => s.days.unpaidDays > 0).length,
     toCheck: states.filter((s) => s.days.unclearDays > 0 || s.days.allAbsent || (s.pay !== null && s.pay.status !== 'WORKED_OUT')).length,
     workedOut: states.filter((s) => s.pay?.status === 'WORKED_OUT').length,
     held: states.filter((s) => s.pay?.status === 'HELD').length,
+    leftOut: people.length - states.length,
     again: states.filter((s) => s.pay?.status === 'AGAIN').length,
     earnedGross: showSalary ? total(states.map((s) => s.pay?.earned ?? null)) : null,
     deductions: showSalary ? total(states.map((s) => s.pay?.deducted ?? null)) : null,
@@ -343,6 +356,16 @@ export async function runCountsOf(run: { id: number; kind?: PayrollRunKind; comp
   }
 }
 
+// How HR holds someone in a run (never both at once): their whole salary, or only the payment
+function holdOf(
+  row: { manualHoldReason: string | null; manualHeldById: number | null; manualHeldAt: Date | null; paymentHolds: { reason: string; createdById: number; createdAt: Date }[] },
+  person: Awaited<ReturnType<typeof employeesService.lookupPeople>>,
+) {
+  if (row.manualHoldReason) return { what: 'SALARY' as const, reason: row.manualHoldReason, by: person(row.manualHeldById), at: row.manualHeldAt }
+  const payment = row.paymentHolds[0]
+  return payment ? { what: 'PAYMENT' as const, reason: payment.reason, by: person(payment.createdById), at: payment.createdAt } : null
+}
+
 export async function listPeople(viewer: CurrentUser, input: PeopleListInput) {
   const run = await runFor(viewer, input.runId)
   const offCycle = isOffCycle(run.kind)
@@ -350,7 +373,7 @@ export async function listPeople(viewer: CurrentUser, input: PeopleListInput) {
   const computed = run.computedAt !== null
   const [rows, dayTotals] = await Promise.all([peopleRepository.listPeople(run.id), computed ? dayTotalsOf(run.id) : null])
   const [person, pay, inPf] = await Promise.all([
-    employeesService.lookupPeople([...rows.map((r) => r.employeeId), ...rows.map((r) => r.manualHeldById)]),
+    employeesService.lookupPeople(rows.flatMap((r) => [r.employeeId, r.manualHeldById, r.paymentHolds[0]?.createdById])),
     dayTotals ? payStatesOf(run.id, rows, offCycle) : null,
     dayTotals ? calculationRepository.peopleWithRole(run.id, 'PF_EMPLOYEE') : null,
   ])
@@ -359,6 +382,7 @@ export async function listPeople(viewer: CurrentUser, input: PeopleListInput) {
     // (worked out, but someone with no days in the period has no rows: zeros)
     const days = dayTotals ? (dayTotals.get(row.id) ?? { paidDays: 0, unpaidDays: 0, unclearDays: 0, allAbsent: false }) : null
     const state = pay?.get(row.id) ?? null
+    const hold = holdOf(row, person)
     const flags = {
       noSalary: row.segments.some((s) => s.annualCtc === null),
       changed: row.segments.length > 1,
@@ -367,9 +391,10 @@ export async function listPeople(viewer: CurrentUser, input: PeopleListInput) {
       unpaidDays: !!days && days.unpaidDays > 0,
       unclearDays: !!days && days.unclearDays > 0,
       allAbsent: !!days && days.allAbsent,
-      // stage 3: pay worked out but not for this person (held, or their inputs changed since)
-      payNotWorkedOut: !!state && state.status !== 'WORKED_OUT',
-      manualHold: row.manualHoldReason !== null,
+      // stage 3: pay worked out but not for this person (held, or their inputs changed since) - not someone HR left out
+      payNotWorkedOut: !!state && state.status !== 'WORKED_OUT' && hold?.what !== 'SALARY',
+      // HR holds their whole salary or their payment (2026-12-31)
+      manualHold: hold !== null,
       // stage 4: pay worked out with no PF (off-cycle BONUS / SUPPLEMENTARY never computes PF)
       noPf: !offCycle && !!state && state.status === 'WORKED_OUT' && !inPf?.has(row.id),
     }
@@ -388,7 +413,7 @@ export async function listPeople(viewer: CurrentUser, input: PeopleListInput) {
       inputs: row._count.inputs,
       annualCtc: showSalary ? (latest?.annualCtc ?? null) : null,
       monthlyGross: showSalary && latest && latest.annualCtc !== null ? grossOf(latest.lines) : null,
-      manualHold: row.manualHoldReason ? { reason: row.manualHoldReason, by: person(row.manualHeldById), at: row.manualHeldAt } : null,
+      hold,
       // stages 3-4: whether the pay is worked out (null until "Work out pay"), why it is held, what they earned in the
       // period and their net pay (salary figures: null when hidden or not worked out)
       payStatus: state?.status ?? (row.manualHoldReason ? ('HELD' as const) : null),
@@ -429,7 +454,7 @@ export async function getPerson(viewer: CurrentUser, { runId, personId }: { runI
   const row = await peopleRepository.findPerson(run.id, personId)
   if (!row) throw new ORPCError('NOT_FOUND', { message: 'This person is not in the payroll run' })
   const [person, days, rawLines, canteenComponents, guestHouseComponents, inputsCount] = await Promise.all([
-    employeesService.lookupPeople([row.employeeId, row.manualHeldById]),
+    employeesService.lookupPeople([row.employeeId, row.manualHeldById, row.paymentHolds[0]?.createdById]),
     run.computedAt ? daysRepository.listPersonDays(row.id) : null,
     run.computedAt ? calculationRepository.listPersonLines(row.id) : null,
     run.computedAt && showSalary ? peopleRepository.canteenDeductionComponents(row.id) : null,
@@ -465,7 +490,7 @@ export async function getPerson(viewer: CurrentUser, { runId, personId }: { runI
     name: person(row.employeeId)?.name ?? '',
     own: row.employeeId === viewer.employeeId,
     salaryHidden: !showSalary,
-    manualHold: row.manualHoldReason ? { reason: row.manualHoldReason, by: person(row.manualHeldById), at: row.manualHeldAt } : null,
+    hold: holdOf(row, person),
     // stage 3: each day as the run took it from the locked attendance, and the totals - null until worked out
     days,
     dayTotals,
@@ -506,29 +531,162 @@ export async function refresh(viewer: CurrentUser, { runId, expectedRefreshedAt 
   )
 }
 
-// Places a manual salary hold on a person in a draft run (never self; prevents send until released)
-export async function holdPerson(viewer: CurrentUser, { runId, personId, reason }: { runId: number; personId: number; reason: string }) {
+// --- Holding a salary back (the user, 2026-12-31) ---
+// HR picks each time what is held, in a draft run, and the rest of the company goes on:
+// - PAYMENT: worked out and approved with everyone, so PF, ESIC and tax are on time - only the money waits (the same hold
+//   as on Salary payments, where it is released once the run is approved);
+// - SALARY: left out of the run - nothing worked out, deducted or paid. Released, the next regular run pays the months it
+//   missed (payroll/arrears), or a run of its own pays the month (payroll/held). Only a regular run has it: from the others
+//   the person's amounts, or the person, are taken out.
+// Someone held stays held until HR releases them: a hold goes on into the later drafts of the company, and into the next
+// month's draft when it is made - and its release takes it from those drafts too.
+
+const salaryHoldOf = (m: { manualHoldReason: string | null; manualHeldById: number | null; manualHeldAt: Date | null }) =>
+  m.manualHoldReason ? { reason: m.manualHoldReason, heldById: m.manualHeldById!, heldAt: m.manualHeldAt! } : null
+
+// The person in the company's later regular drafts - each locked, then read again (one may have been sent meanwhile)
+async function laterDraftsWith(run: { companyId: number; payMonth: Date }, employeeId: number, tx: DbClient) {
+  for (const m of await heldRepository.listInLaterDrafts(run.companyId, run.payMonth, employeeId, tx)) await payrollRepository.lockRun(m.run.id, tx)
+  return heldRepository.listInLaterDrafts(run.companyId, run.payMonth, employeeId, tx)
+}
+
+async function holdSalaryOf(personId: number, hold: { reason: string; heldById: number; heldAt: Date }, actorId: ActorId, tx: DbClient) {
+  await peopleRepository.setManualHold(personId, hold, actorId, tx)
+  await checksRepository.deleteAcksOf([personId], tx)
+}
+async function releaseSalaryOf(personId: number, actorId: ActorId, tx: DbClient) {
+  await peopleRepository.clearManualHold(personId, actorId, tx)
+  await checksRepository.deleteAcksOf([personId], tx)
+}
+
+// A whole-salary hold of this month, in the later drafts too: put there, or taken from there (it is the same hold: the same
+// moment it was placed). Also for a month paid in a run of its own (payroll/held).
+export async function holdSalaryLater(run: { companyId: number; payMonth: Date }, employeeId: number, hold: { reason: string; heldById: number; heldAt: Date }, actorId: ActorId, tx: DbClient) {
+  for (const m of await laterDraftsWith(run, employeeId, tx)) if (!m.manualHoldReason && !m.paymentHolds.length) await holdSalaryOf(m.id, hold, actorId, tx)
+}
+export async function releaseSalaryLater(run: { companyId: number; payMonth: Date }, employeeId: number, heldAt: Date, actorId: ActorId, tx: DbClient) {
+  for (const m of await laterDraftsWith(run, employeeId, tx)) if (m.manualHeldAt?.getTime() === heldAt.getTime()) await releaseSalaryOf(m.id, actorId, tx)
+}
+
+// The same for a hold on the payment only (the same hold: the same reason) - also from Salary payments
+export async function holdPaymentLater(run: { companyId: number; payMonth: Date }, employeeId: number, reason: string, actorId: ActorId, tx: DbClient) {
+  for (const m of await laterDraftsWith(run, employeeId, tx)) if (!m.manualHoldReason && !m.paymentHolds.length) await paymentsRepository.createHold(m.id, reason, actorId, tx)
+}
+export async function releasePaymentLater(run: { companyId: number; payMonth: Date }, employeeId: number, reason: string, actorId: ActorId, tx: DbClient) {
+  for (const m of await laterDraftsWith(run, employeeId, tx)) {
+    const open = m.paymentHolds[0]
+    if (open?.reason === reason) await paymentsRepository.releaseHold(open.id, null, actorId, tx)
+  }
+}
+
+// People new in a regular draft who are held in their latest month before it come in held the same way - unless that month
+// is already paid, or being paid, in another run
+async function carryHolds(run: RunSlice, added: { id: number; employeeId: number }[], actorId: ActorId, tx: DbClient) {
+  if (run.kind !== 'REGULAR' || !added.length) return
+  const memberOf = new Map(added.map((m) => [m.employeeId, m.id]))
+  const held = (await heldRepository.listHeldBefore(run.companyId, run.payMonth, tx)).filter((e) => memberOf.has(e))
+  if (!held.length) return
+  const waiting = new Set((await heldMonthsOf(await heldRepository.listOf({ companyId: run.companyId, beforeMonth: run.payMonth }, tx), tx)).filter((m) => m.state === 'WAITING').map((m) => m.id))
+  for (const latest of await heldRepository.listLatestBefore(run.companyId, run.payMonth, held, tx)) {
+    const personId = memberOf.get(latest.employeeId)!
+    const salary = salaryHoldOf(latest)
+    if (salary && (latest.run.status !== 'FINALISED' || waiting.has(latest.id))) await peopleRepository.setManualHold(personId, salary, actorId, tx)
+    else if (!salary && latest.paymentHolds.length) await paymentsRepository.createHold(personId, latest.paymentHolds[0]!.reason, actorId, tx)
+  }
+}
+
+// What became of a month someone was held out of: WAITING - nobody pays it yet; APART - a run of held salaries has it;
+// LATER - another run pays it as arrears; SETTLED - their final settlement is in that month; OUTSIDE - paid outside HRMS.
+// `paidBy`: that run, whatever its status - the month is paid only once it is approved.
+export type HeldMonth = HeldRow & {
+  state: 'WAITING' | 'APART' | 'LATER' | 'SETTLED' | 'OUTSIDE'
+  paidBy: { id: number; kind: PayrollRunKind; status: PayrollRunStatus; payMonth: Date } | null
+}
+// no approved run has paid it yet
+export const stillToPay = (m: HeldMonth) => m.state === 'WAITING' || (m.paidBy !== null && m.paidBy.status !== 'FINALISED')
+export async function heldMonthsOf(rows: HeldRow[], db?: DbClient): Promise<HeldMonth[]> {
+  if (!rows.length) return []
+  const [payers, outside] = await Promise.all([
+    heldRepository.listPayers([...new Set(rows.map((r) => r.employeeId))], [...new Set(rows.map((r) => r.run.id))], db),
+    outsideRepository.outsideIn([...new Set(rows.map((r) => r.run.payMonth.getTime()))].map((t) => new Date(t)), db),
+  ])
+  return rows.map((row) => {
+    const same = (p: { employeeId: number; run: { companyId: number; payMonth: Date } }) => p.employeeId === row.employeeId && p.run.companyId === row.run.companyId && p.run.payMonth.getTime() === row.run.payMonth.getTime()
+    const by = (state: HeldMonth['state'], run: { id: number; kind: PayrollRunKind; status: PayrollRunStatus; payMonth: Date } | undefined) => run && { ...row, state, paidBy: { id: run.id, kind: run.kind, status: run.status, payMonth: run.payMonth } }
+    return (
+      by('APART', payers.apart.find(same)?.run) ??
+      by('LATER', payers.later.find((p) => p.employeeId === row.employeeId && p.forRunId === row.run.id)?.run) ??
+      by('SETTLED', payers.settled.find(same)?.run) ?? { ...row, state: outside.get(row.run.payMonth.getTime())!.has(row.employeeId) ? 'OUTSIDE' : 'WAITING', paidBy: null }
+    )
+  })
+}
+
+// Who HR holds back in a run, named on it so nobody is missed: everyone with Payroll View over the company sees why, never an
+// amount. Once it is approved: what became of each whole salary, and the payments held only for someone who may see the
+// company's salary payments. The caller found the run.
+export async function heldPeopleOf(viewer: CurrentUser, run: { id: number; kind: PayrollRunKind; status: PayrollRunStatus; companyId: number }) {
+  const final = run.status === 'FINALISED'
+  const seesPayments = !final || levelOver(viewer, 'PAYROLL_PAYMENTS', companySlice(run.companyId)) !== undefined
+  const rows = (await peopleRepository.listHolds(run.id)).filter((r) => r.manualHoldReason !== null || seesPayments)
+  if (!rows.length) return []
+  const [person, months] = await Promise.all([
+    employeesService.lookupPeople(rows.flatMap((r) => [r.employeeId, r.manualHeldById, r.paymentHolds[0]?.createdById])),
+    final ? heldRepository.listOf({ runId: run.id }).then((held) => heldMonthsOf(held)) : [],
+  ])
+  const monthOf = new Map(months.map((m) => [m.id, m]))
+  return rows.map((r) => {
+    const month = monthOf.get(r.id)
+    return {
+      personId: r.id,
+      employeeCode: r.employeeCode,
+      name: person(r.employeeId)?.name ?? '',
+      own: r.employeeId === viewer.employeeId,
+      ...holdOf(r, person)!,
+      month: month ? { state: month.state, paidBy: month.paidBy } : null,
+    }
+  })
+}
+
+// A person of a draft run the viewer may hold or release - never themselves
+async function personToHold(viewer: CurrentUser, run: { id: number }, personId: number, tx: DbClient) {
+  const row = await peopleRepository.findPerson(run.id, personId, tx)
+  if (!row) throw new ORPCError('NOT_FOUND', { message: 'This person is not in the payroll run' })
+  if (row.employeeId === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Nobody holds or releases their own salary - ask a colleague with Payroll access' })
+  return row
+}
+
+export async function holdPerson(viewer: CurrentUser, { runId, personId, what, reason }: HoldPersonInput) {
   return prisma.$transaction(async (tx) => {
-    const run = await draftRunFor(viewer, runId, 'Placing a manual salary hold', tx)
-    const row = await peopleRepository.findPerson(run.id, personId, tx)
-    if (!row) throw new ORPCError('NOT_FOUND', { message: 'This person is not in the payroll run' })
-    if (row.employeeId === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Nobody puts a salary hold on their own pay - ask a colleague with Payroll access' })
-    await peopleRepository.setManualHold(run.id, row.id, reason, viewer.employeeId, tx)
-    await checksRepository.deleteAcksOf([row.id], tx)
+    const run = await draftRunFor(viewer, runId, 'Holding a salary', tx)
+    const row = await personToHold(viewer, run, personId, tx)
+    if (row.manualHoldReason || row.paymentHolds.length) throw new ORPCError('CONFLICT', { message: 'This salary is already held - release it first to hold it another way' })
+    const slice = { companyId: run.company.id, payMonth: run.payMonth }
+    if (what === 'SALARY') {
+      if (run.kind !== 'REGULAR') throw new ORPCError('BAD_REQUEST', { message: 'The whole salary is held back only in the monthly run - here, hold the payment or take the person or their amounts out' })
+      const hold = { reason, heldById: viewer.employeeId, heldAt: new Date() }
+      await holdSalaryOf(row.id, hold, viewer.employeeId, tx)
+      await holdSalaryLater(slice, row.employeeId, hold, viewer.employeeId, tx)
+    } else {
+      await paymentsRepository.createHold(row.id, reason, viewer.employeeId, tx)
+      if (run.kind === 'REGULAR') await holdPaymentLater(slice, row.employeeId, reason, viewer.employeeId, tx)
+    }
     return { held: true }
   })
 }
 
-// Releases a manual salary hold on a person in a draft run; clears computed state so Work out pay computes their lines
 export async function releaseHoldPerson(viewer: CurrentUser, { runId, personId }: { runId: number; personId: number }) {
   return prisma.$transaction(async (tx) => {
-    const run = await draftRunFor(viewer, runId, 'Releasing a manual salary hold', tx)
-    const row = await peopleRepository.findPerson(run.id, personId, tx)
-    if (!row) throw new ORPCError('NOT_FOUND', { message: 'This person is not in the payroll run' })
-    if (row.employeeId === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Nobody releases a salary hold on their own pay - ask a colleague with Payroll access' })
-    const released = await peopleRepository.clearManualHold(run.id, row.id, viewer.employeeId, tx)
-    if (!released) throw new ORPCError('CONFLICT', { message: 'No manual salary hold is placed on this person' })
-    await checksRepository.deleteAcksOf([row.id], tx)
+    const run = await draftRunFor(viewer, runId, 'Releasing a held salary', tx)
+    const row = await personToHold(viewer, run, personId, tx)
+    const slice = { companyId: run.company.id, payMonth: run.payMonth }
+    const salary = salaryHoldOf(row)
+    const payment = row.paymentHolds[0]
+    if (salary) {
+      await releaseSalaryOf(row.id, viewer.employeeId, tx)
+      await releaseSalaryLater(slice, row.employeeId, salary.heldAt, viewer.employeeId, tx)
+    } else if (payment && (await paymentsRepository.releaseHold(payment.id, null, viewer.employeeId, tx))) {
+      if (run.kind === 'REGULAR') await releasePaymentLater(slice, row.employeeId, payment.reason, viewer.employeeId, tx)
+    } else throw new ORPCError('CONFLICT', { message: 'This salary is not held' })
     return { released: true }
   })
 }

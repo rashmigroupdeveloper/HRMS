@@ -19,10 +19,13 @@ export const peopleListInput = z
 
 export const personInput = z.object({ runId: id, personId: id }).strict()
 
+// What is held back (the user, 2026-12-31 - HR picks each time): only the PAYMENT - worked out and approved with everyone,
+// the money waits; or the whole SALARY - left out of the run and paid later
 export const holdPersonInput = z
   .object({
     runId: id,
     personId: id,
+    what: z.enum(['PAYMENT', 'SALARY']),
     reason: z.string().trim().min(3, 'Enter why this salary is held (at least 3 characters)').max(300),
   })
   .strict()
@@ -34,3 +37,4 @@ export const releaseHoldInput = z.object({ runId: id, personId: id }).strict()
 export const refreshInput = z.object({ runId: id, expectedRefreshedAt: z.date().nullable() }).strict()
 
 export type PeopleListInput = z.infer<typeof peopleListInput>
+export type HoldPersonInput = z.infer<typeof holdPersonInput>

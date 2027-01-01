@@ -104,8 +104,8 @@ describe('Payroll Stage 1: whole-company drafts', () => {
     // company B's November run is in none of the counts
     const none = { runs: 0, people: 0 }
     expect(seen.months).toEqual([
-      { payMonth: october, regular: { DRAFT: { runs: 1, people: 0 }, IN_APPROVAL: none, FINALISED: none }, other: { runs: 0, open: 0 } },
-      { payMonth: november, regular: { DRAFT: { runs: 1, people: 0 }, IN_APPROVAL: none, FINALISED: none }, other: { runs: 1, open: 1 } },
+      { payMonth: october, regular: { DRAFT: { runs: 1, people: 0 }, IN_APPROVAL: none, FINALISED: none }, other: { runs: 0, open: 0 }, netPay: null },
+      { payMonth: november, regular: { DRAFT: { runs: 1, people: 0 }, IN_APPROVAL: none, FINALISED: none }, other: { runs: 1, open: 1 }, netPay: null },
     ])
     expect((await payrollService.listRuns(viewer(a), { ...range, companyId: b }))).toEqual({ items: [], total: 0, months: [] })
     // one month: its regular runs apart from the others; the counts stay the whole month's

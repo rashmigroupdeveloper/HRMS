@@ -36,4 +36,6 @@ export const BATCH_FACT_LABELS = ['Made up', 'Sent', 'Closed'] as const
 export const BATCH_PAYMENT_COLUMNS = ['Employee', 'Month', 'Amount', 'Account / cheque', 'Where it stands', ''] as const
 export const BATCH_PAYMENT_WIDTHS = ['20%', '10%', '11%', '19%', '22%', '18%'] as const
 export const LIST_NOTE = 'A plain list made by RashmiOne (name, full account number, IFSC, amount) - not the bank’s own upload format. Keep it safe.'
+// which run of the month, after its month and company (nothing for the regular one)
+export const RUN_WORDS = { REGULAR: '', SETTLEMENT: ' · final settlement', BONUS: ' · bonus run', SUPPLEMENTARY: ' · supplementary run', HELD: ' · held salaries' } as const
 export const MONTH_LABEL = (date: Date) => new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date)

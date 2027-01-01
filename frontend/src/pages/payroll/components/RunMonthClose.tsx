@@ -26,6 +26,7 @@ import {
   DEPOSIT_LINE_COLUMNS,
   DEPOSIT_LINE_WIDTHS,
   HELD_COLUMNS,
+  HELD_SALARIES_TITLE,
   HELD_TITLE,
   HISTORY_TITLE,
   MISMATCH_COLUMNS,
@@ -50,7 +51,7 @@ const AREAS = ['PAYROLL', 'PAYROLL_PAYMENTS', 'STATUTORY_DEPOSITS'] as const
 const money = (amount: number) => formatMoney(amount, 'INR')
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
 
-// The run page's Month close tab (2026-12-09): the company's pay month - its regular run and settlements together - with
+// The run page's Month close tab (2026-12-09): the company's pay month - its regular run and other runs together - with
 // its books (salary payments: net pay = paid + in a batch + held + still owed; each statutory scheme deducted against
 // deposited), what stops closing it, and closing / reopening it. Reading needs Payroll, Payroll payments and Statutory
 // deposits - each at View over the whole company (the server answers "not found" otherwise, so it is not asked); closing
@@ -94,7 +95,7 @@ function MonthBooks({ month: m, mayEdit }: { month: Month; mayEdit: boolean }) {
             {m.runs.map((r, i) => (
               <span key={r.id}>
                 {i > 0 && ' · '}
-                <Link to={`/manage/payroll/${r.id}${r.kind === 'SETTLEMENT' ? '?tab=settlement' : ''}`} className="underline underline-offset-4">{r.kind === 'SETTLEMENT' ? 'Settlement' : r.kind === 'BONUS' ? 'Bonus' : r.kind === 'SUPPLEMENTARY' ? 'Supplementary' : 'Regular'} #{r.id}</Link>{' '}
+                <Link to={`/manage/payroll/${r.id}${r.kind === 'SETTLEMENT' ? '?tab=settlement' : ''}`} className="underline underline-offset-4">{r.kind === 'SETTLEMENT' ? 'Settlement' : r.kind === 'BONUS' ? 'Bonus' : r.kind === 'SUPPLEMENTARY' ? 'Supplementary' : r.kind === 'HELD' ? 'Held salaries' : 'Regular'} #{r.id}</Link>{' '}
                 {RUN_STATUS[r.status as keyof typeof RUN_STATUS] ?? r.status}
               </span>
             ))}
@@ -157,6 +158,18 @@ function MonthBooks({ month: m, mayEdit }: { month: Month; mayEdit: boolean }) {
                     </TableBody>
                   </Table>
                 </div>
+              </div>
+            )}
+            {m.heldSalaries.length > 0 && (
+              <div>
+                <h3 className="text-sm font-medium">{HELD_SALARIES_TITLE}</h3>
+                <ul className="divide-y divide-border/60">
+                  {m.heldSalaries.map((h) => (
+                    <li key={h.employeeCode} className="py-1.5 text-[13px]">
+                      <span className="font-medium">{h.name || h.employeeCode}</span> <span className="text-xs text-muted-foreground">{h.employeeCode} · {h.reason}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
             {p.mismatches.length > 0 && (

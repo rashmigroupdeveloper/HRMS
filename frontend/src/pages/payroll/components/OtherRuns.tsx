@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Gift, Layers, Plus } from 'lucide-react'
+import { Gift, Layers, PauseCircle, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { FormError } from '@/components/FormError'
@@ -7,7 +7,7 @@ import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
 import { OtherRunsSkeleton } from '@/components/skeletons/payroll/PayrollRunsSkeleton'
 import { orpc } from '@/lib/orpc'
-import { cn, initialsOf } from '@/lib/utils'
+import { cn, formatMoney, initialsOf } from '@/lib/utils'
 import { OTHERS_HINT, OTHERS_TITLE, RUN_KIND, monthLabel, runNeed } from './payroll-labels'
 import { count } from './payroll-month'
 import { PageButtons } from './RunBoard'
@@ -17,10 +17,12 @@ const SIZE = 6
 const dayMonth = (date: Date) => date.toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short' })
 
 // The month's runs apart from the companies' regular ones (2026-12-31): final settlements by the leaver's name, bonus and
-// supplementary runs - six a page, those not final yet first (the server's order; final wages have the tightest deadline). `onSettle`: "New settlement", for someone who may create runs.
-export function OtherRuns({ month, companyId, enabled, onSettle, className }: { month: Date; companyId?: number; enabled: boolean; onSettle?: () => void; className?: string }) {
+// supplementary runs, held salaries paid on their own - six a page, those not final yet first (the server's order; final
+// wages have the tightest deadline). `onSettle`: "New settlement", for someone who may create runs; `money`: the viewer may
+// see salaries - with what each pays out.
+export function OtherRuns({ month, companyId, enabled, money, onSettle, className }: { month: Date; companyId?: number; enabled: boolean; money: boolean; onSettle?: () => void; className?: string }) {
   const [page, setPage] = useState(1)
-  const runs = useQuery({ ...orpc.payroll.list.queryOptions({ input: { from: month, to: month, kinds: ['SETTLEMENT', 'BONUS', 'SUPPLEMENTARY'], companyId, page, pageSize: SIZE } }), enabled })
+  const runs = useQuery({ ...orpc.payroll.list.queryOptions({ input: { from: month, to: month, kinds: ['SETTLEMENT', 'BONUS', 'SUPPLEMENTARY', 'HELD'], companyId, withNet: money, page, pageSize: SIZE } }), enabled })
   const total = runs.data?.total ?? 0
   const open = runs.data?.months[0]?.other.open ?? 0
   return (
@@ -47,7 +49,7 @@ export function OtherRuns({ month, companyId, enabled, onSettle, className }: { 
             <li key={r.id}>
               <Link to={`/manage/payroll/${r.id}${r.settlement ? '?tab=settlement' : ''}`} className="flex min-h-12 items-center gap-3 rounded-2xl px-2 py-1.5 outline-none transition-colors hover:bg-card focus-visible:ring-2 focus-visible:ring-ring">
                 <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-xs font-medium">
-                  {r.settlement ? initialsOf(r.settlement.employee?.name ?? '—') : r.kind === 'BONUS' ? <Gift className="size-4" strokeWidth={1.75} /> : <Layers className="size-4" strokeWidth={1.75} />}
+                  {r.settlement ? initialsOf(r.settlement.employee?.name ?? '—') : r.kind === 'BONUS' ? <Gift className="size-4" strokeWidth={1.75} /> : r.kind === 'HELD' ? <PauseCircle className="size-4" strokeWidth={1.75} /> : <Layers className="size-4" strokeWidth={1.75} />}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 text-sm leading-5 font-medium">{r.settlement ? (r.settlement.employee?.name ?? '—') : RUN_KIND[r.kind]}</span>
@@ -55,7 +57,10 @@ export function OtherRuns({ month, companyId, enabled, onSettle, className }: { 
                     {r.company.code} · {r.settlement ? `left ${dayMonth(r.settlement.leavingDate)}` : `${count(r.people)} ${r.people === 1 ? 'person' : 'people'}`}
                   </span>
                 </span>
-                <Pill tone={runNeed(r).tone}>{runNeed(r).label}</Pill>
+                <span className="grid shrink-0 justify-items-end gap-0.5">
+                  <Pill tone={runNeed(r).tone}>{runNeed(r).label}</Pill>
+                  {money && r.netPay !== null && <span className="text-xs tabular-nums">{formatMoney(r.netPay, 'INR')}</span>}
+                </span>
               </Link>
             </li>
           ))}

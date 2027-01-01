@@ -67,13 +67,13 @@ export function listRunsWith(employeeId: number, from: Date, to: Date | null, db
   return db.payrollRunEmployee.findMany({
     where: { employeeId, run: { payMonth: within(from, to) } },
     orderBy: { payrollRunId: 'asc' },
-    select: { _count: { select: { inputs: true } }, run: { select: runSelect } },
+    select: { manualHoldReason: true, _count: { select: { inputs: true } }, run: { select: runSelect } },
   })
 }
 
-// Every run of these pay months but settlements (a leaver's own) - which of them the person belongs in is the service's to say
+// Every run of these pay months but settlements (a leaver's own) and held salaries (the people picked for it) - which of them the person belongs in is the service's to say
 export function listRuns(from: Date, to: Date | null, db: DbClient) {
-  return db.payrollRun.findMany({ where: { payMonth: within(from, to), kind: { not: 'SETTLEMENT' } }, orderBy: { id: 'asc' }, select: runSelect })
+  return db.payrollRun.findMany({ where: { payMonth: within(from, to), kind: { notIn: ['SETTLEMENT', 'HELD'] } }, orderBy: { id: 'asc' }, select: runSelect })
 }
 
 // One change of a person's months at a time

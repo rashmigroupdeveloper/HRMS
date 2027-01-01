@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { orpc } from '@/lib/orpc'
 import { cn, formatDate, formatMoney } from '@/lib/utils'
 import { PersonDetails } from './PersonDetails'
-import { HOLD_REASON, PEOPLE_COLUMNS, PEOPLE_FLAGS, PEOPLE_WIDTHS, dayCount } from './payroll-labels'
+import { HOLD_REASON, HOLD_WHAT, PEOPLE_COLUMNS, PEOPLE_FLAGS, PEOPLE_WIDTHS, dayCount } from './payroll-labels'
 
 const PAGE = 50
 type Flag = Exclude<(typeof PEOPLE_FLAGS)[number]['value'], ''>
@@ -77,9 +77,10 @@ export function RunPeople({ runId, canChange }: { runId: number; canChange: bool
                   <TableCell className="px-2 py-1.5 font-medium tabular-nums">{data.salaryHidden ? <span className="text-xs font-normal text-muted-foreground">Hidden</span> : p.netPay !== null ? formatMoney(p.netPay, 'INR') : '—'}</TableCell>
                   <TableCell className="px-2 py-1.5">
                     <div className="flex flex-wrap gap-1">
-                      {p.payStatus === 'HELD' && <Pill tone="warning">Pay held</Pill>}
+                      {p.hold && <Pill tone="warning"><span title={`${HOLD_WHAT[p.hold.what][0]} held: ${p.hold.reason}`}>{p.hold.what === 'SALARY' ? 'Salary held back' : 'Payment held'}</span></Pill>}
+                      {p.payStatus === 'HELD' && p.hold?.what !== 'SALARY' && <Pill tone="warning">Pay held</Pill>}
                       {p.payStatus === 'AGAIN' && <Pill tone="warning">Work out again</Pill>}
-                      {p.payStatus === 'HELD' && p.heldFor.filter((r) => !['NO_SALARY', 'DAYS_MISSING', 'NOT_IN_PERIOD'].includes(r)).map((r) => <Pill key={r} tone="warning"><span title={r === 'MANUAL_HOLD' ? (p.heldNote ?? undefined) : undefined}>{HOLD_REASON[r]}</span></Pill>)}
+                      {p.payStatus === 'HELD' && p.heldFor.filter((r) => !['NO_SALARY', 'DAYS_MISSING', 'NOT_IN_PERIOD', 'MANUAL_HOLD'].includes(r)).map((r) => <Pill key={r} tone="warning">{HOLD_REASON[r]}</Pill>)}
                       {p.flags.noPf && <Pill tone="neutral">No PF</Pill>}
                       {p.flags.allAbsent && <Pill tone="warning">Absent throughout</Pill>}
                       {p.flags.unclearDays && <Pill tone="warning">Check {dayCount(p.unclearDays ?? 0)} {p.unclearDays === 1 ? 'day' : 'days'}</Pill>}

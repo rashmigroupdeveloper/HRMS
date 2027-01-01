@@ -121,6 +121,9 @@ export async function takePayables(companyId:number,members:{id:number;employeeI
  for(const r of rows){const member=members.find(m=>m.employeeId===r.employeeId)!;if(!await repository.reserve(r.id,member.id,actorId,tx)) throw new ORPCError('CONFLICT',{message:'Another payroll reserved this encashment. Reload.'});result.push({personId:member.id,salaryComponentId:r.policy.earningComponentId,amount:r.amount!.toNumber(),currency:r.currency!})}
  return result
 }
+// A person whose whole salary is held back leaves the draft run (the user, 2026-12-31): what the run had taken for them is free
+// again, for the run that pays them later.
+export const releaseFor=repository.release
 export async function clearTransfer(jobChangeRequestId:number,tx:DbClient) {
  const existing=await repository.transfer(jobChangeRequestId,tx)
  if(!existing) return

@@ -258,8 +258,8 @@ export function findPerson(payrollRunEmployeeId: number, db: DbClient = prisma) 
     select: {
       id: true,
       employeeId: true,
-      run: { select: { companyId: true, status: true } },
-      paymentHolds: { where: { releasedAt: null }, select: { id: true } },
+      run: { select: { companyId: true, status: true, kind: true, payMonth: true } },
+      paymentHolds: { where: { releasedAt: null }, select: { id: true, reason: true } },
       payments: { where: { status: { in: [...ACTIVE] } }, select: { id: true } },
     },
   })

@@ -32,6 +32,8 @@ export async function listEarlierTaxLines(employeeIds: number[], taxYearFrom: Da
       loanId: true,
       taxable: true,
       taxRole: true,
+      // (stage 7: an arrear line - the month it pays, which has no pay of its own when the salary was held back)
+      arrearsOf: { select: { payMonth: true } },
       runEmployee: { select: { employeeId: true, run: { select: { payMonth: true, companyId: true, kind: true } } } },
     },
   })
@@ -47,5 +49,6 @@ export async function listEarlierTaxLines(employeeIds: number[], taxYearFrom: Da
     taxRole: r.taxRole,
     loanBenefit: r.loanId !== null && r.kind === 'DEDUCTION' ? (r.base?.toNumber() ?? 0) : 0,
     statutoryRole: r.statutoryRole,
+    arrearsOfMonth: r.arrearsOf?.payMonth ?? null,
   }))
 }

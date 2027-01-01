@@ -7,6 +7,10 @@ export const PAYROLL_NOTE = 'Prepare, review and approve monthly pay, one compan
 // 2026-12-18): one pay month on the whole page - its strip and figures, its six steps on the charcoal card, the last
 // twelve pay months, the companies' runs step by step, and the month's other runs. Texts shared with the skeletons.
 export const MONTH_FIGURES = ['People to pay', 'Companies final', 'Other runs'] as const
+// the month's net pay (the user, 2026-12-31) - only for someone who may see the salaries; "so far" until every run is final
+export const NET_PAY = 'Net pay'
+export const NET_HINT =
+  'What the month’s runs pay out after deductions - the companies’ regular runs and the other runs together, as worked out now. It changes until every run is final. A salary HR holds back is not in it. Shown only when you may see the salaries of every company in it.'
 export const MONTH_STATES = { FINAL: 'Final', APPROVAL: 'In approval', DRAFT: 'Draft', NONE: 'No run yet' } as const
 export const STEPS_TITLE = 'Payroll steps'
 export const STEPS_HINT =
@@ -20,15 +24,29 @@ export const COMPANIES_HINT =
   'Every India-payroll company your role covers in full, the one furthest behind on top. People: how many its run holds - and, where they differ, how many are on its rolls now (by their legal company). Companies with nobody on the rolls are folded away.'
 export const RUNS_TITLE = 'All runs'
 export const RUNS_HINT =
-  'Every run of these months, newest pay month first: the companies’ regular runs, final settlements and bonus or supplementary runs. Runs cover a whole company - only companies your role covers in full are listed.'
+  'Every run of these months, newest pay month first: the companies’ regular runs, final settlements, bonus or supplementary runs and held salaries paid on their own. Runs cover a whole company - only companies your role covers in full are listed.'
 export const OTHERS_TITLE = 'Other runs'
-export const OTHERS_HINT = 'The month’s runs apart from the companies’ regular ones: a leaver’s final settlement, and bonus or supplementary runs. Those not final yet come first.'
+export const OTHERS_HINT = 'The month’s runs apart from the companies’ regular ones: a leaver’s final settlement, bonus or supplementary runs, and held salaries paid in a run of their own. Those not final yet come first.'
+// Salaries HR holds back while the rest of the company goes on (the user, 2026-12-31)
+export const HELD_TITLE = 'Held salaries'
+export const HELD_HINT =
+  'Salaries HR held back while everyone else’s went on. A whole salary held back is not worked out or approved with that month: pay it now in a small run of its own, or release the person in the next month’s run, which then pays both months. A payment held was worked out with everyone and only the money waits - release it on Salary payments. Whoever is held stays held in the months after, until released.'
+export const HOLD_HINT =
+  'Hold only the payment when the amount is right but should wait - a bank account in question, an exit not settled: PF, ESIC and tax stay on time, and it is released on Salary payments. Hold the whole salary when the amount itself is not known yet - no salary entered, attendance in question: it is worked out later, in a run of its own or with the next month, with its PF, ESIC and tax. Wages are due by law, so release it as soon as the reason is settled.'
+// how a salary is held (backend holdPersonInput - change both together)
+export const HOLD_WHAT = {
+  PAYMENT: ['Only the payment', 'Worked out and approved with everyone, PF, ESIC and tax on time. The money waits until you release it.'],
+  SALARY: ['The whole salary', 'Left out of this run. Paid later: in a run of its own, or with the next month.'],
+} as const
 // a run's steps, as its row shows them - and the row's columns
 export const RUN_STEPS = ['Inputs', 'Pay', 'Approval', 'Payslips'] as const
 export const BOARD_COLUMNS = ['Company', 'People', 'Status'] as const
-// the grid of a run's row - its header row and its skeleton use the same
+// the grid of a run's row - its header row and its skeleton use the same; `RUN_ROW_NET`: with its net pay, for someone who
+// may see salaries
 export const RUN_ROW =
   'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 lg:grid-cols-[minmax(0,1fr)_4.75rem_14rem_9rem_2.25rem] lg:gap-y-0 min-[88rem]:grid-cols-[minmax(0,1fr)_5rem_17rem_9.5rem_2.25rem]'
+export const RUN_ROW_NET =
+  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 lg:grid-cols-[minmax(0,1fr)_4.5rem_6.75rem_13.5rem_9rem_2.25rem] lg:gap-x-2 lg:gap-y-0 min-[88rem]:gap-x-3 min-[88rem]:grid-cols-[minmax(0,1fr)_5rem_7.5rem_15rem_9.5rem_2.25rem]'
 
 // The run page's header facts and tiles
 // 'Pay period': the attendance cycle of the pay month, captured on the run (26th to 25th with a start day of 26)
@@ -56,7 +74,9 @@ export const VARIANCE_KINDS = [
 // Stage 7, the final settlement (approved by the user 2026-11-29) - a run of its own with a Settlement tab first
 export const SETTLEMENT_RUN_TABS = [{ value: 'settlement', label: 'Settlement' }, ...RUN_TABS.filter(tab => tab.value !== 'variance' && tab.value !== 'compare')] as const
 export const OFFCYCLE_RUN_TABS = RUN_TABS.filter(tab => tab.value !== 'arrears' && tab.value !== 'variance' && tab.value !== 'compare')
-export const RUN_KIND = { REGULAR: 'Regular monthly', SETTLEMENT: 'Final settlement', BONUS: 'Bonus run', SUPPLEMENTARY: 'Supplementary run' } as const
+// held salaries paid in a run of their own: a month's full calculation for a few people
+export const HELD_RUN_TABS = RUN_TABS.filter(tab => tab.value !== 'variance' && tab.value !== 'compare')
+export const RUN_KIND = { REGULAR: 'Regular monthly', SETTLEMENT: 'Final settlement', BONUS: 'Bonus run', SUPPLEMENTARY: 'Supplementary run', HELD: 'Held salaries' } as const
 export const SETTLEMENT_TITLE = 'Final settlement'
 export const NEW_SETTLEMENT_LABEL = 'New settlement'
 export const SETTLEMENT_NOTE = 'Pays the salary up to the leaving date with its PF, ESIC, professional tax and LWF - from the leaver’s days as attendance has them now (check them) - with the leaving items typed below. That month’s regular run leaves the leaver out. Sent for approval once the clearance is recorded.'
@@ -234,7 +254,7 @@ export const HOLD_REASON = {
   NO_COMPONENT: 'A statutory component not set',
   OVER_HALF: 'Deductions over half of statutory wages',
   TAX_TO_TYPE: 'Income tax to type',
-  MANUAL_HOLD: 'Manual salary hold',
+  MANUAL_HOLD: 'Held by HR',
 } as const
 export const AGAIN_NOTE = 'Their inputs changed after the pay was worked out. Work out pay again.'
 export const PAY_TITLE = 'Earned in the pay period'
@@ -248,7 +268,7 @@ export const PEOPLE_WIDTHS = ['19%', '5%', '5%', '6%', '16%', '10%', '10%', '10%
 export const PEOPLE_FLAGS = [
   { value: '', label: 'Everyone' },
   { value: 'PAY_NOT_WORKED_OUT', label: 'Pay not worked out' },
-  { value: 'MANUAL_HOLD', label: 'Manual hold' },
+  { value: 'MANUAL_HOLD', label: 'Held by HR' },
   { value: 'NO_PF', label: 'No PF' },
   { value: 'UNPAID_DAYS', label: 'With unpaid days' },
   { value: 'UNCLEAR_DAYS', label: 'Days to check' },

@@ -4,6 +4,7 @@ import { prisma, type DbClient, type SalesClassification } from '#core/db/prisma
 // Database reads for Stage 3 Plant Headcount & Total Salary report.
 // Every query enforces the caller's DataScope directly in Prisma `AND`.
 
+// The monthly runs, with the runs that pay a month's held salaries later (2026-12-31)
 export function listRegularRunsInScope(
   scope: DataScope,
   filter: { companyId?: number | undefined },
@@ -13,7 +14,7 @@ export function listRegularRunsInScope(
     where: {
       AND: [
         scopeWhere(scope),
-        { kind: 'REGULAR' },
+        { kind: { in: ['REGULAR', 'HELD'] } },
         ...(filter.companyId !== undefined ? [{ companyId: filter.companyId }] : []),
       ],
     },

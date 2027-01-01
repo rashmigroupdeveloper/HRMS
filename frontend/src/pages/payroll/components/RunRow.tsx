@@ -3,16 +3,18 @@ import { Link } from 'react-router'
 import { CompanyLogo } from '@/components/CompanyLogo'
 import { Pill } from '@/components/Pill'
 import { useCompanyLogo } from '@/hooks/useCompanyLogo'
-import { cn, formatDate } from '@/lib/utils'
-import { BOARD_COLUMNS, MONTH_STATES, RUN_KIND, RUN_ROW, RUN_STEPS, SETTLEMENT_TITLE, monthLabel, runNeed } from './payroll-labels'
+import { cn, formatDate, formatMoney } from '@/lib/utils'
+import { BOARD_COLUMNS, MONTH_STATES, NET_PAY, RUN_KIND, RUN_ROW, RUN_ROW_NET, RUN_STEPS, SETTLEMENT_TITLE, monthLabel, runNeed } from './payroll-labels'
 import { count, plural, type Run, stepsDone } from './payroll-month'
 
-// The rows' heading on a laptop: the four steps over their discs (narrower, the pill says it in words)
-export function RunRowHead({ byMonth = false }: { byMonth?: boolean }) {
+// The rows' heading on a laptop: the four steps over their discs (narrower, the pill says it in words). `money`: with the
+// net pay column
+export function RunRowHead({ byMonth = false, money }: { byMonth?: boolean; money: boolean }) {
   return (
-    <div aria-hidden className={cn(RUN_ROW, 'border-b border-border/60 px-2 pb-2 text-xs text-muted-foreground max-lg:hidden')}>
+    <div aria-hidden className={cn(money ? RUN_ROW_NET : RUN_ROW, 'border-b border-border/60 px-2 pb-2 text-xs text-muted-foreground max-lg:hidden')}>
       <span>{byMonth ? 'Pay month' : BOARD_COLUMNS[0]}</span>
       <span className="text-right">{BOARD_COLUMNS[1]}</span>
+      {money && <span className="text-right">{NET_PAY}</span>}
       <span className="grid grid-cols-4 text-center">
         {RUN_STEPS.map((s) => (
           <span key={s}>{s}</span>
@@ -45,11 +47,12 @@ export function RunSteps({ run, className }: { run: Run | undefined; className?:
 // named where they are not the people its run holds; `period`: the month's own dates, a run's are named only where they
 // differ (a settlement's). `byMonth`: on one company's history the pay month is the row's name. The company's code is on its
 // tile - written beside the name only where the tile is a logo. A settlement opens on its Settlement tab. Below a laptop
-// the discs sit under the pill. Keep RunRowsSkeleton in step.
-export function RunRow({ company, run, month, rolls = null, period, byMonth = false, onCreate }: { company: Run['company']; run?: Run; month: Date; rolls?: number | null; period?: { from: Date; to: Date }; byMonth?: boolean; onCreate?: () => void }) {
+// the discs sit under the pill. `money`: the viewer may see salaries - with what the run pays out. Keep RunRowsSkeleton in step.
+export function RunRow({ company, run, month, rolls = null, period, byMonth = false, money, onCreate }: { company: Run['company']; run?: Run; month: Date; rolls?: number | null; period?: { from: Date; to: Date }; byMonth?: boolean; money: boolean; onCreate?: () => void }) {
   const logo = useCompanyLogo(company.id)
   const own = run && (byMonth ? run.kind === 'REGULAR' : (period && (run.attendanceFrom.getTime() !== period.from.getTime() || run.attendanceTo.getTime() !== period.to.getTime())))
   const people = run ? run.people : rolls
+  const net = run && run.netPay !== null ? formatMoney(run.netPay, 'INR') : null
   const leaver = run?.settlement ? (run.settlement.employee?.name ?? '—') : null
   // the second line: always below a laptop (the code and the people have no column there), else only what the first lacks
   const dates = own && `${formatDate(run.attendanceFrom)} – ${formatDate(run.attendanceTo)}`
@@ -71,6 +74,7 @@ export function RunRow({ company, run, month, rolls = null, period, byMonth = fa
             {kind && <Pill tone="neutral" className={cn(byMonth && 'max-lg:hidden')}>{kind}</Pill>}
           </span>
           <span className="block truncate text-xs text-muted-foreground tabular-nums lg:hidden">{narrow}</span>
+          {net && <span className="block text-xs text-muted-foreground tabular-nums lg:hidden">{net}</span>}
           {wide && <span className="hidden truncate text-xs text-muted-foreground tabular-nums first-letter:uppercase lg:block">{wide}</span>}
         </span>
       </span>
@@ -78,13 +82,14 @@ export function RunRow({ company, run, month, rolls = null, period, byMonth = fa
         {people === null ? '—' : count(people)}
         {run && rolls !== null && rolls !== people && <span className="block text-xs whitespace-nowrap text-muted-foreground">{count(rolls)} on rolls</span>}
       </span>
+      {money && <span className="hidden text-right text-sm tabular-nums lg:block">{net ?? '—'}</span>}
       <RunSteps run={run} className={cn('order-3 w-28 justify-self-end lg:order-none lg:w-auto lg:justify-self-stretch', create && 'max-lg:hidden')} />
       <span className={cn('flex justify-end lg:justify-start', create && 'max-lg:hidden')}>
         <Pill tone={need.tone}>{need.label}</Pill>
       </span>
     </>
   )
-  const row = cn(RUN_ROW, 'min-h-12 rounded-2xl px-2 py-1.5')
+  const row = cn(money ? RUN_ROW_NET : RUN_ROW, 'min-h-12 rounded-2xl px-2 py-1.5')
   if (!run)
     return (
       <div className={row}>

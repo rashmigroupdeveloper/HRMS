@@ -3,7 +3,7 @@ import { orpc } from '@/lib/orpc'
 import type { PayMonth } from './payroll-month'
 
 const setupOf = (payMonth: Date) => orpc.payroll.setup.queryOptions({ input: { payMonth } })
-const regularOf = (payMonth: Date, companyId: number | undefined) => orpc.payroll.list.queryOptions({ input: { from: payMonth, to: payMonth, kinds: ['REGULAR'], companyId, pageSize: 100 } })
+const regularOf = (payMonth: Date, companyId: number | undefined) => orpc.payroll.list.queryOptions({ input: { from: payMonth, to: payMonth, kinds: ['REGULAR'], companyId, withNet: true, pageSize: 100 } })
 
 // One pay month for the Payroll page: its period and lock (payroll.setup), the companies' regular runs (payroll.list) and
 // the people on each company's rolls (employees.organisationBoard by legal company - Payroll View over a whole company
@@ -25,8 +25,9 @@ export function usePayMonth(payMonth: Date | undefined, due: Date | undefined, c
   return {
     month,
     companies: setup.data?.companies,
-    // the month's other runs, counted with its regular ones
-    others: regular.data ? (regular.data.months[0]?.other.runs ?? 0) : undefined,
+    // the month's other runs, counted with its regular ones, and what all of them pay out (null: not worked out, or salaries
+    // the viewer may not see)
+    totals: regular.data ? { others: regular.data.months[0]?.other.runs ?? 0, open: regular.data.months[0]?.other.open ?? 0, netPay: regular.data.months[0]?.netPay ?? null } : undefined,
     error: setup.error ?? regular.error,
     retry: () => {
       void setup.refetch()

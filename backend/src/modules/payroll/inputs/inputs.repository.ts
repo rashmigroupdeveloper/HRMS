@@ -48,6 +48,11 @@ export function deleteOfRun(payrollRunId: number, db: DbClient) {
   return db.payrollInput.deleteMany({ where: { runEmployee: { payrollRunId } } })
 }
 
+// Removes every input of one person of a draft run (taken out of a run of held salaries - 2026-12-31), the same way
+export function deleteOfPerson(payrollRunEmployeeId: number, db: DbClient) {
+  return db.payrollInput.deleteMany({ where: { payrollRunEmployeeId } })
+}
+
 // How many inputs the run has (for its header)
 // data access: rows of one run the service found with whole-company Payroll scope
 export function count(payrollRunId: number, db: DbClient = prisma) {

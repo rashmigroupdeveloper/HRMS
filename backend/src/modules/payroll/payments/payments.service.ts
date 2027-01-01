@@ -521,6 +521,9 @@ export async function paymentList(viewer: CurrentUser, { id }: { id: number }) {
 }
 
 // --- Holds ---
+// Someone held stays held until HR releases them (the user, 2026-12-31): a hold on a month's pay goes on into the company's
+// drafts of the months after it, and its release takes it from those too. A hold may also be placed while the run is a draft
+// (payroll.people.hold).
 
 async function personFor(viewer: CurrentUser, personId: number) {
   const person = await paymentsRepository.findPerson(personId)
@@ -544,6 +547,7 @@ export async function hold(viewer: CurrentUser, { personId, reason }: HoldInput)
     if (person.payments.length) throw new ORPCError('CONFLICT', { message: 'Already in a batch or paid - take it out of the batch first' })
     if (person.paymentHolds.length) throw new ORPCError('CONFLICT', { message: 'This pay is already held' })
     await paymentsRepository.createHold(person.id, reason, viewer.employeeId, tx)
+    if (person.run.kind === 'REGULAR') await peopleService.holdPaymentLater(person.run, person.employeeId, reason, viewer.employeeId, tx)
     return { held: true }
   })
 }
@@ -552,9 +556,13 @@ export async function hold(viewer: CurrentUser, { personId, reason }: HoldInput)
 export async function releaseHold(viewer: CurrentUser, { personId, note }: ReleaseHoldInput) {
   assertAccess(viewer.access, 'PAYROLL_PAYMENTS', 'WRITE')
   const person = await personFor(viewer, personId)
+  if (person.run.status !== 'FINALISED') throw new ORPCError('CONFLICT', { message: 'This run is not approved yet - release the salary on the run itself' })
   const open = person.paymentHolds[0]
-  if (!open || !(await paymentsRepository.releaseHold(open.id, note || null, viewer.employeeId))) throw new ORPCError('CONFLICT', { message: 'This pay is not held' })
-  return { released: true }
+  return prisma.$transaction(async (tx) => {
+    if (!open || !(await paymentsRepository.releaseHold(open.id, note || null, viewer.employeeId, tx))) throw new ORPCError('CONFLICT', { message: 'This pay is not held' })
+    if (person.run.kind === 'REGULAR') await peopleService.releasePaymentLater(person.run, person.employeeId, open.reason, viewer.employeeId, tx)
+    return { released: true }
+  })
 }
 
 // --- The books of a month (closing it - the user, 2026-12-09) ---

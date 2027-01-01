@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 678**
+**Total APIs: 682**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -352,6 +352,10 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 676 | `payroll.outside.comeBack` | Paid outside HRMS: Edit | HRMS pays them again from a later pay month (or that plan is dropped) |
 | 677 | `payroll.outside.remove` | Paid outside HRMS: Edit | removes an entry made by mistake |
 | 678 | `payroll.outside.attendance` | Paid outside HRMS: View | Excel: the month's paid and unpaid days of the people paid outside HRMS, no salary |
+| 679 | `payroll.held.list` | Payroll: View covering whole company | who approved months were approved without (their whole salary held back) and nobody has paid yet |
+| 680 | `payroll.held.create` | Payroll: Edit covering whole company | "Pay now": a run of the same month with only the held people picked |
+| 681 | `payroll.held.takeOut` | Payroll: Edit covering whole company | takes one person out of a draft run of held salaries - they are held again |
+| 682 | `payroll.held.remove` | Payroll: Edit covering whole company | removes a draft run of held salaries - its people are held again |
 | 588 | `attendance.punches.mobile` | Employee self-service | Punch In or Out inside the assigned site |
 | 201 | `attendance.punches.upload` | Attendance setup: Edit | Import a reviewed export from the biometric machines |
 | 202 | `attendance.punches.uploads` | Attendance setup: View | the earlier uploads |
@@ -452,7 +456,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 289 | `dailyMovementReports.settings.get` | Active Super Admin only | Daily movement email configuration and eligible HR Head roles |
 | 290 | `dailyMovementReports.settings.save` | Active Super Admin only | Save the schedule and HR Head role; delivery stays disabled |
 | 291 | `payroll.setup` | Payroll: View | Eligible whole-company India payroll choices, the pay month's attendance window and whether it is locked |
-| 292 | `payroll.list` | Payroll: View | Scoped payroll runs of a year or a range of pay months, with totals and counts by month |
+| 292 | `payroll.list` | Payroll: View | Scoped payroll runs of a year or a range of pay months, with totals, counts by month and - with Salary: View - what they pay out |
 | 293 | `payroll.get` | Payroll: View covering whole company | Run header, pay and attendance periods, people / inputs counts, last refresh |
 | 294 | `payroll.create` | Payroll: Edit covering whole company | Create a regular monthly or off-cycle (`BONUS`, `SUPPLEMENTARY`) draft and copy its people and salaries |
 | 295 | `payroll.people.list` | Payroll: View covering whole company | The run's people: days (in the run, paid, unpaid, to check), pay worked out or held, manual holds, stretches, flags; salary and earned figures only with Salary: View |
@@ -626,8 +630,8 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 566 | `payroll.variablePay.export` | Same as `payroll.variablePay.get` | Downloadable Excel workbook for variable pay / incentive inputs |
 | 570 | `payroll.readiness.get` | Payroll: View (+ Employees / Salary / IDs & bank / Personal per field) | Pre-payroll configuration readiness checklist and scoped missing employee records follow-up |
 | 571 | `payroll.readiness.export` | Same as `payroll.readiness.get` | Excel workbook of setup gaps and employee missing-record follow-up (no amounts or secrets) |
-| 572 | `payroll.people.hold` | Payroll: Edit covering whole company | Place a manual salary hold (`MANUAL_HOLD`) with a reason on one person of a draft run (never self) |
-| 573 | `payroll.people.releaseHold` | Payroll: Edit covering whole company | Release a manual salary hold on one person of a draft run so pay can be worked out again |
+| 572 | `payroll.people.hold` | Payroll: Edit covering whole company | Hold one person's payment or whole salary in a draft run, with the reason - the rest of the run goes on (never self) |
+| 573 | `payroll.people.releaseHold` | Payroll: Edit covering whole company | Release that hold in a draft run - and in the later drafts it went on into |
 | 574 | `employees.layoffs.register` | Employees: View | Scoped HR lay-off & return-to-work register with status summary counts and filter options |
 | 575 | `guestHouses.list` | Guest house: View | Scoped guest-house booking deductions and payroll status |
 | 576 | `guestHouses.save` | Guest house: Edit | Record or edit a reviewed-amount draft |
@@ -6400,20 +6404,25 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   grants see no whole-company runs. Items/counts share scope, filters and repeatable-read transaction. Outside-range
   company selection returns zero, never broadens. No own-team or HOD fallback for financial company runs.
 - **Input:** `year` integer 2000–2100, **or** `from` and `to` (2026-12-31: pay months, UTC first of month, both included, at
-  most 24, the first not after the last) - one of the two, never both; optional positive companyId; optional `kinds` (1–4 of
-  REGULAR | SETTLEMENT | BONUS | SUPPLEMENTARY); page integer 1–100000 (default 1), pageSize integer 1–100 (default 25);
+  most 24, the first not after the last) - one of the two, never both; optional positive companyId; optional `kinds` (1–5 of
+  REGULAR | SETTLEMENT | BONUS | SUPPLEMENTARY | HELD); optional `withNet` boolean (2026-12-31: add up what is paid out, only
+  where it is shown); page integer 1–100000 (default 1), pageSize integer 1–100 (default 25);
   strict object.
 - **Returns:** `{ items: [{ id, kind, company: { id, code, name }, payMonth, attendanceFrom, attendanceTo, status,
-  peopleRefreshedAt, computedAt, inputsClosedAt, approvalRequestId, finalisedAt, payslipsReleasedAt, people, settlement,
+  peopleRefreshedAt, computedAt, inputsClosedAt, approvalRequestId, finalisedAt, payslipsReleasedAt, people, netPay, settlement,
   createdAt, updatedAt }], total, months }` - `people`: how many people the run holds (stage 2); `computedAt`: when its days were last taken from attendance, null = not yet (stage 3). Stage 7
-  (2026-11-29): `kind` REGULAR | SETTLEMENT | BONUS | SUPPLEMENTARY; `settlement: { employee { employeeCode, name },
+  (2026-11-29): `kind` REGULAR | SETTLEMENT | BONUS | SUPPLEMENTARY | HELD (held salaries paid on their own, 2026-12-31); `settlement: { employee { employeeCode, name },
   leavingDate } | null` - a settlement run's leaver (the home's runs card and the Payroll page's months count the regular
   runs only). `months` (2026-12-31): `[{ payMonth, regular: { DRAFT | IN_APPROVAL | FINALISED: { runs, people } }, other:
-  { runs, open } }]`, oldest first, only the months that have a run - every run of the same months, company and scope,
-  whatever `kinds` and the page say; `other` is every kind but the regular one, `open` those not final. Counts only.
+  { runs, open }, netPay }]`, oldest first, only the months that have a run - every run of the same months, company and scope,
+  whatever `kinds` and the page say; `other` is every kind but the regular one, `open` those not final. `netPay` (the user,
+  2026-12-31) is a salary figure, null without `withNet`: of a run null until its pay is worked out or without Salary View over
+  its whole company; of a month - only when the list is of one pay month (`from` = `to`), else null - the sum of its worked-out
+  runs, null when there is none or when the viewer may not see the salaries of one of the
+  companies in it (never a total that leaves a company out unsaid).
 - **Does:** lists newest month first, a month's regular runs before its other runs, then newest ID - with `kinds` given
   without REGULAR, those not final yet first (2026-12-31); bounded pagination; existing runs remain readable when a company is retired
-  or its India flag later changes. No raw actor IDs, employee population, financial totals or calculations.
+  or its India flag later changes. No raw actor IDs or employee population.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST for invalid filters.
 
 ### `payroll.get`
@@ -6455,6 +6464,12 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   and "The leaving date changed - remove this settlement and make it again".
   2026-12-31: `paidOutside: [{ employeeCode, name }]` - who would be in this run but is paid outside HRMS in its month; a
   draft that still has such a person shows a blocker to refresh the people.
+  Held salaries (the user, 2026-12-31): `heldPeople: [{ personId, employeeCode, name, own, what: 'PAYMENT' | 'SALARY', reason,
+  by, at, month: { state: WAITING | APART | LATER | SETTLED | OUTSIDE, paidBy { id, kind, status, payMonth } | null } | null }]` -
+  whom HR holds back in it, never an amount; `month` (an approved run, a whole salary): what became of it, as in
+  `payroll.held.list`. In an approved run the payments held are listed only with Payroll payments View over the company.
+  `peopleLeftOut` (null until worked out): whose whole salary is held - they are in no figure and do not stop sending;
+  `peopleHeld` counts only pay that could not be worked out, which does. Everyone held = a blocker.
 - **Does:** read-only run header detail for `/manage/payroll/:id`. A computed off-cycle draft with no earning lines and no other pay holds or pending calculations shows the blocker to enter earnings.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
 - **Classification snapshots (2026-11-28):** also returns `classificationsVerified` (no stored line has a missing kind) and `classificationNotice: string | null`. An unverified run stays readable; classified pay totals and payment summary are null, draft warning calculation is skipped and sending is blocked until recalculated. The notice does not certify numerical accuracy.
@@ -6484,7 +6499,7 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   (1-200, default 50) }`; strict.
 - **Returns:** `{ items: [{ id (the person in the run), employeeCode (as in this company in the period), name, days,
   paidDays | null, unpaidDays | null, unclearDays | null (in days, a half = 0.5; null until the days are worked out),
-  from, to, segments, inputs, annualCtc | null, monthlyGross | null, manualHold: { reason, by, at } | null, payStatus: 'WORKED_OUT' | 'HELD' | 'AGAIN' | null,
+  from, to, segments, inputs, annualCtc | null, monthlyGross | null, hold: { what: 'PAYMENT' | 'SALARY', reason, by, at } | null, payStatus: 'WORKED_OUT' | 'HELD' | 'AGAIN' | null,
   heldFor: ('NOT_IN_PERIOD' | 'NO_SALARY' | 'OTHER_CURRENCY' | 'DAYS_MISSING' | 'NO_WORK_LOCATION' | 'NO_RATE' |
   'NO_COMPONENT' | 'OVER_HALF' | 'TAX_TO_TYPE' | 'MANUAL_HOLD')[], heldNote | null, earnedGross | null, deductions | null, netPay | null,
   flags: { noSalary, changed, hasInputs, notInPeriod, unpaidDays, unclearDays, allAbsent, payNotWorkedOut, manualHold, noPf } }],
@@ -6509,7 +6524,7 @@ history. Component labels, PF-wage flags and registrations are outside these sna
 - **Scope:** run found with whole-company Payroll scope; the person must belong to that run (otherwise NOT_FOUND).
   Salary figures need Salary View over the whole company as for `payroll.people.list`.
 - **Input:** `{ runId: positive int, personId: positive int }`; strict.
-- **Returns:** `{ id, employeeCode, name, salaryHidden, segments: [{ id, fromDate, toDate, days, employmentType,
+- **Returns:** `{ id, employeeCode, name, salaryHidden, hold (as in `payroll.people.list`), segments: [{ id, fromDate, toDate, days, employmentType,
   workforceCategory, plant, department, costCenter { id, code, name, company } | null, oumisPost { id, plant, department } | null, hasSalary, salary: { annualCtc, currency, effectiveFrom,
   reason, monthlyGross, lines: [{ component: { id, name, code, kind }, monthlyAmount }] } | null, employeeSalaryId |
   null }], days: [{ date, firstHalf, secondHalf ('PAID' | 'UNPAID' | 'UNCLEAR'), firstStatus, secondStatus (what
@@ -6556,10 +6571,17 @@ history. Component labels, PF-wage flags and registrations are outside these sna
 - **HTTP:** `POST /api/rpc/payroll/people/hold` · **Code:** `backend/src/modules/payroll/people/`
 - **Access:** Payroll WRITE on the active role, plus `assertWholeSlice` for the run's company. Never places a hold on the viewer's own pay (`FORBIDDEN`).
 - **Scope:** run found with `wholeCompanyScopeOf(viewer, PAYROLL)` first (outside range / partial rows = NOT_FOUND); person must belong to that run.
-- **Input:** `{ runId: positive int, personId: positive int, reason: string (3–300 chars) }`; strict.
+- **Input:** `{ runId: positive int, personId: positive int, what: 'PAYMENT' | 'SALARY', reason: string (3–300 chars) }`; strict.
 - **Returns:** `{ held: true }`.
-- **Does:** while `DRAFT`, sets `manualHoldReason`, `manualHeldById`, `manualHeldAt`, clears existing calculated `PayrollRunLine`s and `PayrollCheckAck`s for that person, and marks `heldFor: ['MANUAL_HOLD']`, `heldNote: reason`. Prevented from sending until released via `payroll.people.releaseHold`.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, BAD_REQUEST.
+- **Does:** while `DRAFT` (the user, 2026-12-31 - HR picks each time what is held; replaces "a hold stops the run from being
+  sent"): the rest of the run goes on. `PAYMENT` - a payment hold (`PayrollPaymentHold`, the one of `payroll.payments.hold`): the
+  person is worked out and approved with everyone, only the money waits. `SALARY` (a regular run only) - `manualHoldReason`,
+  `manualHeldById`, `manualHeldAt` set, the person's lines and acknowledgements removed: the run is worked out, sent and
+  approved without them and what it had reserved for them (canteen, guest house, overtime, encashment) is given back; paid
+  later by `payroll.held.create`, by a later regular run once released, or by their final settlement. From a regular run either
+  hold goes on into the company's later regular drafts, and into the next month's draft when it is made.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not a draft, already held; BAD_REQUEST the whole salary in a run that is
+  not the monthly one.
 
 ### `payroll.people.releaseHold`
 - **HTTP:** `POST /api/rpc/payroll/people/releaseHold` · **Code:** `backend/src/modules/payroll/people/`
@@ -6567,9 +6589,10 @@ history. Component labels, PF-wage flags and registrations are outside these sna
 - **Scope:** run found with `wholeCompanyScopeOf(viewer, PAYROLL)` first (outside range / partial rows = NOT_FOUND); person must belong to that run.
 - **Input:** `{ runId: positive int, personId: positive int }`; strict.
 - **Returns:** `{ released: true }`.
-- **Does:** while `DRAFT`, clears `manualHoldReason` / `manualHeldById` / `manualHeldAt`, clears `heldFor` / `heldNote`, removes calculated lines / acks so `"Work out pay"` recalculates them.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, BAD_REQUEST.
-  someone else since the screen loaded.
+- **Does:** while `DRAFT`, ends the hold there is: a whole salary (the person is worked out again by "Work out pay" - which then
+  also pays the approved months they were held out of, as arrears) or a payment. The same hold in the company's later drafts
+  ends with it (2026-12-31).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not a draft, not held; BAD_REQUEST.
 
 ### `payroll.inputs.list`
 - **HTTP:** `POST /api/rpc/payroll/inputs/list` · **Code:** `backend/src/modules/payroll/inputs/`
@@ -6697,13 +6720,18 @@ history. Component labels, PF-wage flags and registrations are outside these sna
   Salary access is not needed either: the answer holds counts, never an amount. No team or HOD fallback.
 - **Input:** `{ runId: positive int, expectedComputedAt: Date | null }` - the time the screen showed the pay was last
   worked out (null = never); strict.
-- **Returns:** `{ people, days (day rows written), peopleWithUnpaidDays, peopleWithUnclearDays, peopleHeld, peopleWithArrears,
-  arrearNotes }` - counts only (stage 7: how many people get arrears of earlier months, how many notes list what is not paid
+- **Returns:** `{ people, days (day rows written), peopleWithUnpaidDays, peopleWithUnclearDays, peopleHeld, peopleLeftOut (their
+  whole salary held by HR - not worked out, 2026-12-31), peopleWithArrears, arrearNotes }` - counts only (stage 7: how many people get arrears of earlier months, how many notes list what is not paid
   - see the arrears section and `payroll.arrears.list`); the amounts are read with `payroll.people.list / get` under the salary rule. Also read for the deductions
   (stage 4): the statutory settings, the people's payroll facts (`employeesService.listPayrollFacts`), their opening tax
   figures and their earlier runs of the tax year in any company of the group (their own income tax - documented
   `// data access:` reads) - finalised runs only, unless the payroll setting counts drafts too (stage 5); and the regime
   and declaration of the tax year of each person (stage 7, the tax year - `payroll/tax-declarations`, a documented read).
+- **Held salaries (the user, 2026-12-31):** a run of kind HELD is worked out like the monthly run of its month, for its people
+  only (attendance locked; the instalments of loans, canteen and guest-house charges, overtime and encashment too; the TDS of
+  the whole tax year's other runs counted; CONFLICT when another run has paid one of them the month meanwhile). A regular run
+  pays the approved months a released person was held out of as arrears, however old, with their PF, ESIC, professional tax and
+  LWF - the month's TDS counts it once; a month in a run of its own is never paid twice.
 - **Loans and advances (stage 7, 2026-12-02):** a regular run adds each approved loan set to "with salary" as a line on
   the "Loan paid out" component (kept for this run only - never wages: after the deductions, outside every wage base) and
   each running loan's instalment (principal on the type's recovery component with the month's taxable benefit as `base`,
@@ -7393,13 +7421,15 @@ changes); rejected, withdrawn or expired = `DRAFT` again.
 - **Returns:** the run (as `payroll.get`).
 - **Does:** in one transaction, while the run is DRAFT: refuses while its inputs are not closed (`payroll.inputs.close` -
   the user, 2026-12-09); works its pay out once more (as `payroll.calculation.compute`, from
-  locked attendance for regular runs); refuses an off-cycle run with no worked-out earnings, and counts only the recipients in its approval summary. It also refuses while anyone is held or to work out again, or any warning is not acknowledged (the
-  user, 2026-11-27); raises the approval request (summary "Pay run <month> · <company> · N people" - no amounts) and marks
+  locked attendance for regular runs); refuses an off-cycle run with no worked-out earnings, and counts only the recipients in its approval summary. It also refuses while anyone's pay could not be worked out or is to work out again, or any warning is not acknowledged (the
+  user, 2026-11-27) - never because HR holds someone's payment or whole salary: it goes on without them (the user, 2026-12-31),
+  unless everyone is held; raises the approval request (summary "Pay run <month> · <company> · N people", "· M held back" with any, "Held salaries <month> ..." for a run of them - no amounts) and marks
   the run IN_APPROVAL - only if it is still a draft (a double click sends once). With no pay-run chain for the company it
   is refused (no fallback approver). E-mails go to the first approvers after the transaction. Stage 7 (2026-11-29): a
   settlement is refused until its clearance is recorded and while its leaving date changed; it goes along the same pay-run
   chain (catalogue L16) with the summary "Final settlement · <name> (<code>) · <company> · <month>".
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT not a draft, attendance not locked, people held,
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST; CONFLICT not a draft, attendance not locked, pay not worked out,
+  everyone held,
   warnings open, no off-cycle earnings, no pay-run chain, sent a moment ago, a settlement not cleared or its leaving date changed,
   someone paid outside HRMS in this month still in the run (2026-12-31).
 - **Guest-house deductions:** Recalculation picks up eligible released charges before sending a regular run. The source lock serializes releases and reservations during calculation and send.
@@ -7480,10 +7510,10 @@ company transfer. The register can be downloaded before the run is final, marked
 ### `payroll.plantReport.get`
 - **HTTP:** `POST /api/rpc/payroll/plantReport/get` · **Code:** `backend/src/modules/payroll/plant-report/`
 - **Access:** `source: 'PAYROLL'` requires Payroll: View + whole-company Salary: View; `source: 'ACTIVE'` requires Employees: View + Salary: View.
-- **Scope:** for `PAYROLL`, regular computed runs within `wholeCompanyScopeOf(viewer, 'PAYROLL', 'READ')` where `seesSalaries` covers the company (runs missing `SALARY: READ` are excluded and listed in `excludedSalaryCompanies`, or `FORBIDDEN` if an explicit `runId` / all companies lack salary access); for `ACTIVE`, working employees strictly intersecting `scopeOf(viewer, 'EMPLOYEES', 'READ')` AND `scopeOf(viewer, 'SALARY', 'READ')` on legal placement.
+- **Scope:** for `PAYROLL`, regular and held-salaries computed runs (2026-12-31) within `wholeCompanyScopeOf(viewer, 'PAYROLL', 'READ')` where `seesSalaries` covers the company (runs missing `SALARY: READ` are excluded and listed in `excludedSalaryCompanies`, or `FORBIDDEN` if an explicit `runId` / all companies lack salary access); for `ACTIVE`, working employees strictly intersecting `scopeOf(viewer, 'EMPLOYEES', 'READ')` AND `scopeOf(viewer, 'SALARY', 'READ')` on legal placement.
 - **Input:** `{ source?: 'PAYROLL' | 'ACTIVE', basis?: 'MIS' | 'LEGAL', payMonth?, runId?, companyId?, salesGroup? }` (strict).
 - **Returns:** `{ source, basis, selectedMonth, hasDraftRuns, uncomputedRunsCount, excludedSalaryCompanies, availableMonths, companies, runs, plants: [{ plantId, plantCode, plantName, companyId, companyCode, companyName, headcount, primaryCount, secondaryCount, paidDays, earnedGross, deductions, netPay, employerContributions, totalCost, monthlyGross, annualCtc, currency, mixedCurrency, billingMix }], matrix: [{ workingPlantId, workingPlantCode, workingPlantName, workingCompanyId, workingCompanyCode, legalCompanyId, legalCompanyCode, legalCompanyName, isCrossCompany, headcount, ... }], totals }`.
-- **What it does:** aggregates headcount and total salary per plant (grouped by working MIS/OUMIS plant or legal billing plant) along with a Working Plant × Legal Billing Company breakdown.
+- **What it does:** aggregates headcount and total salary per plant (grouped by working MIS/OUMIS plant or legal billing plant) along with a Working Plant × Legal Billing Company breakdown. Someone whose whole salary was held out of the monthly run and is paid in a held-salaries run of the same month counts once, in that run.
 - **Errors:** `400`, `401`, `403 FORBIDDEN` without required Salary/Payroll/Employees access, `404` unknown/out-of-scope runId, `409 CONFLICT` unverified classifications.
 
 ### `payroll.plantReport.export`
@@ -7620,6 +7650,58 @@ month already sent or approved never changes. No API here returns an amount of m
   attendance cycle. Works before the attendance lock; Review notes then says the days may still change.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST nobody is outside in that month.
 
+## Held salaries (2026-12-31)
+
+Approved by the user 2026-12-31: HR may hold someone's salary and go on with the rest of the company. Placed and released with
+`payroll.people.hold` / `releaseHold`. A payment held waits on Salary payments. A **whole salary** held back leaves the person out of
+the approved month; it is paid once - now, in a run of its own (kind `HELD`), or with a later month once released (arrears), or by
+the final settlement. The approved month never changes.
+
+### `payroll.held.list`
+- **HTTP:** `POST /api/rpc/payroll/held/list` · **Code:** `backend/src/modules/payroll/held/`
+- **Access:** Payroll: View.
+- **Scope:** the regular runs of companies the viewer covers in full (`wholeCompanyScopeOf`); a plant-level row sees nobody.
+- **Input:** `{ companyId? }`; strict.
+- **Returns:** `{ items: [{ runId (the approved month), personId (there), company { id, code, name }, payMonth, employeeCode, name,
+  reason, by, at, state, paidBy { id, kind, status, payMonth } | null, nextDraft { runId, personId, payMonth, held } | null, own,
+  canChange }] }`, oldest month first. `state`: WAITING nobody pays it yet, APART a run of held salaries has it, LATER a later run
+  pays it as arrears, SETTLED the final settlement is in that month, OUTSIDE paid outside HRMS. No amounts.
+- **Does:** who is held out of approved months and not paid by an approved run yet; `nextDraft`: the first later regular draft they
+  are in, still held there or released.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, BAD_REQUEST.
+
+### `payroll.held.create`
+- **HTTP:** `POST /api/rpc/payroll/held/create` · **Code:** `backend/src/modules/payroll/held/`
+- **Access:** Payroll: Edit, plus `assertWholeSlice` for the run's company; never one's own salary (FORBIDDEN).
+- **Scope:** the approved run found with whole-company Payroll scope (outside = NOT_FOUND); the people must be held out of it.
+- **Input:** `{ runId: the approved regular run, personIds: 1-500 of its held people, each once }`; strict.
+- **Returns:** `{ id }` - the new draft run.
+- **Does:** in one transaction, one at a time for the company's month: a run of kind HELD for the same pay month with only these
+  people - copied from today's records, with the inputs typed for them in the month. Their hold in the later drafts ends, and a draft
+  that was going to pay the month as arrears is worked out again for them. Then worked out, checked, sent, approved, put on a
+  payslip, paid and deposited like any run.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not an approved regular run, the month closed, already in such a run,
+  paid by a run sent or approved, settled in that month, paid outside HRMS in it, or no longer in the company then by the records.
+
+### `payroll.held.takeOut`
+- **HTTP:** `POST /api/rpc/payroll/held/takeOut` · **Code:** `backend/src/modules/payroll/held/`
+- **Access:** as `payroll.held.create`; never oneself.
+- **Scope:** as `payroll.held.create`, on the HELD run.
+- **Input:** `{ runId, personId }`; strict.
+- **Returns:** `{ removed: true }`.
+- **Does:** takes one person out of the draft with their inputs: they are held again as before, in the later drafts too. The
+  others' pay is worked out again.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST not a run of held salaries; CONFLICT not a draft, the only person in it.
+
+### `payroll.held.remove`
+- **HTTP:** `POST /api/rpc/payroll/held/remove` · **Code:** `backend/src/modules/payroll/held/`
+- **Access:** as `payroll.held.create`.
+- **Scope:** as `payroll.held.takeOut`.
+- **Input:** `{ runId }`; strict.
+- **Returns:** `{ removed: true }`.
+- **Does:** removes the draft with its inputs, acknowledgements and holds (kept in the change history); its people are held again.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST not a run of held salaries; CONFLICT not a draft, sent a moment ago.
+
 ## Payroll stage 6 slice 2 — salary payments (2026-11-28)
 
 Approved by the user 2026-11-28: the "Payroll payments" area (apart from preparing the payroll); batches of one company
@@ -7646,7 +7728,7 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
   owed { count, amount }, paymentDueDays, companies: [{ id, code, name, canPay }], runs: [{ id, payMonth, kind, company }],
   unverifiedRuns: [{ id, payMonth, kind, company, people }],
   pendingSettlements: { items: [{ employeeCode, name, company, leavingDate, dueOn | null, daysOverdue | null,
-  status: NOT_PREPARED | CLEARANCE_PENDING | APPROVAL_PENDING }], total } }`. Run type is REGULAR or SETTLEMENT.
+  status: NOT_PREPARED | CLEARANCE_PENDING | APPROVAL_PENDING }], total } }`. `kind`: any run kind.
 - **Does:** lists approved unpaid positive net pay using saved run classifications. Unpaid members with unknown
   classifications are excluded from totals and selection. The response identifies their scoped runs and affected
   member counts without supplying amounts, and includes those runs in the month picker. Existing payment batches
@@ -7761,7 +7843,8 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
 - **Input:** `{ personId, reason: 3-300 }`; strict.
 - **Returns:** `{ held: true }`.
 - **Does:** an approved run's person with no payment in a batch or paid: an open hold (left out of batches), recorded in
-  the change history.
+  the change history. On a regular run it goes on into the company's later drafts and the next month's, until released (the
+  user, 2026-12-31).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not approved, in a batch / paid, or already held.
 
 ### `payroll.payments.releaseHold`
@@ -7770,8 +7853,9 @@ scope (`wholeCompanyScopeOf`) - outside it NOT_FOUND or an empty list; changes n
 - **Scope:** as `hold`.
 - **Input:** `{ personId, note? (max 300) }`; strict.
 - **Returns:** `{ released: true }`.
-- **Does:** closes the open hold (who, when, note); the person is to pay again.
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not held.
+- **Does:** closes the open hold (who, when, note); the person is to pay again. The same hold in the company's later drafts ends
+  with it (2026-12-31).
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not held, the run not approved yet (release it on the run).
 
 ## Payroll stage 6 slice 3 — statutory deposits (2026-11-28)
 
@@ -8027,7 +8111,8 @@ count in the net pay, the payments, the deposits and the payslip ("Basic - arrea
 - **Does:** the run's Arrears tab: what the last "Work out pay" pays for earlier months and what it lists instead.
   Stage 7 (2026-11-29): an earlier settlement run is compared for its own leaver only and a regular month without the
   leavers settled in it; a settlement being worked out pays and lists its leaver's arrears only. 2026-12-31: a month
-  someone was paid outside HRMS is never compared for them, so it never becomes arrears.
+  someone was paid outside HRMS is never compared for them, so it never becomes arrears; a month HR held someone's whole
+  salary out of is paid here in full once they are released, and lists nothing while they are held.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST.
 
 ### `payroll.arrears.recover`
@@ -8085,11 +8170,12 @@ read with the run APIs above.
 - **Returns:** `{ id }` - the settlement run.
 - **Does:** in one transaction: needs a leaving date and an active India payroll company; refuses a leaving settled already
   and a second settlement of the person not approved yet; finds the pay month (the one whose pay period has the leaving
-  date - the next one when that month's regular run is sent or approved with them); makes the run (DRAFT, that month's pay
+  date - the next one when that month's regular run is sent or approved with them; a leaver whose whole salary was held out of
+  it was not paid by it, so the settlement pays that month and the months held before it - 2026-12-31); makes the run (DRAFT, that month's pay
   period dates), the settlement and the leaver's copy; that month's regular draft that holds the leaver is refreshed
   without them (its pay is worked out again).
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; BAD_REQUEST no leaving date / company not active for India payroll;
-  CONFLICT already settled, another settlement open, not in the company on the leaving date, paid outside HRMS in the pay
+  CONFLICT already settled, another settlement open, in a run of held salaries not approved yet, not in the company on the leaving date, paid outside HRMS in the pay
   month of the leaving date (2026-12-31).
 
 ### `payroll.settlements.get`
@@ -8326,15 +8412,16 @@ permission is implied. The movement export adds the readable current classificat
 - **Input:** `{ companyId, payMonth: the first day of the month }`; strict.
 - **Returns:** `{ company, payMonth, runs: [{ id, kind, status }], payments: { amounts: { net, paid, inBatch, held, owed },
   count: { people, paid, inBatch, held, owed }, matches, held: [{ employeeCode, name, amount, reason }], mismatches:
-  [{ employeeCode, name, net, paid }] } | null, deposits: { unverified, lines: [{ scheme, stateCode, due, deposited,
+  [{ employeeCode, name, net, paid }] } | null, heldSalaries: [{ employeeCode, name, reason }], deposits: { unverified, lines: [{ scheme, stateCode, due, deposited,
   filedUnpaid, leftOut, state, difference }] }, blockers: string[], closed, canClose, canReopen, closes: [{ id, closedAt,
   closedBy, note, figures, reopenedAt, reopenedBy, reopenReason }] (newest first) }`.
-- **Does:** the user, 2026-12-09: the books of the company's month (its regular run and any settlements): net pay = paid +
+- **Does:** the user, 2026-12-09: the books of the company's month (its regular run and its other runs): net pay = paid +
   in a batch + held + still owed, to the paisa (paid = what the payments paid; someone paid other than their net is
   listed), and each scheme's deducted / deposited as on Statutory deposits. `blockers` (in words): a run not approved,
   the payments not adding up, someone paid other than their net, anything in a batch or still owed, a run from before
   the classifications, a scheme not deposited (or more than due) - pay held on purpose and people left out of a return
-  are allowed, listed.
+  are allowed, listed. `heldSalaries` (2026-12-31): whose whole salary the regular run was approved without and no approved run
+  has paid since - allowed, named, in no figure of the month.
 - **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND.
 
 ### `payroll.monthClose.close`

@@ -25,12 +25,13 @@ export type PersonRow = { employeeId: number; employeeCode: string; salesClassif
 export function listMembers(payrollRunId: number, db: DbClient = prisma) {
   return db.payrollRunEmployee.findMany({
     where: { payrollRunId },
-    select: { id: true, employeeId: true, employeeCode: true, salesClassification: true, _count: { select: { inputs: true } } },
+    select: { id: true, employeeId: true, employeeCode: true, salesClassification: true, manualHoldReason: true, _count: { select: { inputs: true } } },
   })
 }
 
 // Rewrites the run's copy: removes every segment (and its lines), removes the people who no longer belong and have no
-// inputs, updates or adds the others, then writes the new segments and lines. Inside the caller's transaction.
+// inputs, updates or adds the others, then writes the new segments and lines. Inside the caller's transaction. Returns the
+// people added.
 export async function replaceCopy(payrollRunId: number, people: PersonRow[], dropIds: number[], actorId: ActorId, db: DbClient) {
   await db.payrollRunSalarySegment.deleteMany({ where: { runEmployee: { payrollRunId } } })
   if (dropIds.length) await db.payrollRunEmployee.deleteMany({ where: { payrollRunId, id: { in: dropIds } } })
@@ -52,7 +53,7 @@ export async function replaceCopy(payrollRunId: number, people: PersonRow[], dro
   for (const row of created) memberId.set(row.employeeId, row.id)
 
   const segments = people.flatMap((p) => p.segments.map((s) => ({ person: memberId.get(p.employeeId)!, segment: s })))
-  if (!segments.length) return
+  if (!segments.length) return created
   const saved = await db.payrollRunSalarySegment.createManyAndReturn({
     data: segments.map(({ person, segment: { lines: _lines, ...s } }) => ({ payrollRunEmployeeId: person, ...s, ...createdBy(actorId) })),
     select: { id: true, payrollRunEmployeeId: true, fromDate: true },
@@ -62,7 +63,11 @@ export async function replaceCopy(payrollRunId: number, people: PersonRow[], dro
     segment.lines.map((line) => ({ segmentId: segmentId.get(`${person}:${segment.fromDate.getTime()}`)!, ...line, ...createdBy(actorId) })),
   )
   if (lines.length) await db.payrollRunSalaryLine.createMany({ data: lines })
+  return created
 }
+
+// an open hold on someone's payment only (one at most)
+const openPaymentHold = { where: { releasedAt: null }, select: { id: true, reason: true, createdById: true, createdAt: true } } as const
 
 // Every person of the run with their segments, lines (with each component's kind) and how many inputs they have - for
 // the list, which filters, searches and pages in the service (a run is one company: a few thousand people at most)
@@ -81,6 +86,7 @@ export async function listPeople(payrollRunId: number, db: DbClient = prisma) {
       manualHoldReason: true,
       manualHeldById: true,
       manualHeldAt: true,
+      paymentHolds: openPaymentHold,
       _count: { select: { inputs: true } },
       segments: {
         orderBy: { fromDate: 'asc' },
@@ -124,6 +130,7 @@ export async function findPerson(payrollRunId: number, personId: number, db: DbC
       manualHoldReason: true,
       manualHeldById: true,
       manualHeldAt: true,
+      paymentHolds: openPaymentHold,
       segments: {
         orderBy: { fromDate: 'asc' },
         select: {
@@ -168,22 +175,37 @@ export async function countPeople(payrollRunId: number, db: DbClient = prisma) {
   return { people, withoutSalary }
 }
 
-// Places a manual salary hold on one draft run member and clears any calculated lines
-export async function setManualHold(payrollRunId: number, personId: number, reason: string, actorId: ActorId, db: DbClient) {
-  await db.payrollRunLine.deleteMany({ where: { payrollRunEmployeeId: personId, runEmployee: { payrollRunId } } })
-  const { count } = await db.payrollRunEmployee.updateMany({
-    where: { id: personId, payrollRunId },
-    data: { manualHoldReason: reason, manualHeldById: actorId, manualHeldAt: new Date(), heldFor: ['MANUAL_HOLD'], heldNote: reason, ...updatedBy(actorId) },
+// The people of a run HR holds back - their whole salary, or only the payment (the user, 2026-12-31)
+// data access: rows of one run the service found with whole-company Payroll scope
+export function listHolds(payrollRunId: number, db: DbClient = prisma) {
+  return db.payrollRunEmployee.findMany({
+    where: { payrollRunId, OR: [{ manualHoldReason: { not: null } }, { paymentHolds: { some: { releasedAt: null } } }] },
+    orderBy: { employeeCode: 'asc' },
+    select: { id: true, employeeId: true, employeeCode: true, manualHoldReason: true, manualHeldById: true, manualHeldAt: true, paymentHolds: openPaymentHold },
   })
-  return count > 0
 }
 
-// Releases a manual salary hold on one draft run member so Work out pay can calculate them again
-export async function clearManualHold(payrollRunId: number, personId: number, actorId: ActorId, db: DbClient) {
-  await db.payrollRunLine.deleteMany({ where: { payrollRunEmployeeId: personId, runEmployee: { payrollRunId } } })
-  const { count } = await db.payrollRunEmployee.updateMany({
-    where: { id: personId, payrollRunId, manualHoldReason: { not: null } },
+// Holds one draft run member's whole salary back (who and when: kept when the hold comes from an earlier month) and clears
+// what was worked out for them
+export async function setManualHold(personId: number, hold: { reason: string; heldById: ActorId; heldAt: Date }, actorId: ActorId, db: DbClient) {
+  await db.payrollRunLine.deleteMany({ where: { payrollRunEmployeeId: personId } })
+  await db.payrollRunEmployee.update({
+    where: { id: personId },
+    data: { manualHoldReason: hold.reason, manualHeldById: hold.heldById, manualHeldAt: hold.heldAt, heldFor: ['MANUAL_HOLD'], heldNote: hold.reason, ...updatedBy(actorId) },
+    select: { id: true },
+  })
+}
+
+// Releases a whole-salary hold on one draft run member so "Work out pay" pays them again
+export async function clearManualHold(personId: number, actorId: ActorId, db: DbClient) {
+  await db.payrollRunLine.deleteMany({ where: { payrollRunEmployeeId: personId } })
+  await db.payrollRunEmployee.updateMany({
+    where: { id: personId, manualHoldReason: { not: null } },
     data: { manualHoldReason: null, manualHeldById: null, manualHeldAt: null, heldFor: [], heldNote: null, ...updatedBy(actorId) },
   })
-  return count > 0
+}
+
+// The payment holds of people who leave a draft run go with them, through Prisma - so the change history keeps them
+export async function deletePaymentHoldsOf(personIds: number[], db: DbClient) {
+  if (personIds.length) await db.payrollPaymentHold.deleteMany({ where: { payrollRunEmployeeId: { in: personIds } } })
 }

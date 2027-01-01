@@ -18,7 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { client, orpc } from '@/lib/orpc'
 import { cn, formatDate, formatMoney } from '@/lib/utils'
-import { FINAL_WAGE_ROW, METHOD, MONTH_LABEL, OWED_COLUMNS, OWED_STATE, OWED_STATES, OWED_TOTAL_LABEL, OWED_WIDTHS, type Method, type OwedStateKey } from './payments-labels'
+import { FINAL_WAGE_ROW, METHOD, MONTH_LABEL, OWED_COLUMNS, OWED_STATE, OWED_STATES, OWED_TOTAL_LABEL, OWED_WIDTHS, RUN_WORDS, type Method, type OwedStateKey } from './payments-labels'
 
 type Owed = Awaited<ReturnType<typeof client.payroll.payments.owed>>
 type Item = Owed['items'][number]
@@ -100,7 +100,7 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
           <Label htmlFor="ow-run" className="text-xs text-muted-foreground">Pay month</Label>
           <NativeSelect id="ow-run" className="w-full [&_select]:h-9" value={filters.runId ? String(filters.runId) : ''} onChange={(e) => change('run', e.target.value)}>
             <NativeSelectOption value="">Every month</NativeSelectOption>
-            {data?.runs.map((r) => <NativeSelectOption key={r.id} value={String(r.id)}>{MONTH_LABEL(r.payMonth)} · {r.company.code}{r.kind === 'SETTLEMENT' ? ' · final settlement' : ''}</NativeSelectOption>)}
+            {data?.runs.map((r) => <NativeSelectOption key={r.id} value={String(r.id)}>{MONTH_LABEL(r.payMonth)} · {r.company.code}{RUN_WORDS[r.kind]}</NativeSelectOption>)}
           </NativeSelect>
         </div>
         <div className="w-full space-y-1 sm:w-64">
@@ -117,7 +117,7 @@ export function OwedList({ filters, setFilter }: { filters: OwedFilters; setFilt
             <div role="status" className="space-y-1 rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning-ink">
               <p className="font-medium">{data.unverifiedRuns.length === 1 ? 'One pay run requires payroll reconciliation' : `${data.unverifiedRuns.length} pay runs require payroll reconciliation`}</p>
               <p className="text-xs">Employees with unverified pay lines are excluded from the amounts below and cannot be added to a new batch.</p>
-              <p className="text-xs">{data.unverifiedRuns.map((r) => `${r.company.code} · ${MONTH_LABEL(r.payMonth)}${r.kind === 'SETTLEMENT' ? ' · final settlement' : ''} (${r.people} ${r.people === 1 ? 'employee' : 'employees'})`).join(', ')}</p>
+              <p className="text-xs">{data.unverifiedRuns.map((r) => `${r.company.code} · ${MONTH_LABEL(r.payMonth)}${RUN_WORDS[r.kind]} (${r.people} ${r.people === 1 ? 'employee' : 'employees'})`).join(', ')}</p>
             </div>
           )}
           <PendingFinalWages pending={data.pendingSettlements} page={filters.pendingPage} onPage={(page) => setFilter('pendingPage', String(page))} />
@@ -262,7 +262,7 @@ function HoldDialog({ item, close }: { item: Item; close: () => void }) {
         <DialogTitle>{releasing ? 'Release' : 'Hold'} the pay of {item.name || item.employeeCode}?</DialogTitle>
         <DialogDescription>
           {MONTH_LABEL(item.run.payMonth)} · {formatMoney(item.amount, 'INR')}.{' '}
-          {releasing ? `Held: ${item.hold?.reason ?? ''}. Released, it is to pay again.` : 'Held pay stays out of batches - it is still owed, and wages are due by law, so release it as soon as the reason is settled.'}
+          {releasing ? `Held: ${item.hold?.reason ?? ''}. Released, it is to pay again - in the drafts of the months after it too.` : 'Held pay stays out of batches, in the months after too, until you release it. It is still owed, and wages are due by law, so release it as soon as the reason is settled.'}
         </DialogDescription>
       </DialogHeader>
       <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (releasing) release.mutate({ personId: item.personId, note: text.trim() || undefined }); else if (text.trim().length >= 3) hold.mutate({ personId: item.personId, reason: text.trim() }) }}>

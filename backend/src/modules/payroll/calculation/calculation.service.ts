@@ -15,6 +15,7 @@ import * as arrearsService from '../arrears/arrears.service.js'
 import * as daysService from '../days/days.service.js'
 import * as deductionsRepository from '../deductions/deductions.repository.js'
 import * as deductionsService from '../deductions/deductions.service.js'
+import * as heldService from '../held/held.service.js'
 import * as peopleService from '../people/people.service.js'
 import * as settlementsService from '../settlements/settlements.service.js'
 import * as statutoryService from '../statutory/statutory.service.js'
@@ -132,6 +133,8 @@ export async function compute(viewer: CurrentUser, { runId, expectedComputedAt }
 export async function workOutRun(run: { id: number; kind: PayrollRunKind; company: { id: number }; payMonth: Date; attendanceFrom: Date; attendanceTo: Date }, actorId: ActorId, tx: DbClient) {
   // stage 7: a settlement - refused when the leaving date changed since it was made
   const settlement = run.kind === 'SETTLEMENT' ? await settlementsService.forWorkOut(run, tx) : null
+  // held salaries paid in a run of their own (2026-12-31) - refused when another run paid one of them meanwhile
+  if (run.kind === 'HELD') await heldService.assertStillToPay(run, tx)
   const offCycle = run.kind === 'BONUS' || run.kind === 'SUPPLEMENTARY'
   const holdNotes = settlement ? SETTLEMENT_HOLD_NOTES : HOLD_NOTES
   const rows = await daysService.takeDays(run, actorId, tx)
@@ -143,7 +146,18 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     if (list) list.push(row)
     else daysOf.set(row.payrollRunEmployeeId, [row])
   }
-  const people = await calculationRepository.listPaySources(run.id, tx)
+  const sources = await calculationRepository.listPaySources(run.id, tx)
+  // whoever HR holds back whole is not in the calculation at all (the user, 2026-12-31): nothing is worked out or taken for
+  // them, and what this run had taken before is given back
+  const people = sources.filter((p) => p.manualHoldReason === null)
+  const leftOut = sources.filter((p) => p.manualHoldReason !== null)
+  if (leftOut.length) {
+    const members = leftOut.map((p) => p.id)
+    await canteenService.releaseFor(members, actorId, tx)
+    await guestHousesService.releaseFor(members, actorId, tx)
+    await overtimeService.releaseFor(members, actorId, tx)
+    await leaveBenefitsService.releaseFor(members, actorId, tx)
+  }
   const ids = people.map((p) => p.employeeId)
   const taxYearFrom = deductionsService.taxYearOf(run.payMonth)
   // what the deductions need (stage 4): the statutory settings, the components' flags and roles, the people's facts,
@@ -156,7 +170,8 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
     workLocationsService.listWorkLocations({ includeInactive: true }),
     openingsService.openingsFor(ids, taxYearFrom, tx),
     // earlier months (and other runs in this payMonth) of the tax year: finalised runs only, unless the payroll setting counts drafts too
-    deductionsRepository.listEarlierTaxLines(ids, taxYearFrom, run.payMonth, { exceptRunId: run.id, throughPayMonth: true, finalisedOnly: !options.tdsCountsDraftRuns }, tx),
+    // (held salaries are paid after the months that followed them: those of the whole tax year count)
+    deductionsRepository.listEarlierTaxLines(ids, taxYearFrom, run.kind === 'HELD' ? new Date(Date.UTC(taxYearFrom.getUTCFullYear() + 1, 2, 1)) : run.payMonth, { exceptRunId: run.id, throughPayMonth: true, finalisedOnly: !options.tdsCountsDraftRuns }, tx),
     // stage 7, the tax year: the regime each person chose for the tax year and what they declared
     taxDeclarationsService.declarationsFor(ids, taxYearFrom, tx),
   ])
@@ -170,14 +185,18 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
   const context: deductionsService.Context = { from, to, payMonth: run.payMonth, settings, components: componentInfo, roleComponent, ...(offCycle && { offCycle: true }) }
   // stage 7: the arrears of earlier approved months - skipped on off-cycle BONUS / SUPPLEMENTARY runs
   const arrears: Awaited<ReturnType<typeof arrearsService.workOutArrears>> = offCycle
-    ? { lines: [], perPerson: new Map(), notes: [] }
+    ? { lines: [], perPerson: new Map(), notes: [], monthOf: new Map() }
     : await arrearsService.workOutArrears(
         run,
         people.map((p) => ({ id: p.id, employeeId: p.employeeId })),
+        new Set(leftOut.map((p) => p.employeeId)),
         { components: new Map(components.map((c) => [c.id, c])), componentInfo, roleComponent, settings, stateOf },
         { workOutPay },
         tx,
       )
+  // (a month this run pays as arrears is not estimated on top - e.g. a salary held back until now)
+  const employeeOf = new Map(people.map((p) => [p.id, p.employeeId]))
+  for (const line of arrears.lines) if (line.kind === 'EARNING') deductionsService.markPaidLater(earlierOf, employeeOf.get(line.payrollRunEmployeeId)!, arrears.monthOf.get(line.arrearsOfRunId)!)
 
   const arrearLinesByPerson = new Map<number, calculationRepository.LineRow[]>()
   for (const line of arrears.lines) {
@@ -197,7 +216,7 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
         tx,
       )
   const canteenSources = offCycle ? [] : await canteenService.takeDeductions(run.company.id, people, to, actorId, tx)
-  const guestHouseSources = run.kind === 'REGULAR' ? await guestHousesService.takeDeductions(run.company.id, people, to, actorId, tx) : []
+  const guestHouseSources = run.kind === 'REGULAR' || run.kind === 'HELD' ? await guestHousesService.takeDeductions(run.company.id, people, to, actorId, tx) : []
   const guestHouseByPerson = new Map<number, typeof guestHouseSources>()
   for (const source of guestHouseSources) {
     const items = guestHouseByPerson.get(source.personId) ?? []
@@ -208,10 +227,6 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
   const lines: calculationRepository.LineRow[] = []
   const held: { id: number; heldFor: PayHold[]; heldNote: string | null }[] = []
   for (const person of people) {
-    if (person.manualHoldReason) {
-      held.push({ id: person.id, heldFor: ['MANUAL_HOLD'], heldNote: person.manualHoldReason })
-      continue
-    }
     if (offCycle && !person.inputs.length) continue
     const pay = workOutPay(person, daysOf.get(person.id) ?? [], periodDays, offCycle ? 'OFF_CYCLE' : settlement !== null)
     // (a settlement without salary days: the leaver's placement on the leaving date; an off-cycle input-only row may have no segment)
@@ -330,11 +345,13 @@ export async function workOutRun(run: { id: number; kind: PayrollRunKind; compan
   await payrollRepository.markComputed(run.id, actorId, tx)
   const has = (payClass: PayClass) => new Set(rows.filter((r) => r.firstHalf === payClass || r.secondHalf === payClass).map((r) => r.payrollRunEmployeeId)).size
   return {
-    people: people.length,
+    people: sources.length,
     days: rows.length,
     peopleWithUnpaidDays: has('UNPAID'),
     peopleWithUnclearDays: has('UNCLEAR'),
     peopleHeld: held.length,
+    // whoever HR holds back whole: not in it, never in the way
+    peopleLeftOut: leftOut.length,
     // stage 7: how many people get arrears, and how many notes list what is not paid
     peopleWithArrears: new Set(arrears.lines.filter((l) => !heldIds.has(l.payrollRunEmployeeId)).map((l) => l.payrollRunEmployeeId)).size,
     arrearNotes: arrears.notes.length,

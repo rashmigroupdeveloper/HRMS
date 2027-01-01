@@ -1,5 +1,6 @@
-import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type PayrollRunKind } from '#core/db/prisma'
+import { prisma, createdBy, updatedBy, type ActorId, type DbClient, type PayrollRunKind, type SalaryComponentKind } from '#core/db/prisma'
 import { scopeWhere, type DataScope } from '#core/auth/scope'
+import { fromPaise, toPaise } from '#shared/utils/money'
 import type { ListInput } from './payroll.schema.js'
 
 const select = { id: true, kind: true, company: { select: { id: true, code: true, name: true } }, settlement: { select: { employeeId: true, leavingDate: true, clearedAt: true } }, payMonth: true, attendanceFrom: true, attendanceTo: true, status: true, peopleRefreshedAt: true, peopleRefreshedById: true, computedAt: true, computedById: true, inputsClosedAt: true, inputsClosedById: true, inputsReopenReason: true, approvalRequestId: true, finalisedAt: true, finalisedById: true, payslipsReleasedAt: true, payslipsReleasedById: true, payslipTemplate: { select: { id: true, name: true } }, createdAt: true, createdById: true, updatedAt: true, updatedById: true } as const
@@ -17,9 +18,21 @@ export async function list(scope: DataScope, input: ListInput, db: DbClient = pr
   return { items, total }
 }
 
-// Every run of the same months and company, whatever its kind and page: what the list's month-by-month counts are made of
+// Every run of the same months and company, whatever its kind and page: what the list's month-by-month counts and net pay
+// are made of
 export function listMonthRuns(scope: DataScope, input: ListInput, db: DbClient = prisma) {
-  return db.payrollRun.findMany({ where: { AND: [scopeWhere(scope), { payMonth: monthsOf(input) }, ...(input.companyId ? [{ companyId: input.companyId }] : [])] }, select: { payMonth: true, kind: true, status: true, _count: { select: { employees: true } } }, orderBy: { payMonth: 'asc' } })
+  return db.payrollRun.findMany({ where: { AND: [scopeWhere(scope), { payMonth: monthsOf(input) }, ...(input.companyId ? [{ companyId: input.companyId }] : [])] }, select: { id: true, companyId: true, payMonth: true, kind: true, status: true, computedAt: true, _count: { select: { employees: true } } }, orderBy: { payMonth: 'asc' } })
+}
+
+// What these runs pay out: the earnings less the deductions of everyone whose pay is worked out (never a held person's
+// earnings) - null when nobody's is, or a line is from before the classification snapshots (never guessed)
+// data access: runs the service found with whole-company Payroll scope, of companies whose salaries the viewer may see
+export async function netOf(runIds: number[], db: DbClient = prisma) {
+  if (!runIds.length) return null
+  const rows = await db.payrollRunLine.groupBy({ by: ['kind'], where: { runEmployee: { payrollRunId: { in: runIds }, heldFor: { isEmpty: true } } }, _sum: { amount: true } })
+  if (!rows.length || rows.some((r) => r.kind === null)) return null
+  const paise = (kind: SalaryComponentKind) => toPaise(rows.find((r) => r.kind === kind)?._sum.amount?.toNumber() ?? 0)
+  return fromPaise(paise('EARNING') - paise('DEDUCTION'))
 }
 
 export function find(id: number, scope: DataScope, db: DbClient = prisma) {

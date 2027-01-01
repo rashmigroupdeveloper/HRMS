@@ -250,6 +250,10 @@ export async function takeDeductions(companyId: number, members: { id: number; e
   return results
 }
 
+// A person whose whole salary is held back leaves the draft run (the user, 2026-12-31): what the run had taken for them is free
+// again, for the run that pays them later. Under the same source lock as takeDeductions.
+export const releaseFor = guestHousesRepository.release
+
 // Of these people, who has a released charge payroll has not deducted (paid outside HRMS, 2026-12-31) - the payroll service
 // chose them
 export async function notDeductedFor(employeeIds: number[]) {

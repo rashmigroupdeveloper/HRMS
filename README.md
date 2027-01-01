@@ -386,7 +386,8 @@ HRMS_NEW/
 │     │  │                      payments/ (batches, holds, what is owed), deposits/ (PF, ESIC, PT and LWF
 │     │  │                      due, returns and challans, people left out), arrears/ (differences of earlier
 │     │  │                      approved months, worked out with the pay), settlements/ (a leaver's final
-│     │  │                      settlement - a run of its own), outside/ (people whose payroll is done outside HRMS)
+│     │  │                      settlement - a run of its own), outside/ (people whose payroll is done outside HRMS),
+│     │  │                      held/ (salaries HR held back, paid later in a run of their own)
 │     │  ├─ loans/              loan types (HR's lending settings), loans and advances, their ledger; payroll pays them
 │     │  │                      out and takes the instalments
 │     │  ├─ separations/        separation approval, ordered clearance, HR closure, private interviews and LWD job
@@ -588,8 +589,8 @@ Workforce page's filters are one card of segmented switches and its list is sear
 
 - Employees shows the directory totals within your access before filters. **Working now** adds **Active** and **On notice**. The directory match count reflects the selected filters.
 - Home and Workforce include people on notice in **Working now**. MIS uses working assignments and Legal uses the current legal employer. Both follow the selected scope.
-- Payroll summarises regular runs for the latest regular month on the current page. It adds the people saved in those runs. Settlements, bonus and supplementary runs appear separately in the list.
-- Plant headcount & salary uses employee and salary access for **Current workforce**. Missing salary records still count towards headcount. **Monthly payroll** counts people in calculated regular runs, including held pay, within whole-company payroll and salary access.
+- Payroll shows one pay month at a time. Its headline adds the people saved in that month's regular runs. The month's net pay covers all its runs and shows only with salary access to every company in it. Settlements, bonus, supplementary and held-salaries runs appear separately under **Other runs**.
+- Plant headcount & salary uses employee and salary access for **Current workforce**. Missing salary records still count towards headcount. **Monthly payroll** counts people in calculated regular and held-salaries runs, including held pay, within whole-company payroll and salary access. Someone held out of the monthly run and paid in a run of their own counts once.
 
 Business priorities come from main. Both reuse existing typed APIs, without schema changes, role-name
 checks or invented payroll/KPI values. Switching reloads once at the new portal.
@@ -935,11 +936,17 @@ approval if they were submitted using the previous cap.
 account, no PAN, a big change from last month, a PF member without UAN, leaving, a duplicate input...); each must be
 acknowledged with a comment (several at once). **Send for approval** works the pay out once more and sends the run along
 the **Pay run** approval chain - set it up first on Approvals › Approval rules with roles only, each having Payroll View
-and Salary View over the whole company (e.g. Payroll head, then Finance head). Sending is refused while anyone's pay is
-held or a warning is open. While it waits nothing in the run changes; the sender never approves it (except via verified Master Control approval override, 2026-12-12); it can be withdrawn.
+and Salary View over the whole company (e.g. Payroll head, then Finance head). Sending is refused while anyone's pay
+cannot be worked out or a warning is open. While it waits nothing in the run changes; the sender never approves it (except via verified Master Control approval override, 2026-12-12); it can be withdrawn.
 On the last approval the run is **Final** and never changes (a correction comes later as arrears); rejected or withdrawn,
 it is a draft again. **Run settings** on Statutory settings hold the tolerances: whether earlier months' TDS counts draft
 runs (default: finalised only), the big-change % (20) and the EPS warning months (2).
+
+**Holding someone's salary (2026-12-31):** open the person in a draft run and choose **Hold salary**, with the reason - everyone
+else goes on. *Only the payment*: worked out and approved with everyone, the money waits until it is released on Salary payments.
+*The whole salary*: left out of the run and paid later. They stay held in the months after until released. A whole salary held
+back is listed on the Payroll page (**Held salaries**) and on its run: **Pay** makes a small run of the same month with the people
+picked, or releases the person in the next month's draft, which then pays both months. A leaver's settlement pays it as well.
 
 **Stage 6, salary register and payslips (2026-11-27):** **Salary register** on a run downloads Excel with every person's
 days and amounts and the totals per component (before the run is final it is marked DRAFT). Set up a payslip layout first

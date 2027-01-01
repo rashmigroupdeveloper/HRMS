@@ -71,14 +71,14 @@ export async function lockStateOf(run: { kind: PayrollRunKind; attendanceFrom: D
   const lock = await attendanceService.payrollLockOf(from, to, db)
   return {
     attendanceLocked: lock.locked,
-    daysOutdated: run.kind === 'REGULAR' && run.computedAt !== null && (!lock.locked || (lock.lockedAt !== null && lock.lockedAt > run.computedAt)),
+    daysOutdated: (run.kind === 'REGULAR' || run.kind === 'HELD') && run.computedAt !== null && (!lock.locked || (lock.lockedAt !== null && lock.lockedAt > run.computedAt)),
   }
 }
 
 // --- Taking the days, for "Work out pay" (payroll/calculation) ---
 
 // Takes the run's days from attendance again, inside the caller's transaction: every person's days in their segments,
-// replacing what the run held. A regular run only from a period that is locked in attendance (its days no longer change);
+// replacing what the run held. A regular run (and one of held salaries) only from a period that is locked in attendance (its days no longer change);
 // a settlement from the leaver's days as attendance has them now (the user, 2026-11-29: the last wages are paid within days
 // of leaving - HR checks them, an unclear day holds the pay; a later correction shows in the next run's arrears, listed as
 // owed or overpaid). The caller has checked the run is a draft the viewer may change. Returns the rows written.
@@ -89,7 +89,7 @@ export async function takeDays(run: { id: number; kind: PayrollRunKind; attendan
   }
   const { from, to } = peopleService.payPeriodOf(run)
   const lock = await attendanceService.payrollLockOf(from, to, tx)
-  if (run.kind === 'REGULAR' && !lock.locked) {
+  if ((run.kind === 'REGULAR' || run.kind === 'HELD') && !lock.locked) {
     throw new ORPCError('CONFLICT', {
       message: `Attendance from ${formatDate(from)} to ${formatDate(to)} is not locked yet - lock the attendance month first (Attendance setup, Month lock), then work out the pay`,
     })

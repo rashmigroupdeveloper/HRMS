@@ -15,6 +15,8 @@ export function lock(companyId:number,db:DbClient=prisma) {return db.$queryRaw`S
 // data access: only explicit payroll members already authorized by the whole-company payroll service; company is the earned company's snapshot.
 export function payables(companyId:number,employeeIds:number[],until:Date,memberIds:number[],db:DbClient=prisma) {return db.overtimeEntry.findMany({where:{companyId,employeeId:{in:employeeIds},workDate:{lte:until},outcome:'PAY',approvedAt:{not:null},approvalRequest:{status:'APPROVED'},OR:[{payrollRunEmployeeId:null},{payrollRunEmployeeId:{in:memberIds}}]},select:{id:true,employeeId:true,amount:true,currency:true,payrollRunEmployeeId:true,policy:{select:{earningComponentId:true}}}})}
 export async function reserve(id:number,memberId:number,actorId:ActorId,db:DbClient=prisma) {return (await db.overtimeEntry.updateMany({where:{id,OR:[{payrollRunEmployeeId:null},{payrollRunEmployeeId:memberId}]},data:{payrollRunEmployeeId:memberId,...updatedBy(actorId)}})).count===1}
+// data access: members of one draft run the payroll service found with whole-company Payroll scope
+export async function release(memberIds:number[],actorId:ActorId,db:DbClient) {await db.overtimeEntry.updateMany({where:{payrollRunEmployeeId:{in:memberIds}},data:{payrollRunEmployeeId:null,...updatedBy(actorId)}})}
 
 export function policyById(id:number,db:DbClient=prisma) {return db.overtimePolicy.findUnique({where:{id},select:policySelect})}
 

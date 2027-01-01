@@ -14,7 +14,7 @@ import { madeUpSettings, placeAt, roleComponents, workLocationIn } from './helpe
 import { row, userWith } from './helpers/users.js'
 
 // Stage 3B integration tests: off-cycle BONUS / SUPPLEMENTARY runs alongside REGULAR runs,
-// draft MANUAL_HOLD holds/releases, and missing-PAN s.206AA 20% TDS inside real runs.
+// HR's whole-salary hold in a draft and its release, and missing-PAN s.206AA 20% TDS inside real runs.
 // Uses isolated year 2130 and made-up State ZU.
 
 const by = { createdById: SYSTEM_ACTOR, updatedById: SYSTEM_ACTOR }
@@ -152,13 +152,13 @@ describe('Payroll stage 3B: off-cycle runs, manual draft holds, and missing-PAN 
     const rowPan = await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: reg.id, employeeId: empWithPanId } })
     const rowNoPan = await prisma.payrollRunEmployee.findFirstOrThrow({ where: { payrollRunId: reg.id, employeeId: empNoPanId } })
 
-    await expect(peopleService.holdPerson(hrActor(empNoPanId), { runId: reg.id, personId: rowNoPan.id, reason: 'Trying self hold' })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(peopleService.holdPerson(hrActor(empNoPanId), { runId: reg.id, personId: rowNoPan.id, what: 'SALARY', reason: 'Trying self hold' })).rejects.toMatchObject({ code: 'FORBIDDEN' })
 
-    await peopleService.holdPerson(hrActor(), { runId: reg.id, personId: rowPan.id, reason: 'Pending exit handover check' })
+    await peopleService.holdPerson(hrActor(), { runId: reg.id, personId: rowPan.id, what: 'SALARY', reason: 'Pending exit handover check' })
     await workOut(reg.id)
 
     const heldPerson = await peopleService.getPerson(hrActor(), { runId: reg.id, personId: rowPan.id })
-    expect(heldPerson.manualHold?.reason).toBe('Pending exit handover check')
+    expect(heldPerson.hold).toMatchObject({ what: 'SALARY', reason: 'Pending exit handover check' })
     expect(heldPerson.pay?.status).toBe('HELD')
     expect(heldPerson.pay?.heldFor).toEqual(['MANUAL_HOLD'])
 
@@ -169,7 +169,7 @@ describe('Payroll stage 3B: off-cycle runs, manual draft holds, and missing-PAN 
     await expect(peopleService.releaseHoldPerson(hrActor(empWithPanId), { runId: reg.id, personId: rowPan.id })).rejects.toMatchObject({ code: 'FORBIDDEN' })
     await peopleService.releaseHoldPerson(hrActor(), { runId: reg.id, personId: rowPan.id })
     const released = await peopleService.getPerson(hrActor(), { runId: reg.id, personId: rowPan.id })
-    expect(released.manualHold).toBeNull()
+    expect(released.hold).toBeNull()
     expect(released.pay?.status).toBe('AGAIN')
   })
 })

@@ -2,7 +2,7 @@ import { type CSSProperties, type ReactNode, useLayoutEffect, useRef } from 'rea
 import { FormError } from '@/components/FormError'
 import { InfoTip } from '@/components/InfoTip'
 import { MonthRailSkeleton } from '@/components/skeletons/payroll/PayrollRunsSkeleton'
-import { cn } from '@/lib/utils'
+import { cn, formatMoney } from '@/lib/utils'
 import { MONTH_STATES, RAIL_HINT, RAIL_TITLE, monthLabel } from './payroll-labels'
 import { addMonths, count, type MonthCounts, plural, shortMonth, type State } from './payroll-month'
 
@@ -27,7 +27,7 @@ export function MonthRail({ from, months, chosen, due, waiting, pending, error, 
       { state: 'DRAFT' as const, people: counts?.regular.DRAFT.people ?? 0, runs: counts?.regular.DRAFT.runs ?? 0 },
       { state: 'NONE' as const, people: isDue ? waiting : 0, runs: isDue && waiting ? 1 : 0 },
     ].filter((p) => p.runs > 0)
-    return { month, isDue, others: counts?.other.runs ?? 0, parts, people: parts.reduce((n, p) => n + p.people, 0), ahead: !!due && month > due }
+    return { month, isDue, others: counts?.other.runs ?? 0, netPay: counts?.netPay ?? null, parts, people: parts.reduce((n, p) => n + p.people, 0), ahead: !!due && month > due }
   })
   const most = Math.max(1, ...bars.map((b) => b.people))
   const list = useRef<HTMLUListElement>(null)
@@ -64,6 +64,8 @@ export function MonthRail({ from, months, chosen, due, waiting, pending, error, 
           {bars.map((b, i) => {
             const words = b.parts.map((p) => `${MONTH_STATES[p.state].toLowerCase()} ${plural(p.people, 'person', 'people')}`)
             if (b.others) words.push(plural(b.others, 'other run', 'other runs'))
+            // (only for someone who may see the salaries)
+            if (b.netPay !== null) words.push(`net pay ${formatMoney(b.netPay, 'INR')}`)
             return (
               <li key={b.month.getTime()}>
                 <button

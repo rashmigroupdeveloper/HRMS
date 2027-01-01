@@ -432,7 +432,8 @@ frontend/src/
   sees never carry an amount); opening tax figures follow whole-company Payroll scope by the employee's company, their
   amounts shown only with Salary View covering it as well.
   **Stage 5, approval and finalising (built 2026-11-27, `payroll/checks/`, `payroll.send`):** a run's warnings (no bank
-  account, no PAN, a big change from last month...) must each be acknowledged with a comment, and nobody may be held,
+  account, no PAN, a big change from last month...) must each be acknowledged with a comment, and everyone's pay must be
+  worked out (whoever HR holds back never stops the others since 2026-12-31 - "Held salaries", below),
   before "Send for approval" - which works the pay out once more and raises a request about the WHOLE COMPANY through the
   one approval service (kind PAY_RUN, feature PAYROLL - never an approval built into payroll). Decided by the user: the
   pay-run chain has role steps only, each role with Payroll View and Salary View (approvers see the run with their own
@@ -442,9 +443,9 @@ frontend/src/
   Tolerances are the payroll settings row (`PayrollSetting` - TDS counts finalised runs only by default). **Closing a
   month (the user, 2026-12-09):** a draft run's inputs are closed once collected (`PayrollRun.inputsClosedAt / ById`,
   `payroll.inputs.close`; reopened with the reason) - nothing typed changes after it and sending needs it; a company's pay
-  month (its regular run and settlements) is closed once its books match (`PayrollMonthClose`, `payroll/month-close/`):
+  month (its regular run and its other runs) is closed once its books match (`PayrollMonthClose`, `payroll/month-close/`):
   net pay = paid + in a batch + held + still owed with nothing in a batch or owed, nobody paid other than their net,
-  every scheme deposited - held pay and people left out allowed, listed. One person with Payroll, Payroll payments and
+  every scheme deposited - held pay, whole salaries held back and people left out allowed, listed. One person with Payroll, Payroll payments and
   Statutory deposits - each at Edit over the whole company - closes it; a record only (held pay can still be paid, a late
   deposit recorded); reopened with the reason, the close kept. Payment waits
   for stage 6.
@@ -480,7 +481,8 @@ frontend/src/
   out, in batches of one company (bank transfer, cheques, cash): OPEN -> SENT -> each payment PAID (day + bank reference;
   a cheque with its number) or RETURNED (the bank's reason - owed again) -> CLOSED when nothing waits. Sending, taking a
   payment out and giving up an open batch acquire the same database row lock before checking its status and making changes.
-  Pay can be held and released. The owed list uses `PayrollSetting.paymentDueDays` for the regular deadline.
+  Pay can be held and released (from the draft run too, and a hold goes on into the next months - "Held salaries", below).
+  The owed list uses `PayrollSetting.paymentDueDays` for the regular deadline.
   Final wages use the second working day after exit on the employee's attendance calendar. This also applies when the
   final salary is already in a regular run. Salary payments tracks approved exits and pending settlements before clearance
   or payroll approval, without unapproved balances or payment actions (2026-12-09). The owed list identifies scoped runs
@@ -509,7 +511,7 @@ frontend/src/
   month changes later, "Work out pay" of the next draft run pays the difference as arrear lines
   (`PayrollRunLine.arrearsOfRunId / arrearsWas / arrearsNow`, marked with their month - "Basic - arrears Oct 2026"); the
   approved month never changes. Only a changed salary, days or joining / leaving dates raise arrears, never a settings edit:
-  each approved regular or settlement run within `PayrollSetting.arrearsMonths` (default 6) is worked out twice with today's settings - from its
+  each approved regular, settlement or held-salaries run within `PayrollSetting.arrearsMonths` (default 6) is worked out twice with today's settings - from its
   own saved copy and from today's records - and only the difference is paid: the arrear earnings other runs already have for
   the month count as its own, and each side's deductions are worked out on its earnings, so the statutory amounts follow only
   the new difference in wages, never a rate edited since. PF, ESIC (that month's coverage), professional tax and LWF follow
@@ -522,7 +524,7 @@ frontend/src/
   again; PF, ESIC and tax of the month are not corrected - the CA to confirm); a person no longer in the run, a month whose attendance is open again (its arrears wait -
   the run can still be sent) and a month approved before the line classifications are listed too (`PayrollArrearNote`).
   **No time limit (the user, 2026-12-12 - replaces "salary changes older than the look-back are listed"):** a salary change
-  older than the look-back, made since the company's last approved run was worked out, has every approved month from its start
+  older than the look-back, made since the company's last approved monthly run was worked out (2026-12-31: a settlement approved in between no longer hides one), has every approved month from its start
   worked out again for that person alone, however old, and the difference paid - taken once, by the run after it; only a change
   starting before the company's first approved run (months paid before the HRMS) and an older month that cannot be worked out
   again now are listed (OLDER) for HR. Arrears decided later go through a job change of kind ARREARS (a saved salary's start
@@ -530,7 +532,8 @@ frontend/src/
   month is typed as this month's input.
   **Stage 7, the final settlement (built 2026-11-29, `payroll/settlements/`, "New settlement" on Payroll, the run's
   Settlement tab):** decided by the user - run kinds came with it: `PayrollRun.kind` REGULAR (one per company and month) or
-  SETTLEMENT (one leaver, `PayrollSettlement`); **a person is in one run of a pay month.** The settlement pays the salary of
+  SETTLEMENT (one leaver, `PayrollSettlement`), later BONUS / SUPPLEMENTARY (2026-12-11) and HELD (2026-12-31); **a person's
+  salary of a pay month is paid by one run.** The settlement pays the salary of
   the pay period that has the leaving date, up to that date, with the full statutory deductions, from the leaver's days as
   attendance has them then (the month need not be locked - HR checks them; a later correction shows in the next run's
   arrears), and that month's regular run leaves the leaver out (the user changed both earlier rules for it, 2026-11-29);
@@ -743,6 +746,20 @@ frontend/src/
   built again at once. What HRMS has not deducted or paid yet (loans, canteen, guest house, overtime, leave encashment) is
   listed as kinds, never amounts, and settled outside. An Excel sheet gives the month's paid / unpaid days. A new read of "who payroll
   pays" leaves them out through `outsideService` / `outsideRepository.outsideIn`, never a check of its own.
+  **Held salaries (the user, 2026-12-31, `payroll/held/`, `payroll.people.hold`; run kind `HELD`, no other schema change) -
+  replaces "nobody may be held" of 2026-11-27:** HR may hold someone's salary in a draft run and the rest of the company goes on.
+  **HR picks each time what is held**, with the reason: *only the payment* - worked out and approved with everyone, so PF, ESIC
+  and tax are on time, and the money waits on Salary payments (the `PayrollPaymentHold` there); or *the whole salary* (the monthly
+  run only) - nothing of them is worked out or approved, they are in no figure, and what the run had reserved for them goes back.
+  Only pay that cannot be worked out still stops sending: HR fixes it, or holds that person's whole salary. Everyone held = the
+  run cannot be sent. **Whoever is held stays held until HR releases them:** a hold goes on into the company's later drafts and
+  into the next month's draft when it is made, and a release takes it from those too. A whole salary held back is **paid once**,
+  HR's choice: **now** - a run of the same month with only the people picked (same calculation, checks, approval, own payslip and
+  deposits; removed or a person taken out while a draft = held again), or **with a later month** - released in its draft, that run
+  pays the held months as arrears, however old, with their PF, ESIC, professional tax and LWF. A leaver's settlement pays them.
+  The approved month never changes. Income tax counts each month once, whichever run pays it. Someone waiting is never forgotten:
+  the Payroll page's "Held salaries" card, the run's own list and the month close name them (with the reason, never an amount).
+  Payroll Edit over the whole company; nobody holds, releases or pays their own.
   **Monthly inputs from a sheet** (the user, 2026-12-09, `payroll/inputs/`, the run's Inputs tab; no new table): HR's
   sheet of the month - one row per employee, one column per component - read as it is, HR says what each column is,
   every row checked by the single entry's rules (one copy, `whyNotTyped`), then all the rows that can be loaded or none.
@@ -942,19 +959,22 @@ No new delegation scheduler is required: inclusive windows are evaluated against
   2026-12-31 - the user: "the ui should not be boring", with Crextio as the reference; it replaces the layout of
   2026-12-18):** ONE pay month on the whole page, the attendance month that ended last unless another is chosen
   (`?month=2026-12`). **Two tabs** (the user, 2026-12-18), shown when the role has both areas (with one, only its part).
-  **Payroll runs**, top to bottom: the month's people as one strip by where their company's run stands, with three large
-  figures (people to pay, companies final, other runs); the one charcoal card, **Payroll steps** - lock attendance, create
+  **Payroll runs**, top to bottom: the month's people as one strip by where their company's run stands, with its large
+  figures (net pay - only with Salary View, below - people to pay, companies final, other runs); the one charcoal card, **Payroll steps** - lock attendance, create
   runs, close inputs, work out pay, approve, release payslips - each with how many companies are through it, the next one to
   do lit with its button; **Pay months**, twelve bars up to the month running now (an earlier year with the arrows,
   `?year=`), the height the people in the regular runs, to choose a month from; **Companies**, a row a company with its run's
   four steps and what it needs next (`runNeed`), **in the order of the steps, so its first row is the company the lit button
   is about** (a step is lit only when a company has come to it, pay only once attendance is locked; open or create - companies with nobody on the rolls folded away; the rolls by legal company from
   `employees.organisationBoard`), or every run of the months on show (`?month=all`); and **Other runs**, the month's
-  settlements, bonus and supplementary runs, those not final yet first. A company chosen (`?company=`) makes the whole page
+  settlements, bonus, supplementary and held-salaries runs, those not final yet first; above it, only while someone waits,
+  **Held salaries** (whatever the month, so nobody is forgotten - each with "Pay"). A company chosen (`?company=`) makes the whole page
   that company's, its runs listed by month.
   **A state has one look everywhere** (`payroll-desk.css`): final = charcoal, in approval = gold, draft = hatched, no run yet
   = an outline - by state, never by position. Gold is only that and the next step's button: "New payroll run" is white.
-  Counts and states only - amounts stay on the run's page. **Attendance lock** (`?tab=lock`, its count = months over and not
+  **Net pay (the user, 2026-12-31 - replaces "counts and states only"):** the month's and each run's, only with Salary View over
+  the company; the month's is not shown when it would leave out a company whose salaries the viewer may not see; a phone gives it
+  a line of its own. No other amount - the rest stays on the run's page. **Attendance lock** (`?tab=lock`, its count = months over and not
   locked; the role home and search link there) - a twelve-month rail, months over and not locked as rows with "Review and
   lock" (the month's review page - its own gold Lock, 2026-12-18), quiet warning / info rings, no gold.
 - Call the backend only through `@/lib/orpc`: `useQuery(orpc.x.y.queryOptions(...))`,

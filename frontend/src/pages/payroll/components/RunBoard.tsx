@@ -29,8 +29,9 @@ function Board({ title, total, hint, controls, children, className }: { title: s
 }
 
 // The pay month's companies (2026-12-31): each one's people, its run's four steps and where it stands - the one furthest
-// behind on top, "+" where the month to pay now has no run yet. `companyId`: only that company.
-export function CompanyBoard({ month, companyId, pending, controls, onCreate, className }: { month: PayMonth | undefined; companyId?: number; pending: boolean; controls: ReactNode; onCreate?: (companyId: number) => void; className?: string }) {
+// behind on top, "+" where the month to pay now has no run yet. `companyId`: only that company. `money`: with the net pay,
+// for someone who may see salaries.
+export function CompanyBoard({ month, companyId, pending, controls, money, onCreate, className }: { month: PayMonth | undefined; companyId?: number; pending: boolean; controls: ReactNode; money: boolean; onCreate?: (companyId: number) => void; className?: string }) {
   const [everyone, setEveryone] = useState(false)
   const all = month && rowsOf(month)
   const only = (list: NonNullable<typeof all>['rows']) => (companyId ? list.filter((r) => r.company.id === companyId) : list)
@@ -39,14 +40,14 @@ export function CompanyBoard({ month, companyId, pending, controls, onCreate, cl
   const shown = everyone || (companyId && !rows.length) ? [...rows, ...empty] : rows
   return (
     <Board title={BOARD_TITLE} total={month && shown.length} hint={COMPANIES_HINT} controls={controls} className={className}>
-      {(pending || shown.length > 0) && <RunRowHead />}
-      {pending && <RunRowsSkeleton />}
+      {(pending || shown.length > 0) && <RunRowHead money={money} />}
+      {pending && <RunRowsSkeleton money={money} />}
       {month && !shown.length && <p className="px-2 py-4 text-sm text-muted-foreground">{month.due && !companyId ? 'Nobody is on the rolls of these companies.' : `No regular run for ${monthLabel(month.month)}.`}</p>}
       {month && shown.length > 0 && (
         <ul className="divide-y divide-border/50">
           {shown.map((r) => (
             <li key={r.company.id}>
-              <RunRow company={r.company} run={r.run} rolls={r.people} month={month.month} period={month} onCreate={r.canCreate && onCreate ? () => onCreate(r.company.id) : undefined} />
+              <RunRow company={r.company} run={r.run} rolls={r.people} month={month.month} period={month} money={money} onCreate={r.canCreate && onCreate ? () => onCreate(r.company.id) : undefined} />
             </li>
           ))}
         </ul>
@@ -60,10 +61,10 @@ export function CompanyBoard({ month, companyId, pending, controls, onCreate, cl
   )
 }
 
-// Every run of the months on show, of all companies or one - regular, settlements, bonus and supplementary alike - under
+// Every run of the months on show, of all companies or one - regular runs and all the others alike - under
 // a line per pay month, newest first, 25 a page (the whole-year list the page always had). `byMonth`: one company's
 // history - a row a run, named by its pay month, with no lines between.
-export function AllRunsBoard({ data, byMonth, pending, error, page, onPage, empty, controls, className }: { data: List | undefined; byMonth: boolean; pending: boolean; error: unknown; page: number; onPage: (page: number) => void; empty: ReactNode; controls: ReactNode; className?: string }) {
+export function AllRunsBoard({ data, byMonth, pending, error, page, onPage, empty, controls, money, className }: { data: List | undefined; byMonth: boolean; pending: boolean; error: unknown; page: number; onPage: (page: number) => void; empty: ReactNode; controls: ReactNode; money: boolean; className?: string }) {
   const groups: { month: Date; runs: Run[] }[] = []
   for (const r of data?.items ?? []) {
     const last = groups.at(-1)
@@ -73,14 +74,14 @@ export function AllRunsBoard({ data, byMonth, pending, error, page, onPage, empt
   return (
     <Board title={RUNS_TITLE} total={data?.total} hint={RUNS_HINT} controls={controls} className={className}>
       <FormError error={error} />
-      {(pending || !!data?.total) && <RunRowHead byMonth={byMonth} />}
-      {pending && <RunRowsSkeleton months={!byMonth} byMonth={byMonth} />}
+      {(pending || !!data?.total) && <RunRowHead byMonth={byMonth} money={money} />}
+      {pending && <RunRowsSkeleton months={!byMonth} byMonth={byMonth} money={money} />}
       {data?.total === 0 && <div className="px-2 py-4 text-sm text-muted-foreground">{empty}</div>}
       {byMonth && !!data?.items.length && (
         <ul className="divide-y divide-border/50">
           {data.items.map((r) => (
             <li key={r.id}>
-              <RunRow company={r.company} run={r} month={r.payMonth} byMonth />
+              <RunRow company={r.company} run={r} month={r.payMonth} byMonth money={money} />
             </li>
           ))}
         </ul>
@@ -101,7 +102,7 @@ export function AllRunsBoard({ data, byMonth, pending, error, page, onPage, empt
             <ul className="divide-y divide-border/50">
               {runs.map((r) => (
                 <li key={r.id}>
-                  <RunRow company={r.company} run={r} month={month} period={{ from: first.attendanceFrom, to: first.attendanceTo }} />
+                  <RunRow company={r.company} run={r} month={month} period={{ from: first.attendanceFrom, to: first.attendanceTo }} money={money} />
                 </li>
               ))}
             </ul>

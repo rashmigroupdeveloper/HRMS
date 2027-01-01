@@ -69,7 +69,7 @@ type RunSlice = { kind: PayrollRunKind; companyId: number; payMonth: Date; atten
 // it has all the same, e.g. a bonus run sent before they went outside, is not named). The caller found the run with
 // whole-company Payroll scope.
 export async function leftOutOf(run: RunSlice & { id: number }) {
-  if (run.kind === 'SETTLEMENT') return []
+  if (run.kind === 'SETTLEMENT' || run.kind === 'HELD') return []
   const ids = [...(await outsideRepository.outsideIn([run.payMonth])).get(run.payMonth.getTime())!]
   if (!ids.length) return []
   const { from, to } = peopleService.payPeriodOf(run)
@@ -201,14 +201,17 @@ const rebuild = (run: RunSlice & { id: number }, actorId: ActorId, tx: DbClient)
 
 // These months become outside: refused when a run of them already sent or approved has the person, or their final
 // settlement is in them, or a draft has amounts typed for them; the drafts are built again without them. (A bonus or
-// supplementary run holds everyone, paid or not: one already sent counts only with an amount for them.) Returns the drafts built again.
+// supplementary run holds everyone, paid or not: one already sent counts only with an amount for them; a monthly run they were
+// held out of whole did not pay them - 2026-12-31.) Returns the drafts built again.
 async function goOut(employeeId: number, from: Date, to: Date | null, actorId: ActorId, tx: DbClient) {
   for (const { run } of await outsideRepository.listRunsWith(employeeId, from, to, tx)) await payrollRepository.lockRun(run.id, tx)
   // (read again: a run may have been sent while we waited)
   const members = await outsideRepository.listRunsWith(employeeId, from, to, tx)
   const settlement = members.find((m) => m.run.kind === 'SETTLEMENT')
   if (settlement) throw new ORPCError('CONFLICT', { message: `Their final settlement is in ${monthName(settlement.run.payMonth)} - remove it first, or start from a later month` })
-  const sent = members.filter((m) => m.run.status !== 'DRAFT' && (m.run.kind === 'REGULAR' || m._count.inputs > 0)).sort((a, b) => b.run.payMonth.getTime() - a.run.payMonth.getTime())[0]
+  const heldSalaries = members.find((m) => m.run.kind === 'HELD' && m.run.status === 'DRAFT')
+  if (heldSalaries) throw new ORPCError('CONFLICT', { message: `They are in the held-salaries run of ${monthName(heldSalaries.run.payMonth)} - take them out of it first` })
+  const sent = members.filter((m) => m.run.status !== 'DRAFT' && (m.run.kind === 'HELD' || (m.manualHoldReason === null && (m.run.kind === 'REGULAR' || m._count.inputs > 0)))).sort((a, b) => b.run.payMonth.getTime() - a.run.payMonth.getTime())[0]
   if (sent) throw new ORPCError('CONFLICT', { message: `The ${monthName(sent.run.payMonth)} pay run (${sent.run.company.code}) is already sent or approved with them - start from ${monthName(addMonths(sent.run.payMonth, 1))} or later` })
   const drafts = members.filter((m) => m.run.status === 'DRAFT')
   const typed = drafts.find((m) => m._count.inputs > 0)

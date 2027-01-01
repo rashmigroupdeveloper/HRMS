@@ -263,6 +263,10 @@ export async function reserve(id: number, memberId: number, actorId: ActorId, db
         }
     })).count === 1
 }
+// data access: members of one draft run the payroll service found with whole-company Payroll scope
+export async function release(memberIds: number[], actorId: ActorId, db: DbClient) {
+    await db.canteenCharge.updateMany({ where: { payrollRunEmployeeId: { in: memberIds } }, data: { payrollRunEmployeeId: null, ...updatedBy(actorId) } })
+}
 // data access: one authorized payroll company's members; identifies unresolved source rows without exposing amounts in warnings.
 export function pending(companyId: number, employeeIds: number[], until: Date, db: DbClient = prisma) {
     return db.canteenBooking.findMany({

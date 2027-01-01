@@ -110,7 +110,7 @@ export async function currentWarnings(run: Run, db?: DbClient) {
   const offCycle = run.kind === 'BONUS' || run.kind === 'SUPPLEMENTARY'
   const taxYearFrom = taxYearOf(run.payMonth)
   const previousMonth = new Date(Date.UTC(run.payMonth.getUTCFullYear(), run.payMonth.getUTCMonth() - 1, 1))
-  const [people, sources, settings, options, totals, esic, pfWages, previous, runLines, components] = await Promise.all([
+  const [people, members, settings, options, totals, esic, pfWages, previous, runLines, components] = await Promise.all([
     peopleService.payPeopleOf(run.id, offCycle, db),
     calculationRepository.listPaySources(run.id, db),
     statutoryService.loadSettings(db),
@@ -135,6 +135,8 @@ export async function currentWarnings(run: Run, db?: DbClient) {
     const wages = statutoryService.codeWagesOf(lines, componentInfo, share)
     return !wages.missing && wages.addedBack
   }
+  // (whoever HR holds back whole has no pay to look at here - 2026-12-31)
+  const sources = members.filter((s) => s.manualHoldReason === null)
   const ids = sources.map((s) => s.employeeId)
   const [facts, openings, previousNets] = await Promise.all([
     employeesService.listPayrollFacts(ids, to, db),

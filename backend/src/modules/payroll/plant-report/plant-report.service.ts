@@ -321,11 +321,14 @@ async function computeReport(viewer: CurrentUser, input: PlantReportInput) {
     }
   }
 
+  // (someone held out of the monthly run and paid in a run of held salaries counts once - in that run)
+  const paidApart = new Set(people.filter((p) => runById.get(p.payrollRunId)!.kind === 'HELD').map((p) => p.employeeId))
   const items: PersonItem[] = []
   for (const p of people) {
     const last = p.segments[0]
     const placement = last ?? p.employee
     const run = runById.get(p.payrollRunId)!
+    if (run.kind === 'REGULAR' && p.heldFor.includes('MANUAL_HOLD') && paidApart.has(p.employeeId)) continue
     const workingPlant = placement.oumisPost?.plant ?? placement.costCenter?.plant ?? placement.plant
     const groupPlant = input.basis === 'MIS' ? workingPlant : placement.plant
     const dayTotals = daysMap.get(p.payrollRunId)?.get(p.id)

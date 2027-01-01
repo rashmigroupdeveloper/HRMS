@@ -21,7 +21,7 @@
 .pay-figures { display:flex; align-items:end; gap:clamp(1.25rem,3vw,3rem); }
 .pay-figures > li { display:grid; grid-template-columns:auto 1fr; align-items:end; column-gap:.45rem; }
 .pay-figures svg { width:1.125rem; height:1.125rem; margin-bottom:.35rem; }
-.pay-figures strong { font-size:clamp(2.25rem,4vw,3.5rem); font-weight:300; letter-spacing:-.055em; line-height:1; font-variant-numeric:tabular-nums; }
+.pay-figures strong { white-space:nowrap; font-size:clamp(2.25rem,4vw,3.5rem); font-weight:300; letter-spacing:-.055em; line-height:1; font-variant-numeric:tabular-nums; }
 .pay-figures strong small { font-size:.5em; letter-spacing:-.03em; color:var(--muted-foreground); }
 .pay-figures > li > span:last-child { grid-column:1/-1; margin-top:.35rem; font-size:.8125rem; }
 
@@ -72,7 +72,9 @@
   .pay-steps > li:nth-child(4)::before { content:none; }
 }
 @media (max-width:39.99rem) {
-  .pay-figures { justify-content:space-between; gap:.75rem; }
+  .pay-figures { flex-wrap:wrap; justify-content:space-between; gap:.75rem; }
+  /* the net pay is long: a line of its own */
+  .pay-figures > [data-net] { flex-basis:100%; }
   .pay-figures > li > span:last-child { font-size:.75rem; }
   .pay-strip > li { min-width:4.6rem; }
   .pay-strip b { padding-inline:.7rem; }

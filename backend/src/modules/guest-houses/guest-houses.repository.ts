@@ -101,6 +101,11 @@ export function reserve(ids: number[], personId: number, actorId: ActorId, db: D
   })
 }
 
+// data access: members of one draft run the payroll service found with whole-company Payroll scope
+export async function release(memberIds: number[], actorId: ActorId, db: DbClient) {
+  await db.guestHouseCharge.updateMany({ where: { payrollRunEmployeeId: { in: memberIds } }, data: { payrollRunEmployeeId: null, ...updatedBy(actorId) } })
+}
+
 // data access: a single person of a run already authorised by the payroll service.
 export async function componentsForPerson(payrollRunEmployeeId: number, db: DbClient = prisma) {
   const rows = await db.guestHouseCharge.findMany({

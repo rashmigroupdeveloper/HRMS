@@ -17,6 +17,7 @@ import { arrearsRouter } from './arrears/arrears.router.js'
 import { settlementsRouter } from './settlements/settlements.router.js'
 import { varianceRouter } from './variance/variance.router.js'
 import { comparisonRouter } from './comparison/comparison.router.js'
+import { heldRouter } from './held/held.router.js'
 import { monthCloseRouter } from './month-close/month-close.router.js'
 import { plantReportRouter } from './plant-report/plant-report.router.js'
 import { outsideRouter } from './outside/outside.router.js'
@@ -67,6 +68,8 @@ export const payrollRouter = {
   variablePay: variablePayRouter,
   // who is kept out of the pay runs because their payroll is done outside HRMS (2026-12-31, its own area)
   outside: outsideRouter,
+  // salaries HR held back whole: who waits, and paying them in a run of their own (2026-12-31)
+  held: heldRouter,
   // stage 7: a leaver's final settlement - a run of its own
   settlements: settlementsRouter,
 }

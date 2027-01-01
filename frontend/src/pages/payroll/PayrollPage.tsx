@@ -14,6 +14,7 @@ import { Tabs } from '@/components/ui/tabs'
 import { useAccess } from '@/hooks/useAccess'
 import { orpc } from '@/lib/orpc'
 import { cn, errorMessage, todayDay } from '@/lib/utils'
+import { HeldSalaries } from './components/HeldSalaries'
 import { MonthHeadline } from './components/MonthHeadline'
 import { MonthLockSection } from './components/MonthLockSection'
 import { MonthRail } from './components/MonthRail'
@@ -34,16 +35,18 @@ const january = (year: number) => new Date(Date.UTC(year, 0, 1))
 // The Payroll page (redesigned 2026-12-31 - the user: "the ui should not be boring", Crextio as the reference). One pay
 // month on the whole page: its people as a strip with three figures, its six steps on the one charcoal card (the next one
 // lit, with the page's one gold button), the last twelve pay months as capsules to choose from, the companies' runs step
-// by step, and the month's other runs. It opens on the attendance month that ended last, as the role home's payroll card.
+// by step, the salaries held back and still to pay (while there are any), and the month's other runs. It opens on the attendance month that ended last, as the role home's payroll card.
 // The board also lists every run of the months on show (`?month=all`), and does so by itself for a year (`?year=2026`) or
 // one company (`?company=3`) - a company's whole history on one list; the rest of the page is then that company's alone. Two tabs (the user, 2026-12-18): the runs, and
 // "Attendance lock" (`?tab=lock`; its count: months over and not locked); with access to only one there is no tab bar.
-// The queries each wait for their own access, so no skeleton waits forever. Counts and states only: amounts stay on the
-// run's page.
+// The queries each wait for their own access, so no skeleton waits forever. Of the amounts it shows only
+// the net pay, to someone who may see salaries (the user, 2026-12-31); the rest stays on the run's page.
 export function PayrollPage() {
   const { ready, can, coversGroup } = useAccess()
   const payroll = ready && can('PAYROLL')
   const runsShown = !ready || can('PAYROLL')
+  // net pay is a salary figure (the user, 2026-12-31)
+  const money = ready && can('SALARY')
   const lockShown = ready && can('PAYROLL_MONTH_LOCK')
   const [params, setParams] = useSearchParams()
   // the open tab: the lock when asked for (or when it is all this person has), else the runs
@@ -88,12 +91,12 @@ export function PayrollPage() {
     change({ year: back ? null : String(to), month: back ? 'all' : null, page: null })
   }
 
-  const { month, companies, others, error, retry, peek } = usePayMonth(focus, due, company, payroll)
+  const { month, companies, totals, error, retry, peek } = usePayMonth(focus, due, company, payroll)
   // the month to pay now stays on the rail whichever month is chosen (the same month = the same requests)
   const { month: dueMonth } = usePayMonth(due, due, company, payroll)
   const range = shown ?? { from: january(runningYear), to: addMonths(january(runningYear), 11) }
   const rail = useQuery({ ...orpc.payroll.list.queryOptions({ input: { ...range, companyId: company, pageSize: 1 } }), enabled: payroll && !!shown && valid })
-  const every = useQuery({ ...orpc.payroll.list.queryOptions({ input: { ...range, companyId: company, page, pageSize: RUNS_PAGE } }), enabled: payroll && !!shown && everyRun })
+  const every = useQuery({ ...orpc.payroll.list.queryOptions({ input: { ...range, companyId: company, withNet: true, page, pageSize: RUNS_PAGE } }), enabled: payroll && !!shown && everyRun })
   // the lock tab's count and when the month may be locked - the same reading as the lock section's (one request)
   const lockYear = due?.getUTCFullYear() ?? runningYear
   const seesLock = lockShown && coversGroup('PAYROLL_MONTH_LOCK', 'READ')
@@ -176,7 +179,7 @@ export function PayrollPage() {
             )}
           </div>
         </div>
-        {tab === 'runs' && !noCompany && (month ? <MonthHeadline key={month.month.getTime()} month={month} others={others} /> : pending && <MonthHeadlineSkeleton />)}
+        {tab === 'runs' && !noCompany && (month ? <MonthHeadline key={month.month.getTime()} month={month} totals={totals} money={money} /> : pending && <MonthHeadlineSkeleton money={money} />)}
       </header>
       {tab === 'lock' && <MonthLockSection key={lockYear} initialYear={lockYear} />}
       {tab === 'runs' && noCompany && (
@@ -218,7 +221,8 @@ export function PayrollPage() {
               ) : (
                 pending && <MonthStepsSkeleton />
               )}
-              {focus && !everyRun && runsShown && <OtherRuns key={`${focus.getTime()}-${company}`} month={focus} companyId={company} enabled={payroll} onSettle={canCreate ? () => setSettling(true) : undefined} className="order-last xl:order-none" />}
+              {runsShown && <HeldSalaries companyId={company} enabled={payroll} />}
+              {focus && !everyRun && runsShown && <OtherRuns key={`${focus.getTime()}-${company}`} month={focus} companyId={company} enabled={payroll} money={money} onSettle={canCreate ? () => setSettling(true) : undefined} className="order-last xl:order-none" />}
             </div>
             <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
               {runsShown && (
@@ -257,6 +261,7 @@ export function PayrollPage() {
                   page={page}
                   onPage={(next) => change({ page: next > 1 ? String(next) : null })}
                   controls={view}
+                  money={money}
                   empty={
                     <>
                       No runs{company ? ` for ${companies?.find((c) => c.id === company)?.code ?? 'this company'}` : ''} in these months.
@@ -269,7 +274,7 @@ export function PayrollPage() {
                   }
                 />
               ) : (
-                (month || pending) && <CompanyBoard month={month} companyId={company} pending={pending} controls={view} onCreate={create} />
+                (month || pending) && <CompanyBoard month={month} companyId={company} pending={pending} controls={view} money={money} onCreate={create} />
               )}
             </div>
           </div>
