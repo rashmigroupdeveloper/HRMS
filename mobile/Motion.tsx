@@ -11,6 +11,7 @@ import {
 } from 'react'
 import {
   AccessibilityInfo,
+  LayoutAnimation,
   StyleSheet,
   Text,
   View,
@@ -26,6 +27,8 @@ import {
 import { Check, ChevronDown } from 'lucide-react-native'
 import { fonts, ink, paper, tints, type Tint } from './theme'
 import * as Haptics from 'expo-haptics'
+
+export const touchSize = Platform.OS === 'android' ? 48 : 44
 
 const Reduced = createContext(false)
 export function useReduced() {
@@ -428,7 +431,7 @@ export function Tap({
         accessibilityState={{ selected, expanded, disabled }}
         style={({ pressed }) => ({ opacity: reduced && pressed ? 0.7 : 1 })}
         onPressIn={reduced ? undefined : press}
-        onPressOut={release}
+        onPressOut={reduced ? undefined : release}
         onPress={() => {
           if (haptic) feedback(label.startsWith('Confirm demo Punch'))
           onPress()
@@ -487,6 +490,8 @@ export function Unfold({
   const reduced = useReduced()
   const [rest, settle] = useState<boolean | undefined>(open)
   const [height, measure] = useState(0)
+  const [expanded, expand] = useState(open)
+  const native = Platform.OS !== 'web'
   const progress = useRef(new Animated.Value(open ? 1 : 0)).current
   const shown = useRef(children)
   if (open) shown.current = children
@@ -496,6 +501,7 @@ export function Unfold({
   useLayoutEffect(() => {
     if (rest === open || (open && !measured && !reduced)) return
     const done = () => {
+      expand(open)
       settle(open)
       if (!open) {
         measure(0)
@@ -507,12 +513,20 @@ export function Unfold({
       done()
       return
     }
+    const duration = open ? 310 : 230
+    // The standard native Animated driver cannot interpolate height. Let Fabric move
+    // the surrounding rows in one layout commit and use the fade to track completion.
+    if (native) {
+      LayoutAnimation.configureNext({ duration, update: { type: 'easeInEaseOut' } })
+      expand(open)
+    }
     settle(undefined)
     const motion = Animated.timing(progress, {
       toValue: open ? 1 : 0,
-      duration: open ? 310 : 230,
+      duration,
       easing: pushEase,
-      useNativeDriver: false,
+      isInteraction: false,
+      useNativeDriver: native,
     })
     motion.start(({ finished }) => finished && done())
     return () => motion.stop()
@@ -527,8 +541,8 @@ export function Unfold({
       style={
         moving && {
           overflow: 'hidden',
-          height: Animated.multiply(progress, height),
-          marginTop: progress.interpolate({ inputRange: [0, 1], outputRange: [-gap, 0] }),
+          height: native ? (expanded ? height : 0) : Animated.multiply(progress, height),
+          marginTop: native ? (expanded ? 0 : -gap) : progress.interpolate({ inputRange: [0, 1], outputRange: [-gap, 0] }),
           opacity: progress,
         }
       }
@@ -889,12 +903,14 @@ export function useScrub(count: number, index: number, select: (i: number) => vo
   const ref = useRef<React.ComponentRef<typeof View>>(null)
   const left = useRef(0)
   const active = useRef<number | null>(null)
+  const [dragging, drag] = useState(false)
   const settle = () => {
     if (reduced) position.setValue(index)
     else Animated.timing(position, { ...tabTiming, duration: 190, toValue: index }).start()
   }
   useLayoutEffect(() => {
     active.current = null
+    drag(false)
     settle()
   }, [index, width, reduced, count])
   function track(x: number) {
@@ -907,6 +923,7 @@ export function useScrub(count: number, index: number, select: (i: number) => vo
   function end(cancel = false) {
     const value = active.current
     active.current = null
+    drag(false)
     if (cancel || value === null || value === index) settle()
     else select(value)
   }
@@ -920,11 +937,13 @@ export function useScrub(count: number, index: number, select: (i: number) => vo
         Math.abs(g.dx) > 6 &&
         Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
       onPanResponderGrant: (_, g) => {
+        drag(true)
         active.current = handlers.current.index
         handlers.current.track(g.moveX)
       },
       onPanResponderMove: (_, g) => {
-        if (active.current !== null) handlers.current.track(g.moveX)
+        if (g.numberActiveTouches !== 1) handlers.current.end(true)
+        else if (active.current !== null) handlers.current.track(g.moveX)
       },
       onPanResponderRelease: () => handlers.current.end(),
       onPanResponderTerminate: () => handlers.current.end(true),
@@ -936,6 +955,7 @@ export function useScrub(count: number, index: number, select: (i: number) => vo
     })
   return {
     position,
+    dragging,
     width,
     bind: {
       ...pan.panHandlers,

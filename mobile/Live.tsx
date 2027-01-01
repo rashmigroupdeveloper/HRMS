@@ -6,6 +6,7 @@ import {
   AppState,
   Platform,
   Modal,
+  ScrollView,
   Text,
   View,
 } from 'react-native'
@@ -134,10 +135,10 @@ export function Bar({width=90,height=15,dark=false}:{width?:number;height?:numbe
 }
 export function Loading({ error, retry,screen,tint }: { error?: string; retry: () => void;screen:'Home'|'Team'|'Attendance';tint:Tint }) {
   const scroll=useRef(new Animated.Value(0)).current
-  const {wide,short,top,gutter,hero,overlap,columns}=useHomeLayout()
+  const {wide,short,cover,top,gutter,hero,overlap,columns}=useHomeLayout()
   if(error)return <View style={s.card}><Text style={s.body}>{error}</Text><Button name="Retry" run={retry}/></View>
   const home=screen==='Home'
-  const week=<View style={s.card}>{home?<Text style={s.title}>This week</Text>:<View style={{alignSelf:'center'}}><Bar width={140} height={24}/></View>}
+  const week=<View style={[s.card,home&&{minHeight:179,justifyContent:'space-between'}]}>{home?<Text style={s.title}>This week</Text>:<View style={{alignSelf:'center'}}><Bar width={140} height={24}/></View>}
     <View style={s.row}>{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(name=><View key={name} style={{alignItems:'center',gap:16}}><Text style={s.label}>{name}</Text>{Array.from({length:home?1:5},(_,i)=><Bar key={i} width={22} height={24}/>)}</View>)}</View>
     {home&&<Bar width={135}/>}
   </View>
@@ -145,18 +146,19 @@ export function Loading({ error, retry,screen,tint }: { error?: string; retry: (
     <View style={{height:hero,paddingTop:top+5,paddingLeft:gutter.left,paddingRight:gutter.right,overflow:'hidden'}}>
       <Sky tint={tint} scroll={scroll} active/>
       <View style={{height:44,justifyContent:'center'}}><Text style={s.title}>RashmiOne</Text></View>
-      {short?<View style={{height:44,marginTop:-44,marginLeft:172,justifyContent:'center',gap:6}}><Bar width={110} height={12}/><Bar width={190} height={20}/></View>:
+      {cover?<View style={{paddingTop:5}}><Bar width={170} height={19}/></View>:short?<View style={{height:44,marginTop:-44,marginLeft:172,justifyContent:'center',gap:6}}><Bar width={110} height={12}/><Bar width={190} height={20}/></View>:
         <View style={{gap:15,paddingHorizontal:4,paddingTop:14}}><Bar width={130}/><Bar width={195} height={33}/><Bar width={165} height={43}/></View>}
     </View>
     <View style={[{paddingLeft:gutter.left,paddingRight:gutter.right,marginTop:-overlap,gap:14},wide&&{flexDirection:'row',alignItems:'flex-start',gap:FOLD}]}>
       <View style={[{gap:14},wide&&{width:columns[0]}]}>
-        <View style={[s.card,{backgroundColor:ink}]}><Text style={[s.body,{color:'white'}]}>Attendance</Text>
+        <View style={[s.card,{backgroundColor:ink,minHeight:179}]}><Text style={[s.body,{color:'white'}]}>Attendance</Text>
           <View style={s.row}>{['Punch In','Punch Out'].map(name=><View key={name} style={{flex:1,gap:8}}><Text style={[s.label,{color:paper}]}>{name}</Text><Bar dark height={36}/></View>)}</View></View>
+        <View style={[s.card,{minHeight:58,justifyContent:'center'}]}><Bar width={120}/></View>
         <View style={s.row}>{['Leave','Payslips','Attendance','Documents'].map(name=><View key={name} style={{flex:1,alignItems:'center',gap:6}}><Bar width={52} height={52}/><Text style={s.label}>{name}</Text></View>)}</View>
       </View>
       <View style={[{gap:14},wide&&{width:columns[1]}]}>
         {week}
-        <View style={s.row}>{['Leave left','Latest pay'].map(label=><View key={label} style={[s.card,{flex:1}]}><Text style={s.body}>{label}</Text><Bar height={25}/><Bar/></View>)}</View>
+        <View style={s.row}>{['Leave left','Latest pay'].map(label=><View key={label} style={[s.card,{flex:1,minHeight:wide?150:130}]}><Text style={s.body}>{label}</Text><Bar height={25}/><Bar/></View>)}</View>
       </View>
     </View>
   </View>
@@ -339,12 +341,12 @@ function Session({ me, exit, Home }: Shared & { me: Me; exit: (why?: string) => 
     {paused&&!busy&&!error&&!confirm&&tracked?.session&&<View style={[s.card,{position:'absolute',bottom:bottom+75,left:side.left,right:side.right}]}><Text style={s.title}>Route recording is paused</Text><Text style={s.body}>You are on tracked duty, but this phone is not recording your route.</Text><Button name="Resume recording" run={resume}/><Button name="Not now" color={paper} run={()=>pause(false)}/></View>}
     {confirm&&button&&<Modal transparent animationType="fade" onRequestClose={()=>ask(false)}>
     <View style={{flex:1,backgroundColor:'#15161365',justifyContent:'flex-end',alignItems:'center',paddingBottom:bottom+12,...sheet.side}}>
-    <View style={[s.card,{width:'100%',maxWidth:540}]}><Text style={s.title}>{tracked?(direction==='IN'?'Start tracked duty?':'End tracked duty?'):`${button} at ${o?.mobileSite?.name}?`}</Text>
+    <ScrollView style={{width:'100%',maxWidth:540,flexGrow:0,maxHeight:sheet.tallest-bottom-12}} contentContainerStyle={s.card}><Text style={s.title}>{tracked?(direction==='IN'?'Start tracked duty?':'End tracked duty?'):`${button} at ${o?.mobileSite?.name}?`}</Text>
       <Text style={s.body}>{!tracked?'This shares your location and records a real punch if accepted.':direction==='IN'?
         'From Punch In to Punch Out, RashmiOne collects your location to record your duty route, even when the app is closed or not in use. A notification or location sign shows while it records.':
         'This records a real punch with your location, and stops recording your route.'}</Text>
       {tracked&&direction==='IN'&&<Text style={s.label}>HR, your reporting managers and you may see the route. It is deleted after 90 days. Recording stops when you punch out, or 16 hours after Punch In. Signing out pauses it.</Text>}
-      <Button name={'Confirm '+button} run={punch}/><Button name="Cancel" color={paper} run={()=>ask(false)}/></View></View></Modal>}
+      <Button name={'Confirm '+button} run={punch}/><Button name="Cancel" color={paper} run={()=>ask(false)}/></ScrollView></View></Modal>}
   </>
   return <>
     {data?<Home signIn={leave} live={{...data,foreground:active,resumeJoining,refresh,button:busy||confirm?null:button,ask:()=>{fail('');ask(true)},notice}}/>:

@@ -1,5 +1,6 @@
 import { addHingeListener, getHinge, type Hinge } from 'expo-hinge'
-import { useEffect, useState } from 'react'
+import { useReduced } from './Motion'
+import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from 'react'
 import { LayoutAnimation, Platform, useWindowDimensions, type Animated } from 'react-native'
 
 // The hinge moves the scenery and says when the phone stands half open. How wide a page is comes from the window alone:
@@ -41,26 +42,34 @@ export function followHinge(fold: Animated.Value, rest: () => void) {
 }
 export const isHalfOpen = () => half(getHinge())
 
-// `hinged`: this phone folds, so nothing may lie across its middle. `laptop`: it stands half open with the fold running
-// across the screen, the upper half facing the person and the lower half lying on the table.
+// Only the scenery needs continuous angles. Share one status subscription across
+// the page, dialogs and sheets, and schedule a single transition per change.
+const Posture = createContext<Hinge['status'] | null>(null)
+export function PostureProvider({ children }: { children: ReactNode }) {
+  const reduced = useReduced()
+  const [status, set] = useState(() => getHinge()?.status ?? null)
+  useEffect(() => {
+    let previous = status
+    const read = (hinge: Hinge | null) => {
+      const next = hinge?.status ?? null
+      if (next === previous) return
+      if (!reduced && (previous === 'partiallyOpen') !== half(hinge) && Platform.OS !== 'web')
+        LayoutAnimation.configureNext(LayoutAnimation.create(260, 'easeInEaseOut', 'opacity'))
+      previous = next
+      set(next)
+    }
+    const listener = addHingeListener((event) => read(event.hinge))
+    read(getHinge())
+    return () => listener.remove()
+  }, [reduced])
+  return createElement(Posture.Provider, { value: status }, children)
+}
+
 export function usePosture() {
   const { width, height } = useWindowDimensions()
-  const [{ hinged, bent }, set] = useState(() => ({ hinged: !!getHinge(), bent: isHalfOpen() }))
-  useEffect(() => {
-    const read = (hinge: Hinge | null) =>
-      set((old) => {
-        const next = { hinged: !!hinge, bent: half(hinge) }
-        if (old.hinged === next.hinged && old.bent === next.bent) return old
-        if (old.bent !== next.bent && Platform.OS !== 'web')
-          LayoutAnimation.configureNext(LayoutAnimation.create(260, 'easeInEaseOut', 'opacity'))
-        return next
-      })
-    read(getHinge())
-    const listener = addHingeListener((event) => read(event.hinge))
-    return () => listener.remove()
-  }, [])
-  // An upright iPhone Duo and every flip phone fold across. A tall Android book phone folds down its middle instead, which
-  // two columns already allow for, and the system does not say which way a wide one is turned.
+  const status = useContext(Posture)
+  // Android also reports the angle on the cover. Only a spanning window has a known folding state.
+  const spanning = status === 'partiallyOpen' || status === 'fullyOpen'
   const across = height > width && (Platform.OS === 'ios' || width < 600)
-  return { hinged, laptop: bent && across }
+  return { book: spanning && !across, laptop: status === 'partiallyOpen' && across }
 }

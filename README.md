@@ -62,7 +62,10 @@ opens the first request to review, and the next one after a decision; Documents 
 under the applications. Only a phone on its side has its tab bar on the right edge. Folding or unfolding keeps the open item and typed text: a page must keep one component tree for both sizes (`Leaves` with or without `left`). Each colour tint is a pop-up landscape: `mobile/Scenery.tsx` draws
 the nine worlds, `mobile/Sky.tsx` shows and folds them. Moving parts are an `Actor` with one kind of `move`; they use transforms and
 opacity only and stand still with reduced motion. A phone sees only the middle of a world (x 337 to 863). One value (`fold`: 0 closed, 0.5 standing book, 1 panorama)
-drives the opening, the tap and any later hinge. Rotation needs a new native build (`orientation` in `app.json`).
+drives opening, tapping and the hinge angle when available. The app shares one posture subscription across pages.
+On wide book screens, sheets stay beside the centre crease even when large text collapses the page to one column.
+In tabletop mode, sheets stay below the fold. The fold direction is inferred from the window and platform because
+the hinge module supplies angle and status only. Rotation needs a new native build (`orientation` in `app.json`).
 
 The RashmiOne monogram is drawn in `frontend/public/favicon.svg`. The PNGs referenced in `mobile/app.json` carry
 the same mark into the app header, Expo web preview and iOS and Android launchers. Android uses separate transparent
@@ -164,13 +167,14 @@ draft and Reset restores the default choices in the editor. More shows pinned se
 them searchable. Former employees retain only their allowed destinations. A service opened from More
 returns to More. A service pinned to Home opens directly and returns to its shortcut.
 
-Slide across the week on Home to preview a day. Slide or tap segmented controls to change views.
+Slide along a row of dates on Home to preview a day. The week splits into two rows if seven touch targets cannot fit.
+On wide screens, shortcut editing and colour settings share a row below both columns. Slide or tap segmented controls to change views.
 When a shift schedule is available, tap the schedule bar to toggle hours and time until the scheduled
 start or end. This uses the device clock and the scheduled instants, separately from attendance records.
 Home shortcuts, weekly date strip link, attendance header and leave and pay summaries expand from their
-measured positions. The system Reduce Motion setting turns the shared page transitions into fades or immediate
+measured positions. System Reduce Motion or the app’s quiet-motion preference turns the shared page transitions into fades or immediate
 changes and pauses ambient motion. Everything that moves on a page comes from `mobile/Motion.tsx`: `Rise` (rows arrive in turn), `Unfold`
-(a panel opens by height), `Roll` (a figure changes), `Turn`, `Fill`, `Pop`, and `Done` for a finished action. `Done` is only for
+(native layout transition and opacity on phones, animated height in the web preview), `Roll` (a figure changes), `Turn`, `Fill`, `Pop`, and `Done` for a finished action. `Done` is only for
 success: a letter saved but not e-mailed stays a plain alert.
 
 My Day opens the shift, approvals, next holiday in the current attendance cycle, break planner and help centre.

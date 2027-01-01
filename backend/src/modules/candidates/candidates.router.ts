@@ -39,7 +39,9 @@ export const candidatesRouter = {
     masters: atsBridgeProcedure.input(atsMastersInput).handler(({ input }) => atsMasters(input)),
     vacancy: atsBridgeProcedure.input(atsVacancyInput).handler(({ input }) => registerAtsVacancy(input)),
     draft: atsBridgeProcedure.input(atsDraftInput).handler(({ input }) => candidatesService.acceptAtsDraft(input)),
-    progress: atsBridgeProcedure.input(atsProgressInput).handler(({ input }) => candidatesService.getAtsProgress(input.selectionId)),
+    progress: atsBridgeProcedure.input(atsProgressInput).handler(async ({ input }) => 'selectionId' in input
+      ? candidatesService.getAtsProgress(input.selectionId)
+      : candidatesService.getAtsVacancyProgress(input.approvedPositionId, input.approvalReference)),
   },
   intakeDrafts: intakeDraftsRouter,
   approvedPositions: approvedPositionsRouter,

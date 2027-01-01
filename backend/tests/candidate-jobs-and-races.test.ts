@@ -19,7 +19,7 @@ import { userWith } from './helpers/users.js'
 
 // every e-mail "goes out" (no real mail server) - so the steps after it run
 const sendMail = vi.hoisted(() => vi.fn(async () => 'SENT' as const))
-vi.mock('#core/mail/mailer', () => ({ sendMail }))
+vi.mock('#core/mail/mailer', () => ({ sendMail, registerAfterSent: vi.fn() }))
 
 // what the test makes happen between the steps of the code under test
 const hooks = vi.hoisted(() => ({
@@ -62,17 +62,6 @@ vi.mock('../src/modules/employee-letters/employee-letters.repository.js', async 
     },
   }
 })
-vi.mock('../src/modules/candidates/offer-letters/offer-letters.repository.js', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../src/modules/candidates/offer-letters/offer-letters.repository.js')>()
-  return {
-    ...original,
-    update: async (...args: Parameters<typeof original.update>) => {
-      if (hooks.failAfterSave && 'emailedAt' in args[1]) throw new Error('test: recording the e-mail failed')
-      return original.update(...args)
-    },
-  }
-})
-
 describe('candidates: jobs and changes at the same moment (2026-11-23 review)', () => {
   const admin = userWith({ id: 0, employeeCode: 'SYSTEM' }, [], { isSuperAdmin: true })
   const day = 86_400_000
@@ -219,8 +208,11 @@ describe('candidates: jobs and changes at the same moment (2026-11-23 review)', 
     const approval = await prisma.approvalRequest.create({data:{feature:'HIRING',kinds:['HIRING'],candidateId:candidate.id,requestedById:0,status:'APPROVED',summary:'Synthetic retention fixture',...createdBy(0),steps:{create:[1,2,3,4].map(stepNo=>({stepNo,approverType:stepNo===1?'REPORTING_MANAGER':stepNo===2?'HOD':'ROLE',status:'APPROVED',decidedAt:new Date(),decidedById:stepNo, ...createdBy(0)}))}}})
     await prisma.recruitmentApproval.create({data:{candidateId:candidate.id,revision:1,termsHash:approvalTermsHash(await candidatesService.getCandidate(candidate.id)),managerId:1,hodId:1,requestId:approval.id,...createdBy(0)}})
 
-    hooks.failAfterSave = true
-    await expect(offerLettersService.sendOffer(candidate.id, template.id, admin)).rejects.toThrow('recording the e-mail failed')
+    // Delivery now reports the error alongside the saved letter.
+    sendMail.mockRejectedValueOnce(new Error('test: mail unavailable'))
+    const result = await offerLettersService.sendOffer(candidate.id, template.id, admin)
+    expect(result.emailedTo).toBeNull()
+    expect(result.emailError).toContain('mail unavailable')
     const saved = await prisma.offerLetter.findFirstOrThrow({ where: { candidateId: candidate.id }, select: { storageKey: true, sha256: true } })
     const file = await readStoredFile(saved.storageKey)
     expect(createHash('sha256').update(file).digest('hex')).toBe(saved.sha256)

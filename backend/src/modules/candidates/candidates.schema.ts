@@ -215,7 +215,8 @@ const atsCandidateTerms = createCandidateInput.pick({
   hiringReason: true, replacementEmployeeCode: true, companyId: true, plantId: true, departmentId: true,
   workLocationId: true, positionId: true, designationId: true, gradeId: true, joiningType: true,
   employmentType: true, workforceCategory: true, annualCtc: true, ctcCurrency: true,
-}).extend({ proposedJoiningDate: atsCalendarDate, contractEndDate: atsCalendarDate.optional(), trainingMonths: trainingMonthsSchema.optional() })
+  totalExperienceYears: true, lastCompany: true, existingAnnualCtc: true, finalInterviewer: true, recruiterName: true,
+}).extend({ dateOfBirth: atsCalendarDate.pipe(birthDateSchema).optional(), proposedJoiningDate: atsCalendarDate, contractEndDate: atsCalendarDate.optional(), trainingMonths: trainingMonthsSchema.optional() })
   .strict()
 
 export const atsDraftInput = z.strictObject({
@@ -223,4 +224,7 @@ export const atsDraftInput = z.strictObject({
   approvalReference: z.string().trim().min(1).max(150),
   terms: atsCandidateTerms,
 })
-export const atsProgressInput = z.strictObject({ selectionId: z.uuid() })
+export const atsProgressInput = z.union([
+  z.strictObject({ selectionId: z.uuid() }),
+  z.strictObject({ approvedPositionId: idSchema, approvalReference: z.string().regex(/^ATS-[0-9a-f-]{36}$/) }),
+])

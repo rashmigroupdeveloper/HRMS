@@ -4,7 +4,7 @@ import { useHomeLayout } from './layout'
 import { Easing, Animated, useWindowDimensions, StyleSheet, Text, View } from 'react-native'
 import { ArrowUpRight, LogIn, LogOut } from 'lucide-react-native'
 import { fonts, ink } from './theme'
-import { useFloat, Rise, Tap, useReduced } from './Motion'
+import { useFloat, Rise, touchSize, Tap, useReduced } from './Motion'
 import { action, time, span, scheduledStart, scheduledEnd, sampleNow, type Day } from './attendance'
 
 type Schedule = { from: number; to: number; start: string; end: string }
@@ -40,7 +40,7 @@ function ShiftTrack({ plan, accent, active }: { plan: Schedule; accent: string; 
         : 'Schedule ended'
   return (
     <Tap label={remaining ? 'Show scheduled hours' : 'Show shift countdown'} onPress={() => toggle(!remaining)}>
-      <View style={{ gap: 6, minHeight: 42, justifyContent: 'center' }}>
+      <View style={{ gap: 6, minHeight: touchSize, justifyContent: 'center' }}>
         <View style={s.line}>
           <Text style={[s.small, { fontSize: 12 }]}>Scheduled shift</Text>
           <Rise key={String(remaining)}>
@@ -197,7 +197,7 @@ export function PunchTimes({
   return (
     <View style={s.surface}>
       <Tap label="Today’s attendance details" onPress={details}>
-        <View style={[s.line, { minHeight: 42 }]}>
+        <View style={[s.line, { minHeight: touchSize }]}>
           <View style={[s.live, { flex: 1 }]}>
             <Animated.View
               style={{
@@ -292,5 +292,5 @@ const s = StyleSheet.create({
     lineHeight: 40,
     fontVariant: ['tabular-nums'],
   },
-  button: { borderRadius: 28, flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 46 },
+  button: { borderRadius: 28, flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: Math.max(46, touchSize) },
 })

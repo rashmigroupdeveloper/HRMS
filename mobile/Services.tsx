@@ -7,7 +7,7 @@ import { rpc, openWeb } from './hrms'
 import { type LiveData, dateText, words, useRead } from './Live'
 import { ui as s, Panorama } from './Workspace'
 import { type Tint, tints, ink, paper } from './theme'
-import { Rise, Tap, PrivateText, Unfold } from './Motion'
+import { Rise, touchSize, Tap, PrivateText, Unfold } from './Motion'
 import { loadOrg, orgOf } from './Reporting'
 
 import { groups, type Service } from './Shortcuts'
@@ -121,7 +121,7 @@ export function Services({
               <View
                 style={[
                   s.inline,
-                  { minHeight: 38, paddingHorizontal: 14, borderRadius: 22, backgroundColor: soft },
+                  { minHeight: touchSize, paddingHorizontal: 14, borderRadius: 22, backgroundColor: soft },
                 ]}
               >
                 <Text style={[s.body, { color: deep }]}>{draft ? 'Cancel' : 'Edit'}</Text>

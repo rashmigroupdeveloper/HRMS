@@ -1027,7 +1027,7 @@ export function TimeRequest({
   const [error, warn] = useState('')
   const [accent, soft] = tints[tint]
   const { bottom, top } = useSafeAreaInsets()
-  const { side } = useSheet(600)
+  const { side, tallest } = useSheet(600)
   const valid = /^([01]\d|2[0-3]):[0-5]\d$/
   const minutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3))
   const diff = minutes(end) - minutes(start)
@@ -1141,7 +1141,7 @@ export function TimeRequest({
         style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#15161365', paddingTop: top + 12, ...side }}
       >
         <ScrollView
-          style={{ flexGrow: 0, backgroundColor: 'white', borderTopLeftRadius: 28, borderTopRightRadius: 28 }}
+          style={{ maxHeight: tallest, flexGrow: 0, backgroundColor: 'white', borderTopLeftRadius: 28, borderTopRightRadius: 28 }}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: 20, paddingBottom: bottom + 22, gap: 15 }}
         >

@@ -164,8 +164,8 @@ const PlaneView = memo(function PlaneView({
       transform: [
         { perspective: 1100 },
         { translateX: Animated.multiply(drag, 0.35 + depth * 1.5) },
-        { translateY: Animated.add(parallax, Animated.multiply(book, -away * view.height * 0.2)) },
-        { scale: Animated.subtract(1, Animated.multiply(book, away * 0.13)) },
+        { translateY: Animated.multiply(parallax, Animated.subtract(1, book)) },
+        { scale: Animated.subtract(1, Animated.multiply(book, 0.12 + away * 0.085)) },
         {
           rotateX: up.interpolate({
             inputRange: [begin, begin + 0.58],
@@ -193,15 +193,26 @@ const PlaneView = memo(function PlaneView({
   )
 })
 
+// Perspective shortens the page on wide, shallow windows. Keep the point
+// where the landscape meets the paper fixed at 60% of the sheet depth.
+const pageDepth = (width: number, height: number) => Math.min(width * 0.305, height * 0.45)
 const leaf = 'M600 40C500 14 330 18 176 34L44 246C250 222 470 232 600 276Z'
 // The open book lies on the table. Each half turns on the spine.
 function Pages({ width, height, up, book, world, tint }: { width: number; height: number; world: World; tint: Tint } & Pick<Lift, 'up' | 'book'>) {
   const wide = width * 1.22,
     tall = wide * (300 / 1200)
   const [shore, deep] = world.ground
+  const [left, right] = useMemo(() => {
+    if (!world.banks) return [440, 760]
+    const view = windowOf(width, height)
+    const banks = world.banks(view.top + height / view.unit)
+    // The near shore is the penultimate plane. Project its edges into the page viewBox.
+    const scale = 1 - 0.12 - 0.085 / (world.planes.length - 1)
+    return banks.map((x) => 600 + ((x - WORLD.width / 2) * view.unit * scale * 1200) / wide)
+  }, [world, width, height, wide])
   return (
     <Animated.View
-      style={{ position: 'absolute', left: (width - wide) / 2, top: height - tall * 0.6, width: wide, height: tall, opacity: book.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] }) }}
+      style={{ position: 'absolute', left: (width - wide) / 2, top: height - tall * 0.6, width: wide, height: tall, transformOrigin: '50% 60%', transform: [{ scaleY: pageDepth(width, height) / tall }], opacity: book.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] }) }}
     >
       {[1, -1].map((side) => (
         <Animated.View
@@ -247,7 +258,7 @@ function Pages({ width, height, up, book, world, tint }: { width: number; height
         <Svg width={wide} height={tall} viewBox="0 0 1200 300">
           <Defs>
             <LinearGradient id={'spill' + tint} x1="0%" x2="0%" y1="0%" y2="100%">
-              <Stop offset={0.3} stopColor={shore} />
+              <Stop offset={0.3} stopColor={tint === 'Marigold' ? deep : shore} />
               <Stop offset={1} stopColor={deep} />
             </LinearGradient>
           </Defs>
@@ -255,8 +266,8 @@ function Pages({ width, height, up, book, world, tint }: { width: number; height
           <Ellipse cx={600} cy={180} rx={440} ry={34} fill="#3A1F0C" opacity={0.2} />
           {world.water ? (
             <>
-              <Path d="M250 92C330 150 380 204 470 214C540 222 520 244 610 247C716 250 700 226 780 215C868 203 860 150 950 92Z" fill={`url(#spill${tint})`} stroke="#FFFDF0" strokeWidth={3} />
-              <Path d="M520 196h90M640 206h70M560 220h120M590 233h52M690 192h60M450 188h40" stroke="#FFF" strokeOpacity={0.8} strokeWidth={2.4} strokeLinecap="round" />
+              <Path d={`M${left} 176C${left} 195 455 202 487 220Q600 268 713 220C745 202 ${right} 195 ${right} 176Z`} fill={`url(#spill${tint})`} stroke="#FFFDF0" strokeWidth={3} />
+              <Path d="M512 192h80M628 203h54M547 217h98M590 232h42M450 188h40" stroke="#FFF" strokeOpacity={0.8} strokeWidth={2.4} strokeLinecap="round" />
             </>
           ) : (
             <Path d="M190 100C230 180 330 196 420 206C520 216 560 224 620 222C740 218 800 206 890 198C960 190 990 160 1010 100Z" fill={`url(#spill${tint})`} stroke="#FFFDF0" strokeOpacity={0.8} strokeWidth={2} />
@@ -316,12 +327,12 @@ export const Sky = memo(function Sky({ tint, active, scroll, drag = none, fold =
   const { book, up } = lift
   // How far the standing book shrinks and rises so its pages stay clear of the cards below.
   const pose = useMemo(() => {
-    const { width = 0 } = size ?? {}
+    const { width = 0, height = 0 } = size ?? {}
     const wide = width >= 600
-    const scale = wide ? 0.56 : 0.66
-    // On a wide screen it also stands to the right of the greeting.
-    const aside = wide ? Math.max(width * 0.07, Math.min(width * 0.21, 280 - width * 0.22)) : 0
-    return { shrink: 1 - scale, lift: 60 + width * 0.122 * scale, aside }
+    // The spine stays at the window centre throughout the gesture. Leave the
+    // greeting clear by sizing the spread, without translating the hinge.
+    const scale = wide ? Math.min(0.56, 660 / width) : 0.66
+    return { shrink: 1 - scale, lift: (wide ? 78 : 72) + pageDepth(width, height) * 0.4 * scale }
   }, [size])
   return (
     <View
@@ -350,7 +361,6 @@ export const Sky = memo(function Sky({ tint, active, scroll, drag = none, fold =
               {
                 transformOrigin: '50% 100%',
                 transform: [
-                  { translateX: Animated.multiply(book, pose.aside) },
                   { translateY: Animated.multiply(book, -pose.lift) },
                   { scale: Animated.subtract(1, Animated.multiply(book, pose.shrink)) },
                   // Pulling the page down leans into the scene.

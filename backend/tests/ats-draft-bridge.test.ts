@@ -138,6 +138,9 @@ describe('ATS candidate draft bridge', () => {
     const [one, two] = await Promise.all([rpc('vacancy', packet), rpc('vacancy', packet)])
     expect(one).toEqual(two)
     expect(one.approvalReference).toBe(approvalReference)
+    const lookup = { approvedPositionId: one.approvedPositionId, approvalReference }
+    expect(await rpc('progress', lookup)).toMatchObject({ ...lookup, capacity: { openings: 2, reserved: 0, joined: 0, closed: false } })
+    await rpc('progress', { ...lookup, approvalReference: 'ATS-' + randomUUID() }, 404)
     await rpc('vacancy', { ...packet, openings: 3 }, 409)
     await rpc('vacancy', { ...packet, managerId: hod.id }, 409)
     const saved = await positions.getPosition(hr, one.approvedPositionId)
@@ -150,8 +153,11 @@ describe('ATS candidate draft bridge', () => {
   it('creates one ordinary draft and returns the same candidate on an identical retry', async () => {
     const position = await vacancy(hr, { companyId: company.id, plantId: plant.id, departmentId: department.id, managerId: manager.id, hodId: hod.id, reference: `ATS-${company.code}` })
     const selectionId = randomUUID()
-    const first = await candidatesService.acceptAtsDraft(packet(selectionId, position.id, position.approvalReference))
-    const retry = await candidatesService.acceptAtsDraft(packet(selectionId, position.id, position.approvalReference))
+    const background = { dateOfBirth: '1995-03-13', totalExperienceYears: 4.5, lastCompany: 'Prior Ltd', existingAnnualCtc: 550000, finalInterviewer: 'Reviewer', recruiterName: 'Recruiter' }
+    const incoming = packet(selectionId, position.id, position.approvalReference, background)
+    const first = await candidatesService.acceptAtsDraft(incoming)
+    const retry = await candidatesService.acceptAtsDraft(incoming)
+    expect(await candidatesService.getCandidateDetails(first.candidateId, hr)).toMatchObject({ ...background, dateOfBirth: new Date(background.dateOfBirth) })
     expect(retry).toEqual(first)
     const draft = await candidatesService.getCandidateDetails(first.candidateId, hr)
     expect(draft).toMatchObject({ status: 'DRAFT', approvedPositionId: position.id, firstName: 'Selected' })

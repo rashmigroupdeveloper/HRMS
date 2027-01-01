@@ -1,3 +1,4 @@
+import { PostureProvider } from './Hinge'
 import { loadSettings, saveSettings } from './PreferencesStore'
 import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import { Image, Platform, Switch, Text, View } from 'react-native'
@@ -111,7 +112,7 @@ export function Preferences({ children, employee }: { children: ReactNode; emplo
         },
       }}
     >
-      {children}
+      <PostureProvider>{children}</PostureProvider>
     </Context.Provider>
   )
 }
