@@ -4,6 +4,7 @@ import { Pencil, Plus, X } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DialogCancel, FormDialog } from '@/components/FormDialog'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { Pill } from '@/components/Pill'
 import { SettlementSkeleton } from '@/components/skeletons/payroll/SettlementSkeleton'
 import { Button } from '@/components/ui/button'
@@ -14,7 +15,7 @@ import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { orpc } from '@/lib/orpc'
-import { formatDate, formatDoneBy, formatMoney, noticeText } from '@/lib/utils'
+import { cn, formatDate, formatDoneBy, formatMoney, noticeText } from '@/lib/utils'
 import {
   CLEARANCE_NOTE,
   CLEARANCE_TITLE,
@@ -30,6 +31,7 @@ import {
   SETTLEMENT_TITLE,
   dayCount,
 } from './payroll-labels'
+import { RunPanel } from './RunPanel'
 
 const inr = (amount: number | null | undefined) => (amount === null || amount === undefined ? '—' : formatMoney(amount, 'INR'))
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -60,22 +62,17 @@ export function RunSettlement({ runId }: { runId: number }) {
   ]
   return (
     <div className="space-y-3">
-      <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
-        <div className="space-y-1">
-          <h2 className="text-base font-medium">{SETTLEMENT_TITLE}</h2>
-          <p className="text-sm">{s.employee ? `${s.employee.name} · ${s.employee.employeeCode}` : '—'}</p>
-          <p className="max-w-3xl text-xs text-muted-foreground">{SETTLEMENT_NOTE}</p>
-        </div>
+      <RunPanel title={SETTLEMENT_TITLE} hint={SETTLEMENT_NOTE} sub={s.employee ? `${s.employee.name} · ${s.employee.employeeCode}` : '—'}>
         {s.leavingDateChanged && (
           <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning-ink">
             The leaving date is now {s.leavingDateNow ? formatDate(s.leavingDateNow) : 'empty'} - remove this settlement and make it again for the new date.
           </p>
         )}
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3 2xl:grid-cols-6">
           {SETTLEMENT_FACT_LABELS.map((label, i) => (
             <div key={label} className="min-w-0">
               <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="break-words tabular-nums">{facts[i]}</dd>
+              <dd className="mt-0.5 text-base break-words tabular-nums">{facts[i]}</dd>
             </div>
           ))}
         </dl>
@@ -84,40 +81,42 @@ export function RunSettlement({ runId }: { runId: number }) {
           <p className="text-xs text-muted-foreground">{LEAVE_BALANCE_TITLE}</p>
           <p className="text-sm tabular-nums">{s.leaveBalances.length ? s.leaveBalances.map((l) => `${l.code} ${dayCount(l.days)}`).join(' · ') : 'No leave balance'}</p>
         </div>
-      </section>
+      </RunPanel>
 
-      <section className="min-w-0 space-y-2 surface-card p-3 shadow-card sm:p-4">
-        <h2 className="text-base font-medium">{SETTLEMENT_ITEMS_TITLE}</h2>
-        <div className="overflow-x-auto">
-          <Table aria-label={SETTLEMENT_ITEMS_TITLE} className="min-w-[640px] table-fixed text-[13px]">
+      <RunPanel title={SETTLEMENT_ITEMS_TITLE}>
+        <div>
+          <Table aria-label={SETTLEMENT_ITEMS_TITLE} className="run-stack table-fixed text-[13px] sm:min-w-[640px]">
             <TableHeader>
-              <TableRow>{SETTLEMENT_ITEM_COLUMNS.map((h, i) => <TableHead key={i} style={{ width: SETTLEMENT_ITEM_WIDTHS[i] }} className="h-8 px-2 text-xs">{h}</TableHead>)}</TableRow>
+              <TableRow>{SETTLEMENT_ITEM_COLUMNS.map((h, i) => <TableHead key={i} style={{ width: SETTLEMENT_ITEM_WIDTHS[i] }} className={cn(i > 0 && 'text-right')}>{h}</TableHead>)}</TableRow>
             </TableHeader>
             <TableBody>
               {s.items.map((item) => (
                 <TableRow key={item.role}>
-                  <TableCell className="px-2 py-1.5 align-top">
-                    <p className="truncate font-medium">{SETTLEMENT_ROLE[item.role][0]}</p>
-                    <p className="text-xs text-muted-foreground">{item.component ? SETTLEMENT_ROLE[item.role][1] : SETTLEMENT_ROLE_MISSING}</p>
+                  <TableCell className="align-top">
+                    <p className="flex items-center gap-1 font-medium">
+                      {SETTLEMENT_ROLE[item.role][0]}
+                      <InfoTip label={`About ${SETTLEMENT_ROLE[item.role][0].toLowerCase()}`} className="-my-1.5">{SETTLEMENT_ROLE[item.role][1]}</InfoTip>
+                    </p>
+                    {!item.component && <p className="text-xs whitespace-normal text-warning-ink">{SETTLEMENT_ROLE_MISSING}</p>}
                   </TableCell>
-                  <TableCell className="px-2 py-1.5 align-top tabular-nums">
+                  <TableCell data-label={SETTLEMENT_ITEM_COLUMNS[1]} className="text-right align-top tabular-nums">
                     {item.inputs.length === 0 ? '—' : item.inputs.map((input) => (
-                      <p key={input.id} className="flex items-center gap-1" title={input.note}>
+                      <p key={input.id} className="flex flex-row-reverse items-center gap-1" title={input.note}>
                         <span>{inr(input.amount)}</span>
                         {s.canChange && (
-                          <button type="button" className="rounded-full p-0.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Remove ${inr(input.amount)} - ${input.note}`} onClick={() => setRemoving({ id: input.id, name: SETTLEMENT_ROLE[item.role][0] })}>
+                          <button type="button" className="-my-2 grid size-9 place-items-center rounded-full text-muted-foreground outline-none hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Remove ${inr(input.amount)} - ${input.note}`} onClick={() => setRemoving({ id: input.id, name: SETTLEMENT_ROLE[item.role][0] })}>
                             <X className="size-3.5" aria-hidden />
                           </button>
                         )}
                       </p>
                     ))}
                   </TableCell>
-                  <TableCell className="px-2 py-1.5 align-top tabular-nums">{item.worked === null ? '—' : inr(item.worked)}</TableCell>
-                  <TableCell className="px-2 py-1.5 align-top tabular-nums">{item.role === 'NOTICE_RECOVERY' && item.owed ? <span className="text-negative-ink">{inr(item.owed)}</span> : '—'}</TableCell>
-                  <TableCell className="px-2 py-1.5 text-right align-top">
+                  <TableCell data-label={SETTLEMENT_ITEM_COLUMNS[2]} className="text-right align-top tabular-nums">{item.worked === null ? '—' : inr(item.worked)}</TableCell>
+                  <TableCell data-label={SETTLEMENT_ITEM_COLUMNS[3]} className="text-right align-top tabular-nums">{item.role === 'NOTICE_RECOVERY' && item.owed ? <span className="text-negative-ink">{inr(item.owed)}</span> : '—'}</TableCell>
+                  <TableCell data-corner className="text-right align-top">
                     {s.canChange && item.component && s.personId && (
-                      <Button size="sm" variant="secondary" className="h-7 gap-1 rounded-full px-2.5" onClick={() => setTyping({ componentId: item.component!.id, name: SETTLEMENT_ROLE[item.role][0] })}>
-                        <Plus className="size-3.5" aria-hidden />Type
+                      <Button size="sm" variant="secondary" className="h-9 gap-1 rounded-full px-3.5" onClick={() => setTyping({ componentId: item.component!.id, name: SETTLEMENT_ROLE[item.role][0] })}>
+                        <Plus className="size-3.5" aria-hidden />Add<span className="sr-only"> the {SETTLEMENT_ROLE[item.role][0].toLowerCase()} amount</span>
                       </Button>
                     )}
                   </TableCell>
@@ -128,17 +127,18 @@ export function RunSettlement({ runId }: { runId: number }) {
         </div>
         {!s.seesAmounts && <p className="text-xs text-muted-foreground">The amounts need Salary View over the whole company as well.</p>}
         <FormError error={remove.error} />
-      </section>
+      </RunPanel>
 
-      <section className="min-w-0 space-y-2 surface-card p-3 shadow-card sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-medium">{CLEARANCE_TITLE}</h2>
-          {s.canChange && (
-            <Button size="sm" variant="secondary" className="h-8 gap-1.5 rounded-full" onClick={() => setEditing(true)}>
+      <RunPanel
+        title={CLEARANCE_TITLE}
+        actions={
+          s.canChange && (
+            <Button size="sm" variant="secondary" className="h-9 gap-1.5 rounded-full px-4" onClick={() => setEditing(true)}>
               <Pencil className="size-3.5" aria-hidden />Edit
             </Button>
-          )}
-        </div>
+          )
+        }
+      >
         <p className="text-sm">Notice not served: {s.notice.daysShort ? plural(s.notice.daysShort, 'day') : 'none recorded'}</p>
         {s.clearance ? (
           <p className="flex flex-wrap items-center gap-2 text-sm">
@@ -149,7 +149,7 @@ export function RunSettlement({ runId }: { runId: number }) {
         ) : (
           <p className="flex flex-wrap items-center gap-2 text-sm"><Pill tone="warning" className="py-0.5">Not cleared yet</Pill><span className="text-xs text-muted-foreground">{CLEARANCE_NOTE}</span></p>
         )}
-      </section>
+      </RunPanel>
 
       {typing && s.personId && <ItemDialog runId={runId} personId={s.personId} item={typing} close={() => setTyping(null)} saved={() => { setTyping(null); reload() }} />}
       {editing && <ClearanceDialog settlement={s} close={() => setEditing(false)} saved={() => { setEditing(false); reload() }} />}

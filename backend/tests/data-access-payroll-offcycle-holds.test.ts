@@ -166,8 +166,8 @@ describe('Payroll stage 3B: off-cycle runs, manual draft holds, and missing-PAN 
     const stillHeld = await peopleService.getPerson(hrActor(), { runId: reg.id, personId: rowPan.id })
     expect(stillHeld.pay?.heldFor).toEqual(['MANUAL_HOLD'])
 
-    await expect(peopleService.releaseHoldPerson(hrActor(empWithPanId), { runId: reg.id, personId: rowPan.id })).rejects.toMatchObject({ code: 'FORBIDDEN' })
-    await peopleService.releaseHoldPerson(hrActor(), { runId: reg.id, personId: rowPan.id })
+    await expect(peopleService.releaseHolds(hrActor(empWithPanId), { runId: reg.id, personIds: [rowPan.id] })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await peopleService.releaseHolds(hrActor(), { runId: reg.id, personIds: [rowPan.id] })
     const released = await peopleService.getPerson(hrActor(), { runId: reg.id, personId: rowPan.id })
     expect(released.hold).toBeNull()
     expect(released.pay?.status).toBe('AGAIN')

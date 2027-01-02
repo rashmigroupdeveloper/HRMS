@@ -269,9 +269,10 @@ export function createHold(payrollRunEmployeeId: number, reason: string, actorId
   return db.payrollPaymentHold.create({ data: { payrollRunEmployeeId, reason, ...createdBy(actorId) }, select: { id: true } })
 }
 
-export async function releaseHold(id: number, note: string | null, actorId: ActorId, db: DbClient = prisma) {
-  const { count } = await db.payrollPaymentHold.updateMany({ where: { id, releasedAt: null }, data: { releasedAt: new Date(), releasedById: actorId, releaseNote: note, ...updatedBy(actorId) } })
-  return count > 0
+// Ends these holds - answers how many were still open
+export async function releaseHolds(ids: number[], note: string | null, actorId: ActorId, db: DbClient = prisma) {
+  const { count } = await db.payrollPaymentHold.updateMany({ where: { id: { in: ids }, releasedAt: null }, data: { releasedAt: new Date(), releasedById: actorId, releaseNote: note, ...updatedBy(actorId) } })
+  return count
 }
 
 // The people of these runs with pay worked out (closing a month - 2026-12-09): their latest payment that counts (paid, in a

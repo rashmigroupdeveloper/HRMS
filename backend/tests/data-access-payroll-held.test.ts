@@ -63,7 +63,7 @@ describe('Salaries HR holds back', () => {
   const holdIn = async (runId: number, e: Person) => (await peopleService.getPerson(hr(), { runId, personId: await personIn(runId, e) })).hold
   const payOf = async (runId: number, e: Person) => (await peopleService.getPerson(hr(), { runId, personId: await personIn(runId, e) })).pay
   const hold = async (runId: number, e: Person, what: 'SALARY' | 'PAYMENT', reason: string) => peopleService.holdPerson(hr(), { runId, personId: await personIn(runId, e), what, reason })
-  const release = async (runId: number, e: Person) => peopleService.releaseHoldPerson(hr(), { runId, personId: await personIn(runId, e) })
+  const release = async (runId: number, e: Person) => peopleService.releaseHolds(hr(), { runId, personIds: [await personIn(runId, e)] })
   // the months a run pays someone as arrears, with the earnings of each
   const arrearsOf = async (runId: number, e: Person) => {
     const p = (await arrearsService.listArrears(hr(), { runId })).people.find((x) => x.employeeCode === e.employeeCode)
@@ -146,7 +146,7 @@ describe('Salaries HR holds back', () => {
     await expect(peopleService.holdPerson(hr(b), input)).rejects.toMatchObject({ code: 'NOT_FOUND' })
     await expect(peopleService.holdPerson(hr(a, 0, 'READ'), input)).rejects.toMatchObject({ code: 'FORBIDDEN' })
     await expect(peopleService.holdPerson(hr(a, later.id), input)).rejects.toMatchObject({ code: 'FORBIDDEN' })
-    await expect(peopleService.releaseHoldPerson(hr(), { runId: june, personId })).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(peopleService.releaseHolds(hr(), { runId: june, personIds: [personId] })).rejects.toMatchObject({ code: 'CONFLICT' })
     await inputsService.createInput(hr(), { runId: june, personId, salaryComponentId: bonus, amount: 5000, note: 'June bonus' })
     // what the month takes from someone is reserved by its calculation...
     const charge = await prisma.guestHouseCharge.create({

@@ -1,19 +1,19 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Search } from 'lucide-react'
 import { useDeferredValue, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { ExportButton } from '@/components/ExportButton'
 import { FormError } from '@/components/FormError'
+import { InfoTip } from '@/components/InfoTip'
 import { Pill, type Tone } from '@/components/Pill'
 import { RunVarianceSkeleton } from '@/components/skeletons/payroll/RunVarianceSkeleton'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { SALES_CLASSIFICATION } from '@/lib/choices'
 import { client, orpc } from '@/lib/orpc'
 import { cn, formatMoney } from '@/lib/utils'
-import { VARIANCE_COLUMNS, VARIANCE_KINDS, VARIANCE_SUMMARY_LABELS, VARIANCE_TITLE, VARIANCE_WIDTHS, monthLabel } from './payroll-labels'
+import { VARIANCE_COLUMNS, VARIANCE_HINT, VARIANCE_KINDS, VARIANCE_SUMMARY_LABELS, VARIANCE_TITLE, VARIANCE_WIDTHS, monthLabel } from './payroll-labels'
+import { FilterChips, PillSelect, RangePager, RunPanel, RunTiles, SearchPill } from './RunPanel'
+import { usePaged } from './usePaged'
 
 type VarianceData = Awaited<ReturnType<typeof client.payroll.variance.get>>
 type VarianceRow = VarianceData['items'][number]
@@ -59,109 +59,58 @@ export function RunVariance({ runId, computed }: { runId: number; computed: bool
     placeholderData: keepPreviousData,
   })
   const data = query.data
+  const { rows, pager } = usePaged(data?.items ?? [], 50, JSON.stringify(filter))
   const stale = query.isFetching || search !== deferredSearch
 
   if (!computed) {
     return (
-      <section className="surface-card p-4 shadow-card sm:p-5">
+      <RunPanel title={VARIANCE_TITLE} hint={VARIANCE_HINT}>
         <EmptyState
           className="py-6"
           title="Work out the pay first"
           hint="Month-over-month variance compares worked-out gross, deductions, net pay and LOP days against the previous finalised regular run."
         />
-      </section>
+      </RunPanel>
     )
   }
 
   const s = data?.summary
 
   return (
-    <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-base font-medium">{VARIANCE_TITLE}</h2>
-          <p className="text-xs text-muted-foreground">
-            {data?.previousRun
-              ? `Comparing ${monthLabel(data.run.payMonth)} against finalised baseline ${monthLabel(data.previousRun.payMonth)}.`
-              : 'Compare this run’s worked-out figures against an earlier finalised regular month.'}
-          </p>
-        </div>
-        <ExportButton
-          disabled={!data?.hasBaseline || data.salaryHidden || !data.total || stale}
-          title={data?.salaryHidden ? 'Salary View required to export variance amounts' : 'Export month-over-month variance to Excel'}
-          load={() => client.payroll.variance.export(filter)}
-        />
+    <RunPanel label={VARIANCE_TITLE}>
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchPill value={search} onChange={setSearch} />
+        <PillSelect
+          label="Baseline payroll month"
+          disabled={!data?.baselineOptions.length}
+          value={compareRunId ? String(compareRunId) : data?.previousRun ? String(data.previousRun.id) : ''}
+          onChange={(value) => setCompareRunId(value ? Number(value) : undefined)}
+        >
+          {!data?.baselineOptions.length && <NativeSelectOption value="">{data ? 'No earlier final run' : 'Loading…'}</NativeSelectOption>}
+          {data?.baselineOptions.map((b) => (
+            <NativeSelectOption key={b.id} value={String(b.id)}>
+              Against {monthLabel(b.payMonth)}
+            </NativeSelectOption>
+          ))}
+        </PillSelect>
+        <PillSelect label="Sales classification" value={salesGroup ?? ''} onChange={(value) => setSalesGroup((value || undefined) as typeof salesGroup)}>
+          <NativeSelectOption value="">All employees</NativeSelectOption>
+          {Object.entries(SALES_CLASSIFICATION).map(([value, label]) => (
+            <NativeSelectOption key={value} value={value}>
+              {label}
+            </NativeSelectOption>
+          ))}
+        </PillSelect>
+        <InfoTip label="About the variance">{VARIANCE_HINT}</InfoTip>
+        <span className="sm:ml-auto">
+          <ExportButton
+            disabled={!data?.hasBaseline || data.salaryHidden || !data.total || stale}
+            title={data?.salaryHidden ? 'Salary View required to export variance amounts' : 'Export month-over-month variance to Excel'}
+            load={() => client.payroll.variance.export(filter)}
+          />
+        </span>
       </div>
-
-      <div className="grid grid-cols-2 items-end gap-2 lg:grid-cols-4">
-        <label className="col-span-2 space-y-1 sm:col-span-1">
-          <span className="text-xs text-muted-foreground">Baseline month</span>
-          <NativeSelect
-            aria-label="Baseline payroll month"
-            disabled={!data?.baselineOptions.length}
-            value={compareRunId ? String(compareRunId) : data?.previousRun ? String(data.previousRun.id) : ''}
-            className="w-full [&_select]:h-9 [&_select]:w-full [&_select]:rounded-xl"
-            onChange={(e) => setCompareRunId(e.target.value ? Number(e.target.value) : undefined)}
-          >
-            {!data?.baselineOptions.length && <NativeSelectOption value="">No earlier final run</NativeSelectOption>}
-            {data?.baselineOptions.map((b) => (
-              <NativeSelectOption key={b.id} value={String(b.id)}>
-                {monthLabel(b.payMonth)} (Final)
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </label>
-
-        <label className="space-y-1">
-          <span className="text-xs text-muted-foreground">Change view</span>
-          <NativeSelect
-            aria-label="Variance change filter"
-            value={kind}
-            className="w-full [&_select]:h-9 [&_select]:w-full [&_select]:rounded-xl"
-            onChange={(e) => setKind(e.target.value as VarianceKind)}
-          >
-            {VARIANCE_KINDS.map(([value, label]) => (
-              <NativeSelectOption key={value} value={value}>
-                {label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </label>
-
-        <label className="space-y-1">
-          <span className="text-xs text-muted-foreground">Sales classification</span>
-          <NativeSelect
-            aria-label="Variance Sales classification"
-            value={salesGroup ?? ''}
-            className="w-full [&_select]:h-9 [&_select]:w-full [&_select]:rounded-xl"
-            onChange={(e) => setSalesGroup((e.target.value || undefined) as typeof salesGroup)}
-          >
-            <NativeSelectOption value="">All employees</NativeSelectOption>
-            {Object.entries(SALES_CLASSIFICATION).map(([value, label]) => (
-              <NativeSelectOption key={value} value={value}>
-                {label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </label>
-
-        <div className="col-span-2 space-y-1 sm:col-span-1">
-          <Label htmlFor="variance-search" className="text-xs text-muted-foreground">
-            Employee
-          </Label>
-          <div className="relative">
-            <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id="variance-search"
-              value={search}
-              maxLength={100}
-              placeholder="Name or code"
-              className="h-9 rounded-xl pl-9"
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-        </div>
-      </div>
+      <FilterChips label="Changes shown" value={kind} options={VARIANCE_KINDS.map(([value, label]) => ({ value, label }))} onChange={setKind} />
 
       <FormError error={query.error} />
       {query.isPending && <RunVarianceSkeleton />}
@@ -176,75 +125,51 @@ export function RunVariance({ runId, computed }: { runId: number; computed: bool
 
       {data && data.hasBaseline && s && (
         <div className={cn('space-y-3 transition-opacity', stale && 'opacity-70')}>
-          <dl className="grid grid-cols-2 gap-2 border-y border-border/60 py-3 lg:grid-cols-4">
-            <div className="rounded-2xl bg-surface-2/50 px-3 py-2">
-              <dt className="text-xs text-muted-foreground">{VARIANCE_SUMMARY_LABELS[0]}</dt>
-              <dd
-                className={cn(
-                  'mt-0.5 text-lg font-medium tabular-nums sm:text-xl',
-                  s.netDelta !== null && s.netDelta > 0 && 'text-positive-ink',
-                  s.netDelta !== null && s.netDelta < 0 && 'text-negative-ink',
-                )}
-              >
-                {data.salaryHidden ? 'Salary hidden' : signedMoney(s.netDelta)}
-              </dd>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {data.salaryHidden
-                  ? 'Requires Salary View'
-                  : `${plainMoney(s.previousNet)} → ${plainMoney(s.currentNet)}${s.netDeltaPercent !== null ? ` (${s.netDeltaPercent > 0 ? '+' : ''}${s.netDeltaPercent}%)` : ''}`}
-              </p>
-            </div>
-
-            <div className="rounded-2xl bg-surface-2/50 px-3 py-2">
-              <dt className="text-xs text-muted-foreground">{VARIANCE_SUMMARY_LABELS[1]}</dt>
-              <dd className="mt-0.5 text-lg font-medium tabular-nums sm:text-xl">
-                {data.salaryHidden ? 'Salary hidden' : signedMoney(s.grossDelta)}
-              </dd>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {data.salaryHidden ? 'Requires Salary View' : `${plainMoney(s.previousGross)} → ${plainMoney(s.currentGross)}`}
-              </p>
-            </div>
-
-            <div className="rounded-2xl bg-surface-2/50 px-3 py-2">
-              <dt className="text-xs text-muted-foreground">{VARIANCE_SUMMARY_LABELS[2]}</dt>
-              <dd className="mt-0.5 text-lg font-medium tabular-nums sm:text-xl">
-                {data.salaryHidden ? 'Salary hidden' : signedMoney(s.deductionsDelta)}
-              </dd>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {data.salaryHidden ? 'Requires Salary View' : `${plainMoney(s.previousDeductions)} → ${plainMoney(s.currentDeductions)}`}
-              </p>
-            </div>
-
-            <div className="rounded-2xl bg-surface-2/50 px-3 py-2">
-              <dt className="text-xs text-muted-foreground">{VARIANCE_SUMMARY_LABELS[3]}</dt>
-              <dd className="mt-0.5 text-lg font-medium tabular-nums sm:text-xl">
-                {s.previousPeople} → {s.currentPeople}
-              </dd>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {[
-                  s.added ? `+${s.added} new` : '',
-                  s.removed ? `-${s.removed} left` : '',
-                  `${signedNum(s.paidDaysDelta, 'd')} paid`,
-                  s.unpaidDaysDelta ? `${signedNum(s.unpaidDaysDelta, 'd')} LOP` : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            </div>
-          </dl>
+          <RunTiles
+            tiles={[
+              {
+                label: VARIANCE_SUMMARY_LABELS[0],
+                value: data.salaryHidden ? 'Hidden' : signedMoney(s.netDelta),
+                tone: data.salaryHidden || !s.netDelta ? undefined : s.netDelta > 0 ? 'positive' : 'negative',
+                note: data.salaryHidden ? 'Needs Salary View' : `${plainMoney(s.previousNet)} → ${plainMoney(s.currentNet)}${s.netDeltaPercent !== null ? ` (${s.netDeltaPercent > 0 ? '+' : ''}${s.netDeltaPercent}%)` : ''}`,
+              },
+              { label: VARIANCE_SUMMARY_LABELS[1], value: data.salaryHidden ? 'Hidden' : signedMoney(s.grossDelta), note: data.salaryHidden ? 'Needs Salary View' : `${plainMoney(s.previousGross)} → ${plainMoney(s.currentGross)}` },
+              { label: VARIANCE_SUMMARY_LABELS[2], value: data.salaryHidden ? 'Hidden' : signedMoney(s.deductionsDelta), note: data.salaryHidden ? 'Needs Salary View' : `${plainMoney(s.previousDeductions)} → ${plainMoney(s.currentDeductions)}` },
+              {
+                label: VARIANCE_SUMMARY_LABELS[3],
+                value: `${s.previousPeople} → ${s.currentPeople}`,
+                note: [s.added ? `+${s.added} new` : '', s.removed ? `-${s.removed} left` : '', `${signedNum(s.paidDaysDelta, 'd')} paid`, s.unpaidDaysDelta ? `${signedNum(s.unpaidDaysDelta, 'd')} LOP` : ''].filter(Boolean).join(' · '),
+              },
+            ]}
+          />
 
           {data.items.length === 0 ? (
             <EmptyState className="py-5" title="No matching variance rows" hint="Change the classification filter or search text." />
           ) : (
-            <div className="overflow-x-auto">
-              <Table aria-label="Payroll variance" className="min-w-[920px] table-fixed text-[13px]">
+            <>
+              <ul aria-label="Payroll variance" className="divide-y divide-foreground/8 md:hidden">
+                {rows.map((r) => (
+                  <li key={r.employeeCode} className="space-y-2 py-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <Who row={r} />
+                      <Delta hidden={data.salaryHidden} delta={r.netDelta} was={r.prevNet} now={r.net} percent={r.netDeltaPercent} toned />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <Pill tone={KIND_TONE[r.changeKind]}>{r.changeLabel}</Pill>
+                      <span className="text-xs text-muted-foreground">{r.reason}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden md:block">
+              <Table aria-label="Payroll variance" className="min-w-[760px] table-fixed text-[13px]">
                 <TableHeader>
                   <TableRow>
                     {VARIANCE_COLUMNS.map((h, i) => (
                       <TableHead
                         key={h}
                         style={{ width: VARIANCE_WIDTHS[i] }}
-                        className={cn('h-8 px-2 text-xs', i >= 3 && i <= 5 && 'text-right')}
+                        className={cn(i >= 3 && 'text-right')}
                       >
                         {h}
                       </TableHead>
@@ -252,93 +177,57 @@ export function RunVariance({ runId, computed }: { runId: number; computed: bool
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {data.items.map((r) => (
-                    <TableRow key={r.employeeCode} className="h-14">
-                      <TableCell className="px-2 py-2 align-top whitespace-normal">
-                        <p className="truncate font-medium">{r.name || r.employeeCode}</p>
-                        <p className="truncate text-xs text-muted-foreground tabular-nums">
-                          {r.employeeCode}
-                          {r.department ? ` · ${r.department}` : ''}
-                        </p>
-                      </TableCell>
-                      <TableCell className="px-2 py-2 align-top">
+                  {rows.map((r) => (
+                    <TableRow key={r.employeeCode}>
+                      <TableCell className="align-top"><Who row={r} /></TableCell>
+                      <TableCell className="align-top whitespace-normal">
                         <Pill tone={KIND_TONE[r.changeKind]}>{r.changeLabel}</Pill>
+                        {besidesDays(r.reason) && <p className="mt-1 text-xs text-muted-foreground">{besidesDays(r.reason)}</p>}
                       </TableCell>
-                      <TableCell className="px-2 py-2 align-top whitespace-normal tabular-nums">
-                        <p>
-                          {fmtDays(r.paidDays)} vs {fmtDays(r.prevPaidDays)}
-                          {r.paidDaysDelta !== null && r.paidDaysDelta !== 0 && (
-                            <span className={cn('ml-1 text-xs font-medium', r.paidDaysDelta > 0 ? 'text-positive-ink' : 'text-warning-ink')}>
-                              ({signedNum(r.paidDaysDelta, 'd')})
-                            </span>
-                          )}
-                        </p>
-                        {(!!r.unpaidDays || !!r.prevUnpaidDays) && (
-                          <p className="text-xs text-muted-foreground">
-                            LOP {fmtDays(r.unpaidDays)} vs {fmtDays(r.prevUnpaidDays)}
-                          </p>
-                        )}
+                      <TableCell className="align-top whitespace-normal tabular-nums">
+                        <p className="font-medium">{signedNum(r.paidDaysDelta, 'd')}</p>
+                        <p className="text-xs text-muted-foreground">{fmtDays(r.prevPaidDays)} → {fmtDays(r.paidDays)}</p>
+                        {(!!r.unpaidDays || !!r.prevUnpaidDays) && <p className="text-xs text-muted-foreground">LOP {fmtDays(r.prevUnpaidDays)} → {fmtDays(r.unpaidDays)}</p>}
                       </TableCell>
-                      <TableCell className="px-2 py-2 text-right align-top tabular-nums whitespace-normal">
-                        {data.salaryHidden ? (
-                          <span className="text-xs text-muted-foreground">Hidden</span>
-                        ) : (
-                          <>
-                            <p className="font-medium">{signedMoney(r.grossDelta)}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {plainMoney(r.prevGross)} → {plainMoney(r.gross)}
-                            </p>
-                          </>
-                        )}
-                      </TableCell>
-                      <TableCell className="px-2 py-2 text-right align-top tabular-nums whitespace-normal">
-                        {data.salaryHidden ? (
-                          <span className="text-xs text-muted-foreground">Hidden</span>
-                        ) : (
-                          <>
-                            <p className="font-medium">{signedMoney(r.deductionsDelta)}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {plainMoney(r.prevDeductions)} → {plainMoney(r.deductions)}
-                            </p>
-                          </>
-                        )}
-                      </TableCell>
-                      <TableCell className="px-2 py-2 text-right align-top tabular-nums whitespace-normal">
-                        {data.salaryHidden ? (
-                          <span className="text-xs text-muted-foreground">Hidden</span>
-                        ) : (
-                          <>
-                            <p
-                              className={cn(
-                                'font-medium',
-                                r.netDelta !== null && r.netDelta > 0 && 'text-positive-ink',
-                                r.netDelta !== null && r.netDelta < 0 && 'text-negative-ink',
-                              )}
-                            >
-                              {signedMoney(r.netDelta)}
-                              {r.netDeltaPercent !== null && (
-                                <span className="ml-1 text-xs font-normal">
-                                  ({r.netDeltaPercent > 0 ? '+' : ''}{r.netDeltaPercent}%)
-                                </span>
-                              )}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {plainMoney(r.prevNet)} → {plainMoney(r.net)}
-                            </p>
-                          </>
-                        )}
-                      </TableCell>
-                      <TableCell className="px-2 py-2 align-top text-xs text-muted-foreground whitespace-normal">
-                        {r.reason}
-                      </TableCell>
+                      <TableCell className="text-right align-top"><Delta hidden={data.salaryHidden} delta={r.grossDelta} was={r.prevGross} now={r.gross} /></TableCell>
+                      <TableCell className="text-right align-top"><Delta hidden={data.salaryHidden} delta={r.deductionsDelta} was={r.prevDeductions} now={r.deductions} /></TableCell>
+                      <TableCell className="text-right align-top"><Delta hidden={data.salaryHidden} delta={r.netDelta} was={r.prevNet} now={r.net} percent={r.netDeltaPercent} toned /></TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
-            </div>
+              </div>
+              <RangePager label="Variance pages" {...pager} />
+            </>
           )}
         </div>
       )}
-    </section>
+    </RunPanel>
+  )
+}
+
+function Who({ row }: { row: { name: string; employeeCode: string; department: string | null } }) {
+  return (
+    <div className="min-w-0">
+      <p className="truncate text-sm font-medium">{row.name || row.employeeCode}</p>
+      <p className="truncate text-xs text-muted-foreground tabular-nums">{[row.employeeCode, row.department].filter(Boolean).join(' · ')}</p>
+    </div>
+  )
+}
+
+// (the days have a column of their own beside it)
+const besidesDays = (reason: string) => reason.split(' · ').filter((cue) => !/^(Paid|Unpaid) days /.test(cue)).join(' · ')
+
+// One figure against last time: how much it moved, over what it was and is. `toned`: green up, red down (net pay only).
+function Delta({ hidden, delta, was, now, percent, toned }: { hidden: boolean; delta: number | null; was: number | null; now: number | null; percent?: number | null; toned?: boolean }) {
+  if (hidden) return <span className="text-xs text-muted-foreground">Hidden</span>
+  return (
+    <div className="shrink-0 text-right whitespace-normal tabular-nums">
+      <p className={cn('font-medium', toned && 'text-[15px]', toned && !!delta && (delta > 0 ? 'text-positive-ink' : 'text-negative-ink'))}>
+        <span className="whitespace-nowrap">{signedMoney(delta)}</span>
+        {percent !== null && percent !== undefined && <span className="text-xs font-normal whitespace-nowrap"> {signedNum(percent, '%')}</span>}
+      </p>
+      <p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{plainMoney(was)}</span> <span className="whitespace-nowrap">→ {plainMoney(now)}</span></p>
+    </div>
   )
 }

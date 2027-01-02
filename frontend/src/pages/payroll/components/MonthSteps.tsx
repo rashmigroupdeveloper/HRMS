@@ -1,11 +1,8 @@
-import { ArrowRight, Check } from 'lucide-react'
-import type { CSSProperties, ReactNode } from 'react'
-import { Link } from 'react-router'
-import { InfoTip } from '@/components/InfoTip'
-import { Button } from '@/components/ui/button'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import type { ReactNode } from 'react'
+import { formatDate, formatDateTime } from '@/lib/utils'
 import { MONTH_STEPS, STEPS_HINT, STEPS_TITLE, reviewPath } from './payroll-labels'
 import { type CompanyMonth, type PayMonth, STEP_ICONS, count, plural, rowsOf, stepsDone } from './payroll-month'
+import { StepButton, StepsCard } from './StepsCard'
 
 const when = (date: Date | null | undefined, words: string) => (date ? `${words} ${formatDate(date)}` : null)
 
@@ -51,67 +48,26 @@ export function MonthSteps({ month, over, lockableFrom, lockPending, seesLock, c
     return n === all ? `All ${plural(all, 'company', 'companies')}` : `${count(n)} of ${plural(all, 'company', 'companies')}`
   }
 
-  const go = (to: string, words: string): ReactNode => (
-    <Button variant="gold" className="h-9 rounded-full px-4" nativeButton={false} render={<Link to={to} />}>
-      {words}
-      <ArrowRight aria-hidden />
-    </Button>
-  )
+  const go = (to: string, words: string): ReactNode => <StepButton to={to}>{words}</StepButton>
   const action = (i: number): ReactNode => {
     if (i === 0) return seesLock && !lockPending && !month.locked && over ? go(reviewPath(period), canLock && !lockableFrom ? 'Review and lock' : 'Review the month') : null
     const row = first(i)
     if (i === 1)
-      return onCreate && row?.canCreate ? (
-        <Button variant="gold" className="h-9 rounded-full px-4" onClick={() => onCreate(row.company.id)}>
-          Create {row.company.code} run
-          <ArrowRight aria-hidden />
-        </Button>
-      ) : null
+      return onCreate && row?.canCreate ? <StepButton onClick={() => onCreate(row.company.id)}>Create {row.company.code} run</StepButton> : null
     if (!row?.run) return null
     if (i === 4 && row.run.status === 'IN_APPROVAL') return go('/manage/approvals', 'Open approvals')
     return go(`/manage/payroll/${row.run.id}${i === 2 ? '?tab=inputs' : ''}`, `Open ${row.company.code} run`)
   }
 
   return (
-    <section aria-labelledby="steps-title" className={cn('crextio-dark-surface min-w-0 p-3 text-hero-foreground', className)}>
-      <div className="flex items-start justify-between gap-3 px-2.5 pt-2 pb-3">
-        <div className="min-w-0">
-          <h2 id="steps-title" className="flex items-center gap-1 text-xl font-medium tracking-tight">
-            {STEPS_TITLE}
-            <InfoTip label="About the month’s steps" dark>
-              {STEPS_HINT}
-            </InfoTip>
-          </h2>
-          <p className="text-xs text-hero-muted tabular-nums">
-            {formatDate(month.from)} – {formatDate(month.to)}
-          </p>
-        </div>
-        <p className="text-4xl leading-none font-light tracking-tighter tabular-nums" aria-label={`${finished} of ${steps.length} steps done`}>
-          {finished}
-          <span className="text-xl text-hero-muted">/{steps.length}</span>
-        </p>
-      </div>
-      <ol className="pay-steps">
-        {steps.map((s, i) => {
-          const Icon = STEP_ICONS[i]!
-          const lit = i === now
-          const button = lit && action(i)
-          return (
-            <li key={s.label} data-step={s.done ? 'done' : lit ? 'now' : 'later'} style={{ '--i': i } as CSSProperties} aria-current={lit ? 'step' : undefined}>
-              <span className="pay-chip">
-                <Icon aria-hidden className="size-4" strokeWidth={1.75} />
-              </span>
-              <span className="min-w-0">
-                <span className={cn('block text-sm font-medium', s.done && 'text-hero-muted')}>{s.label}</span>
-                <span className="block text-xs text-hero-muted tabular-nums">{text(i)}</span>
-              </span>
-              <span className="pay-tick" style={{ '--share': `${s.n && all ? (s.n * 100) / all : 0}%` } as CSSProperties}>{s.done && <Check aria-hidden className="size-3.5" strokeWidth={2.5} />}<span className="sr-only">{s.done ? 'Done' : 'Not done'}</span></span>
-              {button && <span className="col-span-2 col-start-2 mt-2.5">{button}</span>}
-            </li>
-          )
-        })}
-      </ol>
-      {finished === steps.length && seesPayments && <div className="px-2.5 pt-3 pb-1.5">{go('/manage/salary-payments', 'Open salary payments')}</div>}
-    </section>
+    <StepsCard
+      title={STEPS_TITLE}
+      hint={STEPS_HINT}
+      sub={`${formatDate(month.from)} – ${formatDate(month.to)}`}
+      steps={steps.map((s, i) => ({ label: s.label, icon: STEP_ICONS[i]!, done: s.done, text: text(i), share: s.n && all ? (s.n * 100) / all : 0, action: i === now && action(i) }))}
+      now={now}
+      foot={finished === steps.length && seesPayments && go('/manage/salary-payments', 'Open salary payments')}
+      className={className}
+    />
   )
 }

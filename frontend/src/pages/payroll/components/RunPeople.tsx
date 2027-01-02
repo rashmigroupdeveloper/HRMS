@@ -1,30 +1,34 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useDeferredValue, useState } from 'react'
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
+import { type CSSProperties, useDeferredValue, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
 import { Pill } from '@/components/Pill'
 import { RunPeopleSkeleton } from '@/components/skeletons/payroll/RunPeopleSkeleton'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { orpc } from '@/lib/orpc'
+import { type client, orpc } from '@/lib/orpc'
 import { cn, formatDate, formatMoney } from '@/lib/utils'
 import { PersonDetails } from './PersonDetails'
-import { HOLD_REASON, HOLD_WHAT, PEOPLE_COLUMNS, PEOPLE_FLAGS, PEOPLE_WIDTHS, dayCount } from './payroll-labels'
+import { HOLD_REASON, HOLD_WHAT, PEOPLE_COLUMNS, PEOPLE_FLAGS, PEOPLE_WIDTHS, PEOPLE_WIDTHS_NO_MONEY, dayCount } from './payroll-labels'
+import { RunHeldList } from './RunHeldList'
+import { FilterChips, Initials, RangePager, RunPanel, SearchPill } from './RunPanel'
+import type { PeopleFlag, RunView } from './run-steps'
 
 const PAGE = 50
-type Flag = Exclude<(typeof PEOPLE_FLAGS)[number]['value'], ''>
-type Counts = { noSalary: number; changed: number; hasInputs: number; notInPeriod: number; unpaidDays: number; unclearDays: number; allAbsent: number; payNotWorkedOut: number; manualHold: number; noPf: number }
+type Counts = { all: number; noSalary: number; changed: number; hasInputs: number; notInPeriod: number; unpaidDays: number; unclearDays: number; allAbsent: number; payNotWorkedOut: number; manualHold: number; noPf: number }
+type Person = Awaited<ReturnType<typeof client.payroll.people.list>>['items'][number]
 
-// The people of a run: who is paid, for how many days - in the run, paid and unpaid once the pay is worked out from
-// the locked attendance (stage 3) - with what salary, what they earned and their net pay (if the viewer may see salaries)
-export function RunPeople({ runId, canChange }: { runId: number; canChange: boolean }) {
+// The people of a run: who is paid, for how many days - paid and unpaid once the pay is worked out from the locked attendance
+// (stage 3) - with what salary, what they earned and their net pay (if the viewer may see salaries). `flag`: only those it
+// names - in the page's address, so the run's figures and steps open the list already narrowed. `period`: the run's pay
+// period - a person's own days are named only where they differ. Cards on a phone; no monthly gross on a tablet or a small laptop (the steps stand beside the list). "Held by
+// HR" lists the run's held people with why and what may be done (RunHeldList), as the run names them.
+export function RunPeople({ runId, run, canChange, flag, onFlag, money }: { runId: number; run?: RunView; canChange: boolean; flag: PeopleFlag; onFlag: (flag: PeopleFlag) => void; money: boolean }) {
   const [search, setSearch] = useState('')
-  const [flag, setFlag] = useState<Flag | ''>('')
-  const [page, setPage] = useState(1)
+  // the page of this very list: another filter or name starts at its first page
+  const [at, setAt] = useState({ flag, page: 1 })
+  const page = at.flag === flag ? at.page : 1
+  const setPage = (next: number) => setAt({ flag, page: next })
   const [open, setOpen] = useState<number | null>(null)
   const deferred = useDeferredValue(search.trim())
   const query = useQuery({
@@ -32,84 +36,135 @@ export function RunPeople({ runId, canChange }: { runId: number; canChange: bool
     placeholderData: keepPreviousData,
   })
   const data = query.data
+  const period = run && { from: run.payFrom, to: run.payTo }
+  const held = flag === 'MANUAL_HOLD' && run
   const stale = query.isFetching || search.trim() !== deferred
+  const chips = data ? PEOPLE_FLAGS.map((f) => ({ ...f, n: f.value === 'MANUAL_HOLD' && run ? run.heldPeople.length : countOf(data.counts, f.value) })).filter((f) => f.n > 0 || f.value === flag || !f.value) : PEOPLE_FLAGS.filter((f) => !f.value || f.value === flag)
+  const columns = PEOPLE_COLUMNS.map((name, i) => ({ name, i })).filter(({ i }) => !data?.salaryHidden || i < 2 || i > 4)
+  const widths = data?.salaryHidden ? PEOPLE_WIDTHS_NO_MONEY : PEOPLE_WIDTHS
   return (
-    <section className="min-w-0 space-y-3 surface-card p-3 shadow-card sm:p-4">
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-40 flex-1 space-y-1 sm:max-w-64">
-          <Label htmlFor="pp-search" className="text-xs text-muted-foreground">Employee</Label>
-          <div className="relative">
-            <Search aria-hidden className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" />
-            <Input id="pp-search" className="h-9 pl-8 sm:h-8" placeholder="Code or name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
-          </div>
-        </div>
-        <div className="min-w-40 space-y-1">
-          <Label htmlFor="pp-flag" className="text-xs text-muted-foreground">Show</Label>
-          <NativeSelect id="pp-flag" className="w-full [&_select]:h-9 [&_select]:rounded-lg sm:[&_select]:h-8" value={flag} onChange={(e) => { setFlag(e.target.value as Flag | ''); setPage(1) }}>
-            {PEOPLE_FLAGS.map((f) => (
-              <NativeSelectOption key={f.value} value={f.value}>{f.label}{data && f.value ? ` (${countOf(data.counts, f.value)})` : ''}</NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
+    <RunPanel label="People of the run">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
+        <SearchPill className="sm:max-w-48 sm:flex-[1_0_10rem]" value={search} onChange={(text) => { setSearch(text); setPage(1) }} />
+        {(!data || chips.length > 1) && <FilterChips inline most={data && data.counts.all > 999 ? 3 : 4} label="Show" value={flag} options={chips} onChange={onFlag} />}
+        {query.isPending && ['w-28', 'w-36', 'w-24'].map((w) => <Skeleton key={w} className={cn('hidden h-9 rounded-full sm:block', w)} />)}
       </div>
       <FormError error={query.error} />
-      {query.isPending ? <RunPeopleSkeleton /> : data && (data.total === 0 ? (
+      {held ? <RunHeldList run={held} search={deferred} onOpen={setOpen} /> : query.isPending ? <RunPeopleSkeleton money={money} /> : data && (data.total === 0 ? (
         <EmptyState className="py-6" title={data.counts.all ? 'Nobody matches' : 'Nobody is in this run'} hint={data.counts.all ? 'Try another name or filter.' : 'Nobody worked for this company in the pay period by the job timeline. Refresh after adding employees.'} />
       ) : (
-        <div className={cn('overflow-x-auto transition-opacity', stale && 'opacity-50')}>
-          <Table aria-label="People in the run" className="min-w-[980px] table-fixed text-[13px]">
-            <TableHeader>
-              <TableRow>{PEOPLE_COLUMNS.map((h, i) => <TableHead key={h} style={{ width: PEOPLE_WIDTHS[i] }} className="h-8 px-2 text-xs">{h}</TableHead>)}</TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.items.map((p) => (
-                <TableRow key={p.id} className="cursor-pointer hover:bg-surface-2/30" onClick={() => setOpen(p.id)}>
-                  <TableCell className="px-2 py-1.5">
-                    <button type="button" className="text-left font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={(e) => { e.stopPropagation(); setOpen(p.id) }}>{p.name || p.employeeCode}</button>
-                    <p className="text-xs text-muted-foreground">{p.employeeCode}</p>
-                  </TableCell>
-                  <TableCell className="px-2 py-1.5 tabular-nums">{p.days}</TableCell>
-                  <TableCell className="px-2 py-1.5 tabular-nums">{p.paidDays === null ? '—' : dayCount(p.paidDays)}</TableCell>
-                  <TableCell className={cn('px-2 py-1.5 tabular-nums', !!p.unpaidDays && 'font-medium text-negative-ink')}>{p.unpaidDays === null ? '—' : dayCount(p.unpaidDays)}</TableCell>
-                  <TableCell className="px-2 py-1.5 text-xs tabular-nums">{p.from && p.to ? `${formatDate(p.from)} – ${formatDate(p.to)}` : '—'}</TableCell>
-                  <TableCell className="px-2 py-1.5 tabular-nums">{data.salaryHidden ? <span className="text-xs text-muted-foreground">Hidden</span> : p.monthlyGross !== null ? formatMoney(p.monthlyGross, 'INR') : '—'}</TableCell>
-                  <TableCell className="px-2 py-1.5 tabular-nums">{data.salaryHidden ? <span className="text-xs text-muted-foreground">Hidden</span> : p.earnedGross !== null ? formatMoney(p.earnedGross, 'INR') : '—'}</TableCell>
-                  <TableCell className="px-2 py-1.5 font-medium tabular-nums">{data.salaryHidden ? <span className="text-xs font-normal text-muted-foreground">Hidden</span> : p.netPay !== null ? formatMoney(p.netPay, 'INR') : '—'}</TableCell>
-                  <TableCell className="px-2 py-1.5">
-                    <div className="flex flex-wrap gap-1">
-                      {p.hold && <Pill tone="warning"><span title={`${HOLD_WHAT[p.hold.what][0]} held: ${p.hold.reason}`}>{p.hold.what === 'SALARY' ? 'Salary held back' : 'Payment held'}</span></Pill>}
-                      {p.payStatus === 'HELD' && p.hold?.what !== 'SALARY' && <Pill tone="warning">Pay held</Pill>}
-                      {p.payStatus === 'AGAIN' && <Pill tone="warning">Work out again</Pill>}
-                      {p.payStatus === 'HELD' && p.heldFor.filter((r) => !['NO_SALARY', 'DAYS_MISSING', 'NOT_IN_PERIOD', 'MANUAL_HOLD'].includes(r)).map((r) => <Pill key={r} tone="warning">{HOLD_REASON[r]}</Pill>)}
-                      {p.flags.noPf && <Pill tone="neutral">No PF</Pill>}
-                      {p.flags.allAbsent && <Pill tone="warning">Absent throughout</Pill>}
-                      {p.flags.unclearDays && <Pill tone="warning">Check {dayCount(p.unclearDays ?? 0)} {p.unclearDays === 1 ? 'day' : 'days'}</Pill>}
-                      {p.flags.noSalary && <Pill tone="warning">No salary</Pill>}
-                      {p.flags.notInPeriod && <Pill tone="warning">Not in the period</Pill>}
-                      {p.flags.changed && <Pill tone="neutral">Changed</Pill>}
-                      {p.inputs > 0 && <Pill tone="gold">{p.inputs} {p.inputs === 1 ? 'input' : 'inputs'}</Pill>}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+        <div className={cn('transition-opacity', stale && 'opacity-50')}>
+          <ul aria-label="People in the run" className="divide-y divide-foreground/8 md:hidden">
+            {data.items.map((p) => (
+              <li key={p.id}>
+                <button type="button" onClick={() => setOpen(p.id)} className="flex w-full items-start gap-3 rounded-2xl py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <Initials name={p.name || p.employeeCode} />
+                  <span className="min-w-0 flex-1 space-y-2">
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium">{p.name || p.employeeCode}</span>
+                        <span className="block text-xs text-muted-foreground">{p.employeeCode}</span>
+                      </span>
+                      {!data.salaryHidden && <span className="text-base tabular-nums">{rupees(p.netPay)}</span>}
+                    </span>
+                    <Days person={p} period={period} />
+                    <Notes person={p} />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
+            <Table aria-label="People in the run" className="table-fixed text-[13px]">
+              <TableHeader>
+                <TableRow>{columns.map(({ name, i }, n) => <TableHead key={name} style={{ width: widths[n] }} className={cn(i > 1 && i < 5 && 'text-right', i === 2 && 'max-lg:hidden xl:max-[88rem]:hidden')}>{name}</TableHead>)}</TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.items.map((p) => (
+                  <TableRow key={p.id} className="cursor-pointer" onClick={() => setOpen(p.id)}>
+                    <TableCell>
+                      <span className="flex items-center gap-3">
+                        <Initials name={p.name || p.employeeCode} />
+                        <span className="min-w-0">
+                          <button type="button" className="block max-w-full truncate rounded text-left text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={(e) => { e.stopPropagation(); setOpen(p.id) }}>{p.name || p.employeeCode}</button>
+                          <span className="block text-xs text-muted-foreground">{p.employeeCode}</span>
+                        </span>
+                      </span>
+                    </TableCell>
+                    <TableCell><Days person={p} period={period} /></TableCell>
+                    {!data.salaryHidden && (
+                      <>
+                        <TableCell className="text-right text-muted-foreground tabular-nums max-lg:hidden xl:max-[88rem]:hidden">{rupees(p.monthlyGross)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{rupees(p.earnedGross)}</TableCell>
+                        <TableCell className="text-right text-[15px] font-medium tabular-nums">{rupees(p.netPay)}</TableCell>
+                      </>
+                    )}
+                    <TableCell><Notes person={p} line /></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       ))}
-      {data && data.total > PAGE && (
-        <nav aria-label="People pages" className="flex items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground tabular-nums">{(page - 1) * PAGE + 1}–{Math.min(page * PAGE, data.total)} of {data.total}</span>
-          <div className="flex gap-1">
-            <Button size="sm" variant="secondary" className="min-h-9 rounded-full" disabled={page <= 1 || stale} onClick={() => setPage(page - 1)}><ChevronLeft aria-hidden />Previous</Button>
-            <Button size="sm" variant="secondary" className="min-h-9 rounded-full" disabled={page * PAGE >= data.total || stale} onClick={() => setPage(page + 1)}>Next<ChevronRight aria-hidden /></Button>
-          </div>
-        </nav>
-      )}
+      {data && !held && <RangePager label="People pages" page={page} size={PAGE} total={data.total} busy={stale} onPage={setPage} />}
       {open !== null && <PersonDetails runId={runId} personId={open} canChange={canChange} close={() => setOpen(null)} />}
-    </section>
+    </RunPanel>
   )
 }
 
-function countOf(counts: Counts, flag: Flag) {
-  return { NO_SALARY: counts.noSalary, CHANGED: counts.changed, HAS_INPUTS: counts.hasInputs, NOT_IN_PERIOD: counts.notInPeriod, UNPAID_DAYS: counts.unpaidDays, UNCLEAR_DAYS: counts.unclearDays, ALL_ABSENT: counts.allAbsent, PAY_NOT_WORKED_OUT: counts.payNotWorkedOut, MANUAL_HOLD: counts.manualHold, NO_PF: counts.noPf }[flag]
+const rupees = (amount: number | null) => (amount === null ? '—' : formatMoney(amount, 'INR'))
+
+// Their days as a bar: paid, to check, unpaid - of the days they are in the run (only those, until the pay is worked out)
+function Days({ person: p, period }: { person: Person; period?: { from: Date; to: Date } }) {
+  const paid = p.paidDays, unpaid = p.unpaidDays ?? 0, check = p.unclearDays ?? 0
+  const parts = [{ key: 'paid', n: paid ?? 0 }, { key: 'check', n: check }, { key: 'unpaid', n: unpaid }].filter((d) => d.n > 0)
+  const own = p.from && p.to && period && (p.from.getTime() !== period.from.getTime() || p.to.getTime() !== period.to.getTime())
+  return (
+    <span className="block text-xs text-muted-foreground tabular-nums">
+      <span className="flex max-w-[9.5rem] flex-wrap items-baseline justify-between gap-x-2">
+        <span>
+          {paid === null ? `${dayCount(p.days)} days` : <><b className="text-sm font-medium text-foreground">{dayCount(paid)}</b> of {p.days}</>}
+        </span>
+        {unpaid > 0 && <span className="text-negative-ink">{dayCount(unpaid)} unpaid</span>}
+      </span>
+      {paid !== null && (
+        <span aria-hidden className="run-days mt-1">
+          {parts.length ? parts.map((d) => <i key={d.key} data-day={d.key} style={{ '--share': d.n } as CSSProperties} />) : <i data-day="none" style={{ '--share': 1 } as CSSProperties} />}
+        </span>
+      )}
+      {own && <span className="mt-1 block whitespace-normal">{formatDate(p.from)} – {formatDate(p.to)}</span>}
+    </span>
+  )
+}
+
+// What to know about them, as pills, what needs a look first: three, or two and how many more - in the table (`line`) the
+// first and how many more, so every row is as tall (their details say all)
+function Notes({ person: p, line }: { person: Person; line?: boolean }) {
+  const why = p.payStatus === 'HELD' ? p.heldFor.filter((r) => !['NO_SALARY', 'DAYS_MISSING', 'NOT_IN_PERIOD', 'MANUAL_HOLD'].includes(r)) : []
+  const notes = [
+    p.hold && { text: p.hold.what === 'SALARY' ? 'Salary held back' : 'Payment held', warns: true, title: `${HOLD_WHAT[p.hold.what][0]} held: ${p.hold.reason}` },
+    p.payStatus === 'AGAIN' && { text: 'Work out again', warns: true },
+    ...why.map((r) => ({ text: HOLD_REASON[r], warns: true })),
+    // (the reason says it - this only where no other note does)
+    p.payStatus === 'HELD' && p.hold?.what !== 'SALARY' && !why.length && !p.flags.noSalary && !p.flags.unclearDays && !p.flags.notInPeriod && { text: 'Cannot be worked out', warns: true },
+    p.flags.noSalary && { text: 'No salary', warns: true },
+    p.flags.unclearDays && { text: `Check ${dayCount(p.unclearDays ?? 0)} ${p.unclearDays === 1 ? 'day' : 'days'}`, warns: true },
+    p.flags.allAbsent && { text: 'Absent throughout', warns: true },
+    p.flags.notInPeriod && { text: 'Not in the period', warns: true },
+    p.flags.noPf && { text: 'No PF', warns: false },
+    p.flags.changed && { text: 'Changed', warns: false },
+    p.inputs > 0 && { text: `${p.inputs} ${p.inputs === 1 ? 'input' : 'inputs'}`, warns: false },
+  ].filter((n): n is { text: string; warns: boolean; title?: string } => !!n)
+  const shown = line ? 1 : notes.length > 3 ? 2 : 3
+  return (
+    <span className={cn('flex gap-1', !line && 'flex-wrap')}>
+      {notes.slice(0, shown).map((n) => <Pill key={n.text} tone={n.warns ? 'warning' : 'neutral'} className={line ? 'min-w-0' : 'whitespace-normal'}><span className={cn(line && 'truncate')} title={n.title ?? n.text}>{n.text}</span></Pill>)}
+      {notes.length > shown && <Pill tone="neutral" className="shrink-0"><span title={notes.slice(shown).map((n) => n.text).join(', ')}>+{notes.length - shown}{!line && ' more'}</span></Pill>}
+    </span>
+  )
+}
+
+function countOf(counts: Counts, flag: PeopleFlag) {
+  return { '': counts.all, NO_SALARY: counts.noSalary, CHANGED: counts.changed, HAS_INPUTS: counts.hasInputs, NOT_IN_PERIOD: counts.notInPeriod, UNPAID_DAYS: counts.unpaidDays, UNCLEAR_DAYS: counts.unclearDays, ALL_ABSENT: counts.allAbsent, PAY_NOT_WORKED_OUT: counts.payNotWorkedOut, MANUAL_HOLD: counts.manualHold, NO_PF: counts.noPf }[flag]
 }

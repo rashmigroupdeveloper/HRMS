@@ -17,7 +17,7 @@ import * as paymentsRepository from '../payments/payments.repository.js'
 import * as settlementsRepository from '../settlements/settlements.repository.js'
 import * as peopleRepository from './people.repository.js'
 import type { PersonRow, SegmentRow } from './people.repository.js'
-import type { HoldPersonInput, PeopleListInput } from './people.schema.js'
+import type { HoldPersonInput, PeopleListInput, ReleaseHoldInput } from './people.schema.js'
 
 // Payroll stage 2 (approved 2026-11-26): who is in a pay run and the salary copy it is built from.
 // A run keeps its own copy of the salary and placement in force on each day of its period (salary rows and the latest
@@ -329,7 +329,8 @@ export async function payPeopleOf(runId: number, offCycle = false, db?: DbClient
   return new Map(people.map((p) => [p.id, { status: (pay.get(p.id)?.status ?? null) as PayStatus | null, allAbsent: dayTotals.get(p.id)?.allAbsent ?? false }]))
 }
 
-// For the run's header: how many people have unpaid days, how many need a look (unclear days, absent throughout, or
+// For the run's header: how many people have unpaid days (everyone's, whoever HR holds too - as the list it opens counts
+// them), how many need a look (unclear days, absent throughout, or
 // pay not worked out), how many have their pay held or to work out again, how many HR left out of it (their whole salary
 // held back - the user, 2026-12-31: they need nothing here, the run goes on without them), and the totals - earned gross, deductions,
 // net pay, employer contributions (null when the viewer may not see salaries) - null as a whole until worked out
@@ -341,7 +342,7 @@ export async function runCountsOf(run: { id: number; kind?: PayrollRunKind; comp
   const zero = { paidDays: 0, unpaidDays: 0, unclearDays: 0, allAbsent: false }
   const states = people.filter((p) => p.manualHoldReason === null).map((p) => ({ days: dayTotals.get(p.id) ?? zero, pay: pay.get(p.id) ?? null }))
   return {
-    unpaidDays: states.filter((s) => s.days.unpaidDays > 0).length,
+    unpaidDays: people.filter((p) => (dayTotals.get(p.id)?.unpaidDays ?? 0) > 0).length,
     toCheck: states.filter((s) => s.days.unclearDays > 0 || s.days.allAbsent || (s.pay !== null && s.pay.status !== 'WORKED_OUT')).length,
     workedOut: states.filter((s) => s.pay?.status === 'WORKED_OUT').length,
     held: states.filter((s) => s.pay?.status === 'HELD').length,
@@ -544,39 +545,43 @@ export async function refresh(viewer: CurrentUser, { runId, expectedRefreshedAt 
 const salaryHoldOf = (m: { manualHoldReason: string | null; manualHeldById: number | null; manualHeldAt: Date | null }) =>
   m.manualHoldReason ? { reason: m.manualHoldReason, heldById: m.manualHeldById!, heldAt: m.manualHeldAt! } : null
 
-// The person in the company's later regular drafts - each locked, then read again (one may have been sent meanwhile)
-async function laterDraftsWith(run: { companyId: number; payMonth: Date }, employeeId: number, tx: DbClient) {
-  for (const m of await heldRepository.listInLaterDrafts(run.companyId, run.payMonth, employeeId, tx)) await payrollRepository.lockRun(m.run.id, tx)
-  return heldRepository.listInLaterDrafts(run.companyId, run.payMonth, employeeId, tx)
+// These people in the company's later regular drafts - each draft locked once, in the order of their ids, then read again (one
+// may have been sent meanwhile)
+async function laterDraftsWith(run: { companyId: number; payMonth: Date }, employeeIds: number[], tx: DbClient) {
+  const found = await heldRepository.listInLaterDrafts(run.companyId, run.payMonth, employeeIds, tx)
+  for (const runId of new Set(found.map((m) => m.run.id))) await payrollRepository.lockRun(runId, tx)
+  return found.length ? heldRepository.listInLaterDrafts(run.companyId, run.payMonth, employeeIds, tx) : []
 }
 
 async function holdSalaryOf(personId: number, hold: { reason: string; heldById: number; heldAt: Date }, actorId: ActorId, tx: DbClient) {
   await peopleRepository.setManualHold(personId, hold, actorId, tx)
   await checksRepository.deleteAcksOf([personId], tx)
 }
-async function releaseSalaryOf(personId: number, actorId: ActorId, tx: DbClient) {
-  await peopleRepository.clearManualHold(personId, actorId, tx)
-  await checksRepository.deleteAcksOf([personId], tx)
+async function releaseSalariesOf(personIds: number[], actorId: ActorId, tx: DbClient) {
+  if (!personIds.length) return
+  await peopleRepository.clearManualHolds(personIds, actorId, tx)
+  await checksRepository.deleteAcksOf(personIds, tx)
 }
 
-// A whole-salary hold of this month, in the later drafts too: put there, or taken from there (it is the same hold: the same
-// moment it was placed). Also for a month paid in a run of its own (payroll/held).
+// A whole-salary hold of this month, put in the later drafts too. Also when a run of held salaries gives its people back
+// (payroll/held).
 export async function holdSalaryLater(run: { companyId: number; payMonth: Date }, employeeId: number, hold: { reason: string; heldById: number; heldAt: Date }, actorId: ActorId, tx: DbClient) {
-  for (const m of await laterDraftsWith(run, employeeId, tx)) if (!m.manualHoldReason && !m.paymentHolds.length) await holdSalaryOf(m.id, hold, actorId, tx)
+  for (const m of await laterDraftsWith(run, [employeeId], tx)) if (!m.manualHoldReason && !m.paymentHolds.length) await holdSalaryOf(m.id, hold, actorId, tx)
 }
-export async function releaseSalaryLater(run: { companyId: number; payMonth: Date }, employeeId: number, heldAt: Date, actorId: ActorId, tx: DbClient) {
-  for (const m of await laterDraftsWith(run, employeeId, tx)) if (m.manualHeldAt?.getTime() === heldAt.getTime()) await releaseSalaryOf(m.id, actorId, tx)
-}
-
-// The same for a hold on the payment only (the same hold: the same reason) - also from Salary payments
+// The same for a hold on the payment only - also from Salary payments
 export async function holdPaymentLater(run: { companyId: number; payMonth: Date }, employeeId: number, reason: string, actorId: ActorId, tx: DbClient) {
-  for (const m of await laterDraftsWith(run, employeeId, tx)) if (!m.manualHoldReason && !m.paymentHolds.length) await paymentsRepository.createHold(m.id, reason, actorId, tx)
+  for (const m of await laterDraftsWith(run, [employeeId], tx)) if (!m.manualHoldReason && !m.paymentHolds.length) await paymentsRepository.createHold(m.id, reason, actorId, tx)
 }
-export async function releasePaymentLater(run: { companyId: number; payMonth: Date }, employeeId: number, reason: string, actorId: ActorId, tx: DbClient) {
-  for (const m of await laterDraftsWith(run, employeeId, tx)) {
-    const open = m.paymentHolds[0]
-    if (open?.reason === reason) await paymentsRepository.releaseHold(open.id, null, actorId, tx)
-  }
+// Holds that ended in this month end in the later drafts too - the same hold there: a whole salary held at the same moment,
+// a payment held for the same reason. Everyone at once; also for a month paid in a run of its own (payroll/held) and a
+// payment released on Salary payments.
+export async function releaseLater(run: { companyId: number; payMonth: Date }, ended: { employeeId: number; salaryHeldAt?: Date; paymentReason?: string }[], actorId: ActorId, tx: DbClient) {
+  const endedOf = new Map(ended.map((e) => [e.employeeId, e]))
+  const later = await laterDraftsWith(run, [...endedOf.keys()], tx)
+  const salaries = later.filter((m) => m.manualHeldAt && m.manualHeldAt.getTime() === endedOf.get(m.employeeId)!.salaryHeldAt?.getTime())
+  const payments = later.filter((m) => m.paymentHolds[0] && m.paymentHolds[0].reason === endedOf.get(m.employeeId)!.paymentReason)
+  await releaseSalariesOf(salaries.map((m) => m.id), actorId, tx)
+  if (payments.length) await paymentsRepository.releaseHolds(payments.map((m) => m.paymentHolds[0]!.id), null, actorId, tx)
 }
 
 // People new in a regular draft who are held in their latest month before it come in held the same way - unless that month
@@ -647,11 +652,13 @@ export async function heldPeopleOf(viewer: CurrentUser, run: { id: number; kind:
   })
 }
 
-// A person of a draft run the viewer may hold or release - never themselves
+const OWN_HOLD = 'Nobody holds or releases their own salary - ask a colleague with Payroll access'
+
+// A person of a draft run the viewer may hold - never themselves
 async function personToHold(viewer: CurrentUser, run: { id: number }, personId: number, tx: DbClient) {
   const row = await peopleRepository.findPerson(run.id, personId, tx)
   if (!row) throw new ORPCError('NOT_FOUND', { message: 'This person is not in the payroll run' })
-  if (row.employeeId === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: 'Nobody holds or releases their own salary - ask a colleague with Payroll access' })
+  if (row.employeeId === viewer.employeeId) throw new ORPCError('FORBIDDEN', { message: OWN_HOLD })
   return row
 }
 
@@ -674,19 +681,27 @@ export async function holdPerson(viewer: CurrentUser, { runId, personId, what, r
   })
 }
 
-export async function releaseHoldPerson(viewer: CurrentUser, { runId, personId }: { runId: number; personId: number }) {
+// Ends the hold of one or several people of a draft run, all or none (several: the user, 2027-01-02) - whatever is held of
+// each, in the company's later drafts too. Worked through as one set, so a hundred cost what one does.
+export async function releaseHolds(viewer: CurrentUser, { runId, personIds }: ReleaseHoldInput) {
   return prisma.$transaction(async (tx) => {
     const run = await draftRunFor(viewer, runId, 'Releasing a held salary', tx)
-    const row = await personToHold(viewer, run, personId, tx)
-    const slice = { companyId: run.company.id, payMonth: run.payMonth }
-    const salary = salaryHoldOf(row)
-    const payment = row.paymentHolds[0]
-    if (salary) {
-      await releaseSalaryOf(row.id, viewer.employeeId, tx)
-      await releaseSalaryLater(slice, row.employeeId, salary.heldAt, viewer.employeeId, tx)
-    } else if (payment && (await paymentsRepository.releaseHold(payment.id, null, viewer.employeeId, tx))) {
-      if (run.kind === 'REGULAR') await releasePaymentLater(slice, row.employeeId, payment.reason, viewer.employeeId, tx)
-    } else throw new ORPCError('CONFLICT', { message: 'This salary is not held' })
-    return { released: true }
+    const people = await peopleRepository.listWithHolds(run.id, personIds, tx)
+    if (people.length < personIds.length) throw new ORPCError('NOT_FOUND', { message: personIds.length > 1 ? 'Someone picked is not in the payroll run any more - nobody was released' : 'This person is not in the payroll run' })
+    if (people.some((p) => p.employeeId === viewer.employeeId)) throw new ORPCError('FORBIDDEN', { message: OWN_HOLD })
+    const free = people.filter((p) => !p.manualHoldReason && !p.paymentHolds.length)
+    if (free.length) {
+      const first = (await employeesService.lookupPeople([free[0]!.employeeId], tx))(free[0]!.employeeId)?.name || free[0]!.employeeCode
+      throw new ORPCError('CONFLICT', { message: personIds.length === 1 ? 'This salary is not held' : `${first}${free.length > 1 ? ` and ${free.length - 1} more are` : ' is'} not held any more - nobody was released` })
+    }
+    const salaries = people.filter((p) => p.manualHoldReason)
+    const payments = people.filter((p) => !p.manualHoldReason)
+    await releaseSalariesOf(salaries.map((p) => p.id), viewer.employeeId, tx)
+    if (payments.length) await paymentsRepository.releaseHolds(payments.map((p) => p.paymentHolds[0]!.id), null, viewer.employeeId, tx)
+    if (run.kind === 'REGULAR') {
+      const ended = [...salaries.map((p) => ({ employeeId: p.employeeId, salaryHeldAt: p.manualHeldAt! })), ...payments.map((p) => ({ employeeId: p.employeeId, paymentReason: p.paymentHolds[0]!.reason }))]
+      await releaseLater({ companyId: run.company.id, payMonth: run.payMonth }, ended, viewer.employeeId, tx)
+    }
+    return { released: people.length }
   })
 }

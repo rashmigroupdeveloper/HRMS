@@ -948,9 +948,10 @@ runs (default: finalised only), the big-change % (20) and the EPS warning months
 
 **Holding someone's salary (2026-12-31):** open the person in a draft run and choose **Hold salary**, with the reason - everyone
 else goes on. *Only the payment*: worked out and approved with everyone, the money waits until it is released on Salary payments.
-*The whole salary*: left out of the run and paid later. They stay held in the months after until released. A whole salary held
+*The whole salary*: left out of the run and paid later. They stay held in the months after until released: in a draft run
+with **Release**, or several at once - tick them under People › **Held by HR** and release them together. A whole salary held
 back is listed on the Payroll page (**Held salaries**) and on its run: **Pay** makes a small run of the same month with the people
-picked, or releases the person in the next month's draft, which then pays both months. A leaver's settlement pays it as well.
+picked, or releases them in the next month's draft, which then pays both months. A leaver's settlement pays it as well.
 
 **Stage 6, salary register and payslips (2026-11-27):** **Salary register** on a run downloads Excel with every person's
 days and amounts and the totals per component (before the run is final it is marked DRAFT). Set up a payslip layout first
@@ -1193,15 +1194,16 @@ storage checks permissions/free space, and applied migration counts do not prove
 refresh labels the retained snapshot as stale. Recipients, mail bodies/subjects, raw errors, paths and credentials are
 excluded. Business administration shortcuts retain the active role's ordinary access checks.
 
-The payroll overview shows the latest month's on-page company/headcount totals, captured pay-period dates and a
-segmented Final / In approval / Draft distribution. These are the returned page's figures, not group-wide totals.
-Since 2026-12-07, these are compact paired panels; the captured pay dates replace the redundant progress ruler.
-Payroll tools holds setup/report links and New settlement, while New payroll run remains visible. Register rows,
-pay summaries and run progress use compact spacing with matching loading layouts.
-The run page groups net/gross/deductions/employer contributions with its recorded preparation steps; **Run details**
-expands audit timestamps and the calculation notes. The progress link opens Checks. The visual refinement uses the
-Crextio reference's open numerals, warm surfaces, charcoal focus and round navigation, with no reference photographs
-or invented performance figures. Desktop and phone loading layouts share the real labels and structure.
+The Payroll page shows one pay month (2026-12-31): its people by where their company's run stands, the month's steps with
+the next one to do, twelve pay months to choose from, the companies and the other runs, and whoever's salary is held.
+Payroll tools holds setup/report links and New settlement, while New payroll run remains visible.
+A pay run's page (2027-01-02) has the same look: its people by where their pay stands - select a part to see those
+people - **Run steps** with the next one lit (who did each and when is written on it; a phone shows the next step, the rest
+behind "All 7 steps"), the held salaries, and the tabs with their counts. The net pay, with where the money goes, is on the
+People tab. **Run tools** holds the rest (the register, refreshing the people, removing a draft). Up to five held people are
+named; more are counted, with a link to the whole list. Long lists are shown a page at a time with a search: ticked warnings
+stay ticked while you search or turn pages, and the bar at the foot acknowledges them together.
+Desktop and phone loading layouts share the real labels and structure.
 
 
 Executive overview (2026-12-14). A role with only Employee directory and Attendance read access, with optional Salary read, opens the decision list, Hiring approvals, today's attendance and MIS workforce comparisons on the management home page. The queue prioritises past-due requests. Select a month to compare joiners and leavers over the last six months, or sort companies by headcount or net change. The check-in percentage uses the entire day-board population. Role titles have no authority. For group hiring approvals give the named executive a group-wide Write scope for signing, with only Read permissions on the directory and attendance. The active hiring reviewer sees proposed pay on that case. No payroll administration or salary-directory grant is required.

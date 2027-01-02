@@ -48,19 +48,23 @@ export const RUN_ROW =
 export const RUN_ROW_NET =
   'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 lg:grid-cols-[minmax(0,1fr)_4.5rem_6.75rem_13.5rem_9rem_2.25rem] lg:gap-x-2 lg:gap-y-0 min-[88rem]:gap-x-3 min-[88rem]:grid-cols-[minmax(0,1fr)_5rem_7.5rem_15rem_9.5rem_2.25rem]'
 
-// The run page's header facts and tiles
-// 'Pay period': the attendance cycle of the pay month, captured on the run (26th to 25th with a start day of 26)
-export const RUN_FACT_LABELS = ['Pay period', 'People copied', 'Pay worked out'] as const
-export const RUN_OVERVIEW_METRICS = ['People', 'Monthly inputs', 'People to review'] as const
+// The run page (redesigned 2027-01-02 in the Payroll page's look): its people as a strip with its figures, its steps on the
+// one charcoal card, its pay, whoever is held, and the tabs. Texts shared with its skeletons.
+export const RUN_STEPS_TITLE = 'Run steps'
+export const RUN_STEPS_HINT =
+  'What this run needs, in order, with who did each step and when. The bright step is the next one to do, and its button goes straight to it. Warnings are worked out with the pay, so they come after it.'
+export const RUN_FIGURES = ['People', 'With unpaid days', 'Inputs', 'Warnings', 'Paid'] as const
 export const RUN_MONEY_LABELS = ['Earned gross', 'Deductions', 'Employer contributions'] as const
-export const RUN_PREPARATION_STEPS = ['People copied', 'Pay worked out', 'Approval'] as const
+export const PAY_HINT = 'What the run pays out after deductions. The employer’s contributions are what the company pays on top of the earned gross.'
+export const GOOD_TO_KNOW = 'Good to know'
 export const RUN_TABS = [{ value: 'people', label: 'People' }, { value: 'inputs', label: 'Inputs' }, { value: 'arrears', label: 'Arrears' }, { value: 'variance', label: 'Variance' }, { value: 'compare', label: 'Compare' }, { value: 'checks', label: 'Checks' }, { value: 'close', label: 'Month close' }] as const
 
 // Month-over-month variance vs the previous finalised regular run
 export const VARIANCE_TITLE = 'Month-over-month variance'
+export const VARIANCE_HINT = 'This run’s worked-out pay and days against an earlier finalised monthly run of the company - the last one unless you choose another - person by person, with why each differs.'
 export const VARIANCE_SUMMARY_LABELS = ['Net pay Δ', 'Earned gross Δ', 'Deductions Δ', 'Headcount & days'] as const
-export const VARIANCE_COLUMNS = ['Employee', 'Change', 'Paid / LOP days', 'Earned gross', 'Deductions', 'Net pay', 'Why'] as const
-export const VARIANCE_WIDTHS = ['18%', '15%', '14%', '13%', '10%', '15%', '15%'] as const
+export const VARIANCE_COLUMNS = ['Employee', 'What changed', 'Paid / LOP days', 'Earned gross', 'Deductions', 'Net pay'] as const
+export const VARIANCE_WIDTHS = ['18%', '18%', '14%', '17%', '15%', '18%'] as const
 export const VARIANCE_KINDS = [
   ['ALL', 'Everyone'],
   ['CHANGED', 'All changes'],
@@ -68,7 +72,7 @@ export const VARIANCE_KINDS = [
   ['DECREASED', 'Decreased'],
   ['ADDED', 'New in run'],
   ['REMOVED', 'Not in run'],
-  ['HELD', 'Pay held'],
+  ['HELD', 'Not worked out'],
 ] as const
 
 // Stage 7, the final settlement (approved by the user 2026-11-29) - a run of its own with a Settlement tab first
@@ -83,7 +87,7 @@ export const SETTLEMENT_NOTE = 'Pays the salary up to the leaving date with its 
 export const SETTLEMENT_FACT_LABELS = ['Leaving date', 'Joined', 'Service', 'Notice', 'Salary days here', 'PF wages a month'] as const
 export const SETTLEMENT_ITEMS_TITLE = 'Leaving items'
 export const SETTLEMENT_ITEM_COLUMNS = ['Item', 'Typed', 'In the settlement', 'Owed by the leaver', ''] as const
-export const SETTLEMENT_ITEM_WIDTHS = ['30%', '17%', '20%', '20%', '13%'] as const
+export const SETTLEMENT_ITEM_WIDTHS = ['36%', '15%', '17%', '19%', '13%'] as const
 // SettlementRole (backend - change both together): what each item is and what HR types it from
 export const SETTLEMENT_ROLE = {
   GRATUITY: ['Gratuity', 'Typed by HR from the service and the last wages - never reduced by a recovery'],
@@ -102,8 +106,10 @@ export const NO_SALARY_DAYS_NOTE = 'No salary days here: the regular run of the 
 export const ARREARS_TITLE = 'Arrears of earlier months'
 export const ARREARS_NOTE = (months: number) =>
   `"Work out pay" works each approved month of the last ${months} ${months === 1 ? 'month' : 'months'} out again from today's salary history, attendance and joining / leaving dates, and pays only the difference here, marked with its month. Changed settings never raise arrears; income tax on them is this month's.`
-export const ARREAR_COLUMNS = ['Employee', 'Month', 'Component', 'It had', 'It comes to', 'Arrears'] as const
-export const ARREAR_WIDTHS = ['24%', '12%', '22%', '14%', '14%', '14%'] as const
+export const ARREAR_TILES = ['People with arrears', 'Earlier months', 'Net arrears'] as const
+// the lines of one person, opened
+export const ARREAR_COLUMNS = ['Component', 'It had', 'It comes to', 'Arrears'] as const
+export const ARREAR_WIDTHS = ['37%', '21%', '21%', '21%'] as const
 export const NOTES_TITLE = 'Not paid in this run'
 export const ARREAR_NOTE = {
   OVERPAID: ['Overpaid', 'Worked out again it comes out lower - never deducted by itself; Recover takes it back in instalments, after approval'],
@@ -160,11 +166,13 @@ export const WARNING = {
   // B1, the Labour Codes' wage rule (2026-12-10)
   ALLOWANCES_ABOVE_LIMIT: ['Allowances above the wage limit', "This month's pay outside wages is above the share the wage rule allows - the excess counts as wages (Statutory settings, Salary components)"],
 } as const
+export const CHECKS_HINT = 'Every warning about the run’s people must be acknowledged, with a comment the approvers see, before the run can be sent. Tick several to answer them together. Your own pay is acknowledged by a colleague.'
+// (the last one only where some are acknowledged)
 export const CHECK_COLUMNS = ['', 'Employee', 'Warning', 'Acknowledged'] as const
-export const CHECK_WIDTHS = ['5%', '28%', '35%', '32%'] as const
+export const CHECK_WIDTHS = ['5%', '25%', '38%', '32%'] as const
+export const CHECK_WIDTHS_OPEN = ['5%', '33%', '62%'] as const
 export const REFRESH_LABEL = 'Refresh from employee records'
 export const COMPUTE_LABEL = 'Work out pay'
-export const NOT_LOCKED_NOTE = 'Attendance for this pay period is not locked yet. Lock the month in Payroll › Attendance lock; then the pay can be worked out.'
 
 // The attendance month lock on the Payroll page (moved from Attendance setup, the user 2026-12-17 - its own area, Payroll
 // month lock). Its title, the (i) text and the "Lock <month>?" checks - also drawn by its skeletons, change both together.
@@ -262,26 +270,30 @@ export const DEDUCTIONS_TITLE = 'Deducted'
 export const EMPLOYER_TITLE = 'Paid by the company on top'
 export const NO_PF_NOTE = 'worked out with no PF - their statutory details do not say “PF applicable”. Check the tick if they should be members.'
 
-// The people table
-export const PEOPLE_COLUMNS = ['Employee', 'Days', 'Paid', 'Unpaid', 'In the run', 'Monthly gross', 'Earned', 'Net pay', 'Notes'] as const
-export const PEOPLE_WIDTHS = ['19%', '5%', '5%', '6%', '16%', '10%', '10%', '10%', '19%'] as const
+// The people table - without its three amounts for someone who may not see salaries
+export const PEOPLE_COLUMNS = ['Employee', 'Paid days', 'Monthly gross', 'Earned', 'Net pay', 'Notes'] as const
+export const PEOPLE_WIDTHS = ['25%', '19%', '12%', '12%', '12%', '20%'] as const
+export const PEOPLE_WIDTHS_NO_MONEY = ['40%', '28%', '32%'] as const
 export const PEOPLE_FLAGS = [
   { value: '', label: 'Everyone' },
   { value: 'PAY_NOT_WORKED_OUT', label: 'Pay not worked out' },
   { value: 'MANUAL_HOLD', label: 'Held by HR' },
-  { value: 'NO_PF', label: 'No PF' },
-  { value: 'UNPAID_DAYS', label: 'With unpaid days' },
   { value: 'UNCLEAR_DAYS', label: 'Days to check' },
+  { value: 'UNPAID_DAYS', label: 'With unpaid days' },
   { value: 'ALL_ABSENT', label: 'Absent throughout' },
   { value: 'NO_SALARY', label: 'Days without salary' },
+  { value: 'NO_PF', label: 'No PF' },
   { value: 'CHANGED', label: 'Changed in the period' },
   { value: 'HAS_INPUTS', label: 'Has inputs' },
   { value: 'NOT_IN_PERIOD', label: 'No longer in the period' },
 ] as const
 
 // The inputs table
+export const INPUTS_HINT = 'What is paid or deducted in this month only: incentives, canteen and other amounts. Close the inputs once every amount is in - nothing typed changes after that until they are reopened with the reason, and the run is sent for approval only with its inputs closed.'
 export const INPUT_COLUMNS = ['Employee', 'Item', 'Amount', 'Why', 'Entered by', ''] as const
-export const INPUT_WIDTHS = ['20%', '15%', '11%', '26%', '20%', '8%'] as const
+export const INPUT_WIDTHS = ['22%', '18%', '12%', '20%', '18%', '10%'] as const
+// closed, or only to read: without the last column, the buttons'
+export const INPUT_WIDTHS_CLOSED = ['23%', '18%', '13%', '22%', '24%'] as const
 
 // A person's days: what attendance said of a half, as the muster writes it (a leave half shows its type's code)
 export const STATUS_CODE = { PRESENT: 'P', HALF_DAY: 'HD', ABSENT: 'A', WEEKLY_OFF: 'WO', HOLIDAY: 'H', MISSED_PUNCH: 'MP', LEAVE: 'L', ON_DUTY: 'OD' } as const

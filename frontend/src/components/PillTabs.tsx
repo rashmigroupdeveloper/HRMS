@@ -44,15 +44,19 @@ export function PillTabsList({ className, children, ...props }: ComponentProps<t
     showActive()
     const observer = new ResizeObserver(showActive)
     observer.observe(el)
+    // a count that arrives later widens its tab, not the row: the pill is measured again, the open tab kept in view
+    const widths = new ResizeObserver(showActive)
+    for (const tab of el.querySelectorAll('[role="tab"]')) widths.observe(tab)
     const changes = new MutationObserver(measure)
     changes.observe(el, { attributes: true, subtree: true, attributeFilter: ['data-active'] })
     el.addEventListener('scroll', measure, { passive: true })
     return () => {
       observer.disconnect()
+      widths.disconnect()
       changes.disconnect()
       el.removeEventListener('scroll', measure)
     }
-  }, [])
+  }, [triggers.length])
 
   useEffect(() => {
     if (!frame || travel) return

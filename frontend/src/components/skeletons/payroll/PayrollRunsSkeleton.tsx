@@ -4,6 +4,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { MONTH_FIGURES, MONTH_STEPS, NET_PAY, RUN_ROW, RUN_ROW_NET, STEPS_TITLE } from '@/pages/payroll/components/payroll-labels'
 import { STEP_ICONS, addMonths, shortMonth } from '@/pages/payroll/components/payroll-month'
+import { StepsCardSkeleton } from './StepsCardSkeleton'
 
 // The Payroll page's loading shapes (redesigned with it, 2026-12-31): the month's strip and figures, the charcoal steps
 // card, the twelve months, the runs' rows and the other runs. Change them together with MonthHeadline, MonthSteps,
@@ -46,41 +47,7 @@ export function MonthHeadlineSkeleton({ money }: { money: boolean }) {
 }
 
 export function MonthStepsSkeleton({ className }: { className?: string }) {
-  return (
-    <section role="status" aria-label="Loading the month’s steps" className={cn('crextio-dark-surface min-w-0 p-3 text-hero-foreground', className)}>
-      <div className="flex items-start justify-between gap-3 px-2.5 pt-2 pb-3">
-        <div className="min-w-0">
-          <p className="flex items-center gap-1 text-xl font-medium tracking-tight">
-            {STEPS_TITLE}
-            <span className="grid size-7 place-items-center text-hero-muted">
-              <Info aria-hidden className="size-4" />
-            </span>
-          </p>
-          <Skeleton className="h-4 w-40 bg-hero-foreground/10" />
-        </div>
-        <Skeleton className="h-9 w-12 bg-hero-foreground/10" />
-      </div>
-      <ol className="pay-steps">
-        {MONTH_STEPS.map((label, i) => {
-          const Icon = STEP_ICONS[i]!
-          return (
-            <li key={label} data-step="later">
-              <span className="pay-chip">
-                <Icon aria-hidden className="size-4" strokeWidth={1.75} />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-medium">{label}</span>
-                <Skeleton className="my-0.5 block h-3 w-24 bg-hero-foreground/10" />
-              </span>
-              <span className="pay-tick" />
-            </li>
-          )
-        })}
-      </ol>
-      {/* the lit step's button */}
-      <Skeleton className="mx-2.5 mt-3 mb-1.5 h-9 w-36 rounded-full bg-hero-foreground/10" />
-    </section>
-  )
+  return <StepsCardSkeleton title={STEPS_TITLE} label="Loading the month’s steps" steps={MONTH_STEPS.map((label, i) => ({ label, icon: STEP_ICONS[i]! }))} className={className} />
 }
 
 const HEIGHTS = [58, 62, 60, 66, 70, 68, 74, 72, 78, 82, 80, 30]

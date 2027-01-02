@@ -559,8 +559,8 @@ export async function releaseHold(viewer: CurrentUser, { personId, note }: Relea
   if (person.run.status !== 'FINALISED') throw new ORPCError('CONFLICT', { message: 'This run is not approved yet - release the salary on the run itself' })
   const open = person.paymentHolds[0]
   return prisma.$transaction(async (tx) => {
-    if (!open || !(await paymentsRepository.releaseHold(open.id, note || null, viewer.employeeId, tx))) throw new ORPCError('CONFLICT', { message: 'This pay is not held' })
-    if (person.run.kind === 'REGULAR') await peopleService.releasePaymentLater(person.run, person.employeeId, open.reason, viewer.employeeId, tx)
+    if (!open || !(await paymentsRepository.releaseHolds([open.id], note || null, viewer.employeeId, tx))) throw new ORPCError('CONFLICT', { message: 'This pay is not held' })
+    if (person.run.kind === 'REGULAR') await peopleService.releaseLater(person.run, [{ employeeId: person.employeeId, paymentReason: open.reason }], viewer.employeeId, tx)
     return { released: true }
   })
 }

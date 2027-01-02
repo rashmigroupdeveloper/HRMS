@@ -185,6 +185,16 @@ export function listHolds(payrollRunId: number, db: DbClient = prisma) {
   })
 }
 
+// These people of a run, held or not, each with the hold there is
+// data access: rows of one run the service found with whole-company Payroll scope
+export function listWithHolds(payrollRunId: number, personIds: number[], db: DbClient) {
+  return db.payrollRunEmployee.findMany({
+    where: { payrollRunId, id: { in: personIds } },
+    orderBy: { employeeCode: 'asc' },
+    select: { id: true, employeeId: true, employeeCode: true, manualHoldReason: true, manualHeldById: true, manualHeldAt: true, paymentHolds: openPaymentHold },
+  })
+}
+
 // Holds one draft run member's whole salary back (who and when: kept when the hold comes from an earlier month) and clears
 // what was worked out for them
 export async function setManualHold(personId: number, hold: { reason: string; heldById: ActorId; heldAt: Date }, actorId: ActorId, db: DbClient) {
@@ -196,11 +206,11 @@ export async function setManualHold(personId: number, hold: { reason: string; he
   })
 }
 
-// Releases a whole-salary hold on one draft run member so "Work out pay" pays them again
-export async function clearManualHold(personId: number, actorId: ActorId, db: DbClient) {
-  await db.payrollRunLine.deleteMany({ where: { payrollRunEmployeeId: personId } })
+// Releases the whole-salary hold of these draft run members so "Work out pay" pays them again
+export async function clearManualHolds(personIds: number[], actorId: ActorId, db: DbClient) {
+  await db.payrollRunLine.deleteMany({ where: { payrollRunEmployeeId: { in: personIds } } })
   await db.payrollRunEmployee.updateMany({
-    where: { id: personId, manualHoldReason: { not: null } },
+    where: { id: { in: personIds }, manualHoldReason: { not: null } },
     data: { manualHoldReason: null, manualHeldById: null, manualHeldAt: null, heldFor: [], heldNote: null, ...updatedBy(actorId) },
   })
 }

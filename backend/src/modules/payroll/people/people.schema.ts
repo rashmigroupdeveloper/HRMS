@@ -30,7 +30,8 @@ export const holdPersonInput = z
   })
   .strict()
 
-export const releaseHoldInput = z.object({ runId: id, personId: id }).strict()
+// one or several people of the run, all or none (the user, 2027-01-02: a hundred may be held)
+export const releaseHoldInput = z.object({ runId: id, personIds: z.array(id).min(1).max(5000).refine((ids) => new Set(ids).size === ids.length, 'Each person once') }).strict()
 
 // The screen sends back the refresh time it showed (null = never refreshed), so a stale screen cannot rebuild over a
 // newer copy
@@ -38,3 +39,4 @@ export const refreshInput = z.object({ runId: id, expectedRefreshedAt: z.date().
 
 export type PeopleListInput = z.infer<typeof peopleListInput>
 export type HoldPersonInput = z.infer<typeof holdPersonInput>
+export type ReleaseHoldInput = z.infer<typeof releaseHoldInput>

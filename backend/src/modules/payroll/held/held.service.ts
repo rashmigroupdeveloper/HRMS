@@ -103,7 +103,7 @@ export async function createRun(viewer: CurrentUser, { runId, personIds }: HeldC
         await inputsRepository.create({ personId, salaryComponentId: i.salaryComponent.id, amount: i.amount, note: i.note ?? '' }, viewer.employeeId, tx)
       }
       // the hold ends: the later drafts pay them again (and one that was going to pay this month is worked out again)
-      await peopleService.releaseSalaryLater({ companyId: run.company.id, payMonth: run.payMonth }, month.employeeId, month.manualHeldAt!, viewer.employeeId, tx)
+      await peopleService.releaseLater({ companyId: run.company.id, payMonth: run.payMonth }, [{ employeeId: month.employeeId, salaryHeldAt: month.manualHeldAt! }], viewer.employeeId, tx)
       if (month.paidBy) await workOutAgain(month.paidBy.id, month.employeeId, viewer.employeeId, tx)
     }
     return { id: created.id }
