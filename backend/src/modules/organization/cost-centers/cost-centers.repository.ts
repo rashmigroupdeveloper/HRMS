@@ -34,3 +34,18 @@ export function create(data: NewRow<Prisma.CostCenterUncheckedCreateInput>, acto
 export function update(id: number, data: Prisma.CostCenterUncheckedUpdateInput, actorId: ActorId, db: DbClient = prisma) {
   return db.costCenter.update({ where: { id }, data: { ...data, ...updatedBy(actorId) }, select: costCenterSelect })
 }
+
+// How many records of each kind name the cost centre.
+// data access: a master is deleted only when nobody in any company uses it; only the kinds in use are told, never whose
+export async function countUses(id: number, db: DbClient = prisma) {
+  const row = await db.costCenter.findUniqueOrThrow({
+    where: { id },
+    select: { _count: { select: { employees: true, approvedPositions: true, jobRecords: true, jobChanges: true, payrollSegments: true } } },
+  })
+  return row._count
+}
+
+// Anything still naming it is refused by the database
+export function remove(id: number, db: DbClient) {
+  return db.costCenter.delete({ where: { id }, select: { id: true } })
+}

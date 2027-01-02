@@ -21,7 +21,8 @@ export type OverrideTarget = {
   summary: string
   step?: { stepNo: number; totalSteps: number; who: string } | null
   heldReason?: string | null
-  feature?: string
+  // its HR Head step approves the review's documents too
+  hiringReview?: boolean
 }
 
 // Super Admin / Master Control override dialog: record an explicit decision (current step or full request) with a
@@ -43,7 +44,7 @@ export function OverrideDialog({
   const finalScope: 'STEP' | 'FULL_REQUEST' = approve ? scope : 'FULL_REQUEST'
   // a hiring review's HR Head step (3) overridden - alone or with the rest - approves its documents too (2026-12-19)
   const stepNo = target.step?.stepNo
-  const approvesDocuments = approve && target.feature === 'HIRING' && stepNo !== undefined && (finalScope === 'STEP' ? stepNo === 3 : stepNo <= 3)
+  const approvesDocuments = approve && target.hiringReview && stepNo !== undefined && (finalScope === 'STEP' ? stepNo === 3 : stepNo <= 3)
 
   const override = useMutation(
     orpc.approvals.override.mutationOptions({

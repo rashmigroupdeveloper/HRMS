@@ -101,7 +101,7 @@ export function MasterRowsSkeleton({
                 {grouped && <Skeleton className="h-3 w-1/3 rounded-full sm:hidden" />}
               </div>
               {grouped && <Skeleton className="hidden h-3 w-1/3 rounded-full sm:block" />}
-              {actions && <Skeleton className="h-8 w-16 rounded-full" />}
+              {actions && <Skeleton className="h-8 w-24 rounded-full" />}
             </li>
           ))}
         </ul>

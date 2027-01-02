@@ -29,13 +29,15 @@ import { FormError } from '@/components/FormError'
 import { ApprovalDrawerSkeleton } from '@/components/skeletons/approvals/ApprovalDrawerSkeleton'
 import { JobChangeDetails } from '@/components/JobChangeDetails'
 import { TeamOffNote } from '@/components/TeamOffNote'
+import { CandidateSalaryRevision } from '@/components/CandidateSalaryRevision'
+import { SalaryRevisionSkeleton } from '@/components/skeletons/common/SalaryRevisionSkeleton'
 import { ReasonDialog } from '@/components/ReasonDialog'
 import { Button } from '@/components/ui/button'
 import { useAccess } from '@/hooks/useAccess'
 import { usePortal } from '@/hooks/usePortal'
 import { orpc } from '@/lib/orpc'
 import { errorMessage, formatDate, formatMoney } from '@/lib/utils'
-import { refreshAfterDecision, subjectOf } from './request-kinds'
+import { isHiringReview, refreshAfterDecision, subjectOf } from './request-kinds'
 import { SwitchToCorrect, SwitchToDecide, SwitchToSelfServiceToDecide } from './SwitchToDecide'
 
 // One approval request in a side panel (the user, 2026-11-20): what it is about (the feature's own detail - a job change
@@ -59,6 +61,7 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
   const jobChange = useQuery({ ...orpc.jobChanges.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'JOB_CHANGE' })
   // a leave: its reason and the employee's balance of its type now (2026-11-22)
   const leave = useQuery({ ...orpc.leave.applications.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'LEAVE' })
+  const revision = useQuery({ ...orpc.candidates.salaryRevisions.get.queryOptions({ input: { requestId: id } }), enabled: canSeeDetails && r?.feature === 'HIRING' && !isHiringReview(r) })
   const separation = useQuery({ ...orpc.separations.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'SEPARATION' })
   const probation = useQuery({ ...orpc.probationReviews.get.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'PROBATION_REVIEW' })
   const travel = useQuery({ ...orpc.travelBudgets.forApproval.queryOptions({ input: { approvalRequestId: id } }), enabled: canSeeDetails && r?.feature === 'TRAVEL_BUDGET' })
@@ -119,13 +122,13 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
             {r.resubmitInSelfService && <SwitchToCorrect id={id} />}
             {needsRole && <SwitchToDecide id={id} roles={r.decideWith} />}
             {r.decideInSelfService && <SwitchToSelfServiceToDecide id={id} />}
-            {r.canSendBack && r.feature !== 'HIRING' && <Button variant="secondary" disabled={settling || sendBack.isPending} onClick={() => setAsking('return')}><RotateCcw /> Send back</Button>}
-            {r.canRetry && r.feature !== 'HIRING' && (
+            {r.canSendBack && !isHiringReview(r) && <Button variant="secondary" disabled={settling || sendBack.isPending} onClick={() => setAsking('return')}><RotateCcw /> Send back</Button>}
+            {r.canRetry && !isHiringReview(r) && (
               <Button variant="secondary" onClick={() => retry.mutate({ id })} disabled={retry.isPending || settling}>
                 <RotateCcw /> Send through again
               </Button>
             )}
-            {r.canDecide && r.feature !== 'HIRING' && (
+            {r.canDecide && !isHiringReview(r) && (
               <>
                 <Button variant="destructive" onClick={() => setAsking('reject')} disabled={decide.isPending || settling}>
                   <X /> Reject
@@ -159,13 +162,14 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
           {r.decideInSelfService && <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">It waits for you as a person ({r.steps.find((s) => s.status === 'OPEN')?.who.toLowerCase() ?? 'named approver'}), not for a role - switch to Employee self-service to decide it.</p>}
           {r.resubmitInSelfService && <p className="rounded-xl bg-gold-soft px-3 py-2 text-sm">It was sent back to you for a correction. Your own requests are corrected in Employee self-service.</p>}
           {r.overrideBlockedOwn && <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted-foreground">Only Master Control can override requests about you or raised by you.</p>}
-          {r.feature === 'HIRING' && r.candidate && <div className="space-y-2 rounded-xl bg-surface-2 px-3 py-3 text-sm">
+          {isHiringReview(r) && r.candidate && <div className="space-y-2 rounded-xl bg-surface-2 px-3 py-3 text-sm">
             <p>{r.canDecide ? 'Review the candidate’s employment terms and prior sign-offs before recording your decision.' : 'This is the recorded approval history. HR manages corrections and letter sending from the candidate page.'}</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{r.canDecide && <Button nativeButton={false} render={<Link to={to(`/approvals?tab=hiring&candidate=${r.candidate.id}`)} onClick={onClose} />} variant="gold">Review hiring request</Button>}
             {r.candidate.canView && <Link className="inline-flex min-h-9 items-center font-medium underline underline-offset-4" to={`/manage/onboarding/${r.candidate.id}`} onClick={onClose}>Open candidate and approval route</Link>}</div>
           </div>}
           {/* what an override would approve, on a screen of its own (2026-12-19): every detail of the review, read-only */}
-          {r.feature === 'HIRING' && r.status === 'PENDING' && r.canOverride && <Button variant="gold" className="w-fit" nativeButton={false} render={<Link to={to(`/approvals/hiring/${id}`)} onClick={onClose} />}><ShieldAlert /> Open the full hiring review</Button>}
+          {isHiringReview(r) && r.status === 'PENDING' && r.canOverride && <Button variant="gold" className="w-fit" nativeButton={false} render={<Link to={to(`/approvals/hiring/${id}`)} onClick={onClose} />}><ShieldAlert /> Open the full hiring review</Button>}
+          {r.feature === 'HIRING' && !isHiringReview(r) && canSeeDetails && <><FormError error={revision.error} />{revision.isPending ? <SalaryRevisionSkeleton /> : revision.data && <CandidateSalaryRevision revision={revision.data} candidateLink={r.candidate?.canView ? `/manage/onboarding/${r.candidate.id}` : null} />}</>}
           {r.status === 'SENT_BACK' && <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning-ink">The requester must correct and resubmit. Every approval step will restart.</p>}
           {r.feature === 'PROBATION_REVIEW' && <><FormError error={probation.error}/>{probation.isPending ? <ProbationDetailSkeleton/> : probation.data && <ProbationFacts record={probation.data}/>}</>}
           {(r.feature === 'OVERTIME' || r.feature === 'LEAVE_ENCASHMENT') && <><FormError error={overtime.error ?? encashment.error}/>{(r.feature === 'OVERTIME' ? overtime.isPending : encashment.isPending) && <BenefitFactsSkeleton/>}{(overtime.data ?? encashment.data) && <div className="rounded-xl bg-surface-2 p-3 text-sm"><p>{(overtime.data ?? encashment.data)?.reason}</p><p className="mt-2 text-xs text-muted-foreground">Policy version {(overtime.data ?? encashment.data)?.policyVersion} · valued on final approval</p></div>}</>}
@@ -313,7 +317,7 @@ export function ApprovalDrawer({ id, onClose }: { id: number; onClose: () => voi
               summary: r.summary,
               step: openStep ? { stepNo: openStep.stepNo, totalSteps: roundSteps.length, who: openStep.who } : null,
               heldReason: r.held?.reason ?? null,
-              feature: r.feature,
+              hiringReview: isHiringReview(r),
             }}
             onClose={() => setAsking(null)}
             onOverridden={() => refresh()}

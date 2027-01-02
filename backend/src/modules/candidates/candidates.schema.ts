@@ -11,7 +11,7 @@ const currencySchema = z
   .regex(/^[A-Z]{3}$/, 'Use a 3-letter currency code, e.g. INR')
 
 // Whole currency units per year (fits the Int column)
-const annualCtcSchema = z.number().int().positive().max(2_000_000_000)
+export const annualCtcSchema = z.number().int().positive().max(2_000_000_000)
 
 // Postal address printed on the offer letter
 const addressSchema = z.string().trim().min(1).max(300)
@@ -21,7 +21,7 @@ const monthsSchema = z.number().int().min(0).max(24)
 
 // The salary breakup (offer letter Annexure-I): one monthly amount per salary component, each component at most
 // once. Sent as a whole - it replaces the offer's breakup ([] removes it).
-const salaryLinesSchema = z
+export const salaryLinesSchema = z
   .array(z.object({ salaryComponentId: idSchema, monthlyAmount: monthlyAmountSchema }))
   .max(50)
   .refine((lines) => new Set(lines.map((l) => l.salaryComponentId)).size === lines.length, 'Each salary component can appear only once')

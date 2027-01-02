@@ -15,7 +15,7 @@ import { HiringTerms } from './components/HiringTerms'
 import { HIRING_FACT_LABELS, hiringFacts, hiringMoney } from './components/hiring-review'
 import { OverrideDialog } from './components/OverrideDialog'
 import { ReviewDocuments } from './components/ReviewDocuments'
-import { subjectOf } from './components/request-kinds'
+import { isHiringReview, subjectOf } from './components/request-kinds'
 
 const ACTIONS = { APPROVE: 'Approved', RETURN: 'Returned', REJECT: 'Rejected' } as const
 
@@ -32,7 +32,7 @@ export function HiringOverridePage() {
   const request = useQuery({ ...orpc.approvals.get.queryOptions({ input: { id } }), enabled: canOverride && id > 0 })
   const r = request.data
   const pending = r?.status === 'PENDING'
-  const review = useQuery({ ...orpc.candidates.recruitment.inbox.queryOptions({ input: { requestId: id } }), enabled: pending && r?.feature === 'HIRING' })
+  const review = useQuery({ ...orpc.candidates.recruitment.inbox.queryOptions({ input: { requestId: id } }), enabled: pending && !!r && isHiringReview(r) })
   const row = review.data?.[0]
   const back = to('/approvals?tab=override&kind=HIRING')
 
@@ -43,7 +43,7 @@ export function HiringOverridePage() {
   )
   if (ready && !canOverride) return <div className="space-y-3">{title}<h1 className="page-title">Hiring review</h1><EmptyState title="Only an active Super Admin or Master Control can open a hiring review for an override." hint="Switch to the Super Admin role, or open it from Approvals." /></div>
   if (!ready || request.isPending || (pending && review.isPending)) return <div className="space-y-3">{title}<HiringOverrideSkeleton label="Loading the hiring review" /></div>
-  if (!r || r.feature !== 'HIRING') return <div className="space-y-3">{title}<h1 className="page-title">Hiring review</h1><FormError error={request.error} />{!request.error && <EmptyState title="This is not a hiring review." />}</div>
+  if (!r || !isHiringReview(r)) return <div className="space-y-3">{title}<h1 className="page-title">Hiring review</h1><FormError error={request.error} />{!request.error && <EmptyState title="This is not a hiring review." />}</div>
   // decided (by the override or anyone else): the steps say how it ended
   if (!pending || !row) return (
     <div className="space-y-3">
@@ -115,7 +115,7 @@ export function HiringOverridePage() {
         const step = roundSteps.find((s) => s.status === 'OPEN') ?? (r.held ? roundSteps.find((s) => s.status === 'WAITING') : undefined)
         return (
           <OverrideDialog
-            target={{ id, isOwn: r.isOwn, expectedStepId: r.expectedStepId, label: r.label, subjectName: subjectOf(r).name, summary: r.summary, step: step ? { stepNo: step.stepNo, totalSteps: roundSteps.length, who: step.who } : null, heldReason: r.held?.reason ?? null, feature: r.feature }}
+            target={{ id, isOwn: r.isOwn, expectedStepId: r.expectedStepId, label: r.label, subjectName: subjectOf(r).name, summary: r.summary, step: step ? { stepNo: step.stepNo, totalSteps: roundSteps.length, who: step.who } : null, heldReason: r.held?.reason ?? null, hiringReview: true }}
             onClose={() => setOverriding(false)}
             onOverridden={() => setOverriding(false)}
           />

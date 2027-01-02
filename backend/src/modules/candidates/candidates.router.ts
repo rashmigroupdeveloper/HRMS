@@ -25,6 +25,7 @@ import { offerLettersRouter, offerResponseRouter } from './offer-letters/offer-l
 import { sendOfferInput } from './offer-letters/offer-letters.schema.js'
 import * as offerLettersService from './offer-letters/offer-letters.service.js'
 import { portalRouter } from './portal/portal.router.js'
+import { salaryRevisionsRouter } from './salary-revisions/salary-revisions.router.js'
 import { printedFormsRouter } from './printed-forms/printed-forms.router.js'
 
 // Routes + controller layer: input validation -> service -> result. No business logic here.
@@ -46,6 +47,8 @@ export const candidatesRouter = {
   intakeDrafts: intakeDraftsRouter,
   approvedPositions: approvedPositionsRouter,
   recruitment: recruitmentApprovalsRouter,
+  // new pay for a candidate whose offer the CEO approved (2027-01-02)
+  salaryRevisions: salaryRevisionsRouter,
   list: viewProcedure.input(listCandidatesInput).handler(({ input, context }) => candidatesService.listCandidates(input, context.user)),
   // The offers and candidates (same filters as list) as an Excel file - the "Offers & candidates" report
   export: viewProcedure.input(exportCandidatesInput).handler(({ input, context }) => candidatesService.exportCandidates(input, context.user)),

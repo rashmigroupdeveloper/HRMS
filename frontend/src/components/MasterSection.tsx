@@ -1,8 +1,10 @@
 import { client } from '@/lib/orpc'
 import { ExportButton } from '@/components/ExportButton'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, BadgeCheck, Building2, Check, CircleAlert, Factory, FileText, type LucideIcon, MapPin, Pencil, Plus, Search } from 'lucide-react'
+import { ORPCError } from '@orpc/client'
+import { Archive, ArchiveRestore, BadgeCheck, Building2, Check, CircleAlert, Factory, FileText, type LucideIcon, MapPin, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Children, Fragment, isValidElement, useEffect, useRef, useState } from 'react'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DrawerCancel, FormDrawer } from '@/components/FormDrawer'
 import { EmptyState } from '@/components/EmptyState'
 import { FormError } from '@/components/FormError'
@@ -22,7 +24,8 @@ import { cn, plantLabel } from '@/lib/utils'
 
 // One master list (Organization's companies, plants, departments...; the Salaries page's salary components) and - with
 // its area's Edit (`area`) - add, change, retire /
-// re-activate. Entries are never deleted (employees point to them); a retired one stays listed, dimmed and tagged.
+// re-activate. A retired one stays listed, dimmed and tagged. With `remove` (departments, cost centres, positions - the
+// user, 2027-01-02) a wrong entry nothing ever used can be deleted; one in use is refused and can be retired there instead.
 // The rows can be shown four ways (redesigned 2026-11-21 - one plain table for every master read badly):
 // - a table (`columns`): several facts per row (plants, cost centres, work locations); `groupBy` puts them under headings
 // - a list (`item`): short entries in several columns (designations, grades, salary components). With `columns` too, the list is what a phone shows.
@@ -118,6 +121,7 @@ export function MasterSection<T extends MasterRow>({
   toValues,
   create,
   update,
+  remove,
 }: {
   title: string
   exportSection?: Parameters<typeof client.organization.export>[0]['section']
@@ -161,6 +165,8 @@ export function MasterSection<T extends MasterRow>({
   create: (values: Values) => Promise<unknown>
   // `changes` = only the fields that changed (empty strings left out); `isActive` to retire / re-activate
   update: (id: number, changes: Values, isActive?: boolean, values?: Values) => Promise<unknown>
+  // deletes an entry nothing uses; the backend refuses (CONFLICT, saying where) one in use. Left out = no Delete button
+  remove?: (id: number) => Promise<unknown>
 }) {
   const queryClient = useQueryClient()
   const group = useAccess().coversGroup(area)
@@ -169,6 +175,12 @@ export function MasterSection<T extends MasterRow>({
   const [editing, setEditing] = useState<T | 'new' | null>(null)
   const done = () => void queryClient.invalidateQueries({ queryKey: orpc.organization.key() })
   const toggle = useMutation({ mutationFn: (row: T) => update(row.id, {}, !row.isActive), onSuccess: done })
+  const [deleting, setDeleting] = useState<T | null>(null)
+  const del = useMutation({ mutationFn: (row: T) => remove!(row.id), onSuccess: () => { done(); setDeleting(null) } })
+  // in use: the same dialog then offers to retire it (when it is not retired already)
+  const inUse = del.error instanceof ORPCError && del.error.code === 'CONFLICT'
+  const offerRetire = inUse && !!deleting?.isActive
+  const nameOf = (row: T) => directory?.(row).name ?? (textOf(item?.(row).title) || `this ${singular}`)
 
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<Status>('active')
@@ -246,6 +258,19 @@ export function MasterSection<T extends MasterRow>({
           {row.isActive ? <Archive /> : <ArchiveRestore />}
           {labelled && (row.isActive ? 'Retire' : 'Re-activate')}
         </Button>
+        {remove && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(!labelled && 'text-muted-foreground hover:text-destructive max-sm:size-9 max-sm:px-0', labelled && 'max-sm:h-9')}
+            title="Delete - only when nothing uses it"
+            aria-label={labelled ? undefined : `Delete this ${singular}`}
+            onClick={() => { del.reset(); toggle.reset(); setDeleting(row) }}
+          >
+            <Trash2 />
+            {labelled && 'Delete'}
+          </Button>
+        )}
       </div>
     )
 
@@ -437,6 +462,19 @@ export function MasterSection<T extends MasterRow>({
         <ListView rows={shown} item={item} groupBy={groupBy} actionsFor={actionsFor} />
       ) : null}
 
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete ${nameOf(deleting)}?`}
+          description={inUse ? undefined : `It is removed for good. If anything uses this ${singular}, it is kept and you can retire it instead.`}
+          confirm={offerRetire ? 'Retire instead' : 'Delete'}
+          tone={offerRetire ? 'gold' : 'destructive'}
+          cancel={inUse && !offerRetire ? 'Close' : 'Keep it'}
+          pending={del.isPending || toggle.isPending || (inUse && !offerRetire)}
+          feedback={<FormError error={toggle.error ?? del.error} />}
+          onConfirm={() => (offerRetire ? toggle.mutate(deleting, { onSuccess: () => setDeleting(null) }) : del.mutate(deleting))}
+          onClose={() => setDeleting(null)}
+        />
+      )}
       {editing && (
         <MasterDialog
           singular={singular}

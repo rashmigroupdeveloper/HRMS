@@ -1,6 +1,6 @@
 import { assertAccess } from '#core/auth/access'
 import { assertGroupWide } from '#core/auth/scope'
-import { prisma, type ActorId, type EmploymentType, type JoiningType, type SalaryCalcMethod, type SalaryComponentKind, type WorkforceCategory } from '#core/db/prisma'
+import { prisma, type ActorId, type EmploymentType, type JoiningType, type SalaryCalcMethod, type SalaryComponentKind, type SalaryLimitBase, type WorkforceCategory } from '#core/db/prisma'
 import type { CurrentUser } from '#core/rpc/procedures'
 import { fromPaise, monthlyOf, toPaise } from '#shared/utils/money'
 import { ORPCError } from '@orpc/server'
@@ -43,14 +43,15 @@ type CalcLine = {
   method: SalaryCalcMethod
   value: number | null
   minimumBase: number | null
-  onlyIfGrossAtMost: number | null
+  limitAmount: number | null
+  limitBase: SalaryLimitBase
 }
 
 // The breakup of a monthly CTC by a structure's lines - exported for the tests.
 // 1. The Monthly Gross = the CTC less the employer contributions; those can hang on the Basic, which can hang on the
 //    gross, so it is solved by repeating until it settles (exact, before rounding - HR's sheet does it with 2.1681).
-// 2. A line with "only if the gross is at most" (ESIC) is dropped when the gross comes out above it, and the gross worked
-//    out again without it (the sheet's 23,448 switch).
+// 2. A line with a limit (ESIC) is dropped when the Gross or the Basic - the line says which - comes out above it, and the
+//    gross worked out again without it (the sheet's 23,448 switch).
 // 3. Every line is rounded to the paisa - never to the rupee: a stored paisa can always be shown rounded later, a rounded
 //    amount cannot be undone (the user, 2026-11-24) - the "% of Basic" ones from the Basic so rounded; the BALANCE line
 //    takes what is left, so the lines always add up to the monthly CTC exactly.
@@ -63,6 +64,8 @@ export function computeBreakup(lines: CalcLine[], basicComponentId: number | nul
     const base = line.method === 'PERCENT_OF_CTC' ? monthlyCtc : line.method === 'PERCENT_OF_GROSS' ? gross : basic
     return ((line.value ?? 0) / 100) * Math.max(base, line.minimumBase ?? 0)
   }
+  // half up to the paisa (the small nudge keeps 5765.415 from becoming 5765.41 through floating point)
+  const toPaisa = (amount: number) => Math.round(amount * 100 + 1e-6) / 100
   const basicAt = (gross: number) => (basicLine ? amountOf(basicLine, gross, 0) : 0)
   const solveGross = (included: CalcLine[]) => {
     const employer = included.filter((line) => line.kind === 'EMPLOYER_CONTRIBUTION')
@@ -79,14 +82,12 @@ export function computeBreakup(lines: CalcLine[], basicComponentId: number | nul
   let included = lines
   let gross = solveGross(included)
   for (;;) {
-    const dropped = included.filter((line) => line.onlyIfGrossAtMost !== null && gross > line.onlyIfGrossAtMost)
+    const dropped = included.filter((line) => line.limitAmount !== null && (line.limitBase === 'BASIC' ? toPaisa(basicAt(gross)) : gross) > line.limitAmount)
     if (!dropped.length) break
     included = included.filter((line) => !dropped.includes(line))
     gross = solveGross(included)
   }
 
-  // half up to the paisa (the small nudge keeps 5765.415 from becoming 5765.41 through floating point)
-  const toPaisa = (amount: number) => Math.round(amount * 100 + 1e-6) / 100
   const basic = toPaisa(basicAt(gross))
   const amounts = new Map<number, number>()
   for (const line of included) {
@@ -191,7 +192,7 @@ async function checkLines(lines: StructureLineInput[], basicComponentId: number 
     if (!isBalance && (line.value === null || line.value === undefined)) throw bad(`Give a value for ${component.name}`)
     if (PERCENT_METHODS.includes(line.method) && (line.value ?? 0) > 100) throw bad(`${component.name}: a percentage is at most 100`)
     if (line.minimumBase != null && !PERCENT_METHODS.includes(line.method)) throw bad(`${component.name}: a minimum base is only for a percentage`)
-    if (isBalance && line.onlyIfGrossAtMost != null) throw bad(`${component.name}: the balance line has no condition`)
+    if (isBalance && line.limitAmount != null) throw bad(`${component.name}: the balance line has no limit`)
     if (isBalance && component.kind !== 'EARNING') throw bad(`The balance line must be an earning - ${component.name} is not`)
     return {
       salaryComponentId: line.salaryComponentId,
@@ -199,12 +200,14 @@ async function checkLines(lines: StructureLineInput[], basicComponentId: number 
       method: line.method,
       value: isBalance ? null : (line.value ?? null),
       minimumBase: line.minimumBase ?? null,
-      onlyIfGrossAtMost: line.onlyIfGrossAtMost ?? null,
+      limitAmount: line.limitAmount ?? null,
+      limitBase: line.limitBase ?? 'GROSS',
     }
   })
   if (out.filter((line) => line.method === 'BALANCE').length !== 1) throw bad('A structure has exactly one balance line (e.g. Special Allowance)')
   const usesBasic = out.some((line) => line.method === 'PERCENT_OF_BASIC')
   if (usesBasic && basicComponentId === null) throw bad('Choose which line is the Basic - a line is a "% of Basic"')
+  if (basicComponentId === null && out.some((line) => line.limitAmount !== null && line.limitBase === 'BASIC')) throw bad('Choose which line is the Basic - a line has a limit on the Basic')
   if (basicComponentId !== null) {
     const basic = out.find((line) => line.salaryComponentId === basicComponentId)
     if (!basic) throw bad('The Basic must be one of the structure\'s lines')
@@ -222,7 +225,7 @@ async function checkUnique(match: Match, exceptId?: number) {
 }
 
 const lineData = (lines: CalcLine[]) =>
-  lines.map(({ salaryComponentId, method, value, minimumBase, onlyIfGrossAtMost }) => ({ salaryComponentId, method, value, minimumBase, onlyIfGrossAtMost }))
+  lines.map(({ salaryComponentId, method, value, minimumBase, limitAmount, limitBase }) => ({ salaryComponentId, method, value, minimumBase, limitAmount, limitBase }))
 
 export async function createSalaryStructure({ lines, ...input }: z.infer<typeof createSalaryStructureInput>, actorId: ActorId) {
   const match = { joiningType: input.joiningType ?? null, employmentType: input.employmentType ?? null, workforceCategory: input.workforceCategory ?? null }

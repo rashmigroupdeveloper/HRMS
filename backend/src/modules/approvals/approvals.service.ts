@@ -43,7 +43,7 @@ export type FeatureHandler = {
   candidate?: {
     canView: (viewer: CurrentUser, placement: Placement) => boolean
     canCancel: (viewer: CurrentUser, placement: Placement) => boolean
-    link: (candidateId: number) => string
+    link: (candidateId: number, request: { id: number; kinds: ApprovalKind[] }) => string
     namedApprover: (candidateId: number, type: ApproverType, id: number | null, db?: DbClient) => Promise<{id:number}|{vacant:string}>
   }
   poolArea?: (kinds: ApprovalKind[]) => AccessArea
@@ -177,7 +177,7 @@ function featureAllows(viewer: CurrentUser, request: RequestRow, what: 'canView'
 // Where the request is seen in the app
 async function linkOf(request: RequestRow) {
   const handler = handlerOf(request.feature)
-  if (request.candidate) return handler.candidate?.link(request.candidate.id) ?? ''
+  if (request.candidate) return handler.candidate?.link(request.candidate.id, request) ?? ''
   if (request.companyId !== null) return handler.company ? handler.company.link(request.id) : ''
   return handler.link(request.employee!.employeeCode)
 }
@@ -937,6 +937,8 @@ async function toRows(requests: RequestRow[]) {
       id: r.id,
       feature: r.feature,
       label: labelOf(r),
+      // what it is, for the screens (one feature can have several kinds: a hiring review, a candidate's salary revision)
+      kinds: r.kinds,
       status: r.status,
       summary: r.summary,
       candidate: r.candidate ? { id: r.candidate.id, name: fullName(r.candidate) } : null,

@@ -229,6 +229,7 @@ export function Candidate({
   created,
   top,
   draft,
+  approved,
   vacancyId,
   samplePositions,
   recordVacancy,
@@ -237,6 +238,8 @@ export function Candidate({
   vacancyId?: number
   samplePositions?: typeof import('./Vacancies').initialVacancies
   draft?: Draft
+  // the CEO approved it: its position may differ from the vacancy's (2027-01-02)
+  approved?: boolean
   access?: Access
   live?: LiveData
   tint: Tint
@@ -274,7 +277,8 @@ export function Candidate({
     job = source?.jobs.find((j) => j.id === +v('Designation'))
   // compulsory (2026-12-18): the vacancy's when it names them, else chosen here
   const workLocationId = position?.workLocationId ?? (+v('Work location') || undefined),
-    postId = position?.positionId ?? (+v('Position') || undefined)
+    postOfVacancy = approved && position?.id === draft?.approvedPositionId ? null : position?.positionId,
+    postId = postOfVacancy ?? (+v('Position') || undefined)
   const [addedPosts, addPost] = useState<{ id: number; name: string }[]>([])
   const posts = [...(source?.posts ?? []), ...addedPosts.filter((a) => !source?.posts.some((p) => p.id === a.id))]
   async function newPosition(name: string) {
@@ -883,9 +887,9 @@ export function Candidate({
               ) : (
                 picker('Work location', source.locations.map((l) => ({ id: l.id, text: l.name })))
               )}
-              {position?.positionId ? (
+              {postOfVacancy ? (
                 <Text style={ui.label}>
-                  Position · {posts.find((p) => p.id === position.positionId)?.name ?? 'set by the vacancy'}
+                  Position · {posts.find((p) => p.id === postOfVacancy)?.name ?? 'set by the vacancy'}
                 </Text>
               ) : (
                 <>

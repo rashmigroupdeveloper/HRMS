@@ -95,7 +95,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 
 **Excel review reports (2026-11-24):** Data exports use the shared report writer. Actual column headings remain on row 1; code/text and date formats remain usable for Excel/import workflows. Reports add a separate **Review notes** sheet with preparer, UTC export time, coverage, filter context, per-sheet row counts, reviewer/date/outcome and remarks. Data sheets use A4 landscape printing, repeated row headings, repeated identifier columns A:B for wide reports, page numbers and reviewer/date footers. Very wide sheets print across pages at 85% rather than shrinking all columns to unreadable text. Narrow sheets fit one page wide. Printouts are manual review aids: exporting or marking the sheet does not approve requests or change HRMS records. Import templates remain unchanged. All report endpoints return an `.xlsx` File.
 
-**Total APIs: 682**
+**Total APIs: 688**
 
 | # | API | Access | What it does |
 |---|---|---|---|
@@ -201,9 +201,11 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 72 | `organization.costCenters.list` | Logged in | List cost centres (optionally of one company) |
 | 73 | `organization.costCenters.create` | Organization: Edit | Add a SAP cost centre to a company |
 | 74 | `organization.costCenters.update` | Organization: Edit | Change or retire a cost centre |
+| 683 | `organization.costCenters.delete` | Organization: Edit | Delete a cost centre nothing uses |
 | 75 | `organization.departments.list` | Logged in | List departments (optionally those of one plant) |
 | 76 | `organization.departments.create` | Organization: Edit | Add a department |
 | 77 | `organization.departments.update` | Organization: Edit | Rename or retire a department |
+| 684 | `organization.departments.delete` | Organization: Edit | Delete a department nothing uses |
 | 78 | `organization.designations.list` | Logged in | List designations |
 | 79 | `organization.designations.create` | Organization: Edit | Add a designation |
 | 80 | `organization.designations.update` | Organization: Edit | Rename or retire a designation |
@@ -213,6 +215,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 84 | `organization.positions.list` | Logged in | List positions |
 | 85 | `organization.positions.create` | Organization: Edit, or Onboarding: Edit | Add a position |
 | 86 | `organization.positions.update` | Organization: Edit | Rename or retire a position |
+| 685 | `organization.positions.delete` | Organization: Edit | Delete a position nothing uses |
 | 87 | `organization.salaryComponents.list` | Logged in | List salary components (lines of an offer's salary breakup) |
 | 88 | `organization.salaryComponents.create` | Salary · Setup: Edit (all companies) | Add a salary component |
 | 89 | `organization.salaryComponents.update` | Salary · Setup: Edit (all companies) | Change or retire a salary component |
@@ -774,6 +777,9 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 664 | `employees.hods.assign` | Employees: Edit | Give employees an HOD picked as a person among those who head a department now - or their own department's HOD again |
 | 665 | `candidates.recruitment.pendingLois` | Logged-in employee | How many LOIs wait with the viewer now, as the HR Head (past the HOD) or the CEO (past the HR Head) |
 | 666 | `candidates.recruitment.exportPendingLois` | Logged-in employee | Those LOIs as HR's own "LOI Pending for approval" Excel sheet |
+| 686 | `candidates.salaryRevisions.list` | Onboarding: View | A candidate's salary revisions, and whether and how a new one can be asked for |
+| 687 | `candidates.salaryRevisions.raise` | Onboarding: Edit | Ask for new pay on an offer the CEO approved - the full hiring chain decides |
+| 688 | `candidates.salaryRevisions.get` | Anyone who sees the request | One revision: the pay now and as asked, for whoever may see amounts |
 | 605 | `candidates.intakeDrafts.get` | Onboarding: Edit | The caller's saved candidate, vacancy or Complete joining form, or none |
 | 606 | `candidates.intakeDrafts.save` | Onboarding: Edit | Save that form on this login, replacing the previous copy |
 | 607 | `candidates.intakeDrafts.discard` | Onboarding: Edit | Delete the caller's saved form when it is still the copy they opened |
@@ -2625,10 +2631,11 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
   (new) CTC. The background at the interview (2026-12-28) can be changed or cleared in every status until joining: it
   never reopens a hiring review, moves an offer back to DRAFT or is locked by the CEO's approval.
 - **Returns:** the updated candidate, approved position link and nullable hiring reason/replacement identity.
-- **A change keeps the hiring review in its place (the user, 2026-12-18 - replaces "a change supersedes the review"):** a change by someone in the chain after the steps above them approved opens those steps again (from the one above them); anyone else's change leaves the review at its step. A new round of the request starts (its steps copied, earlier approvals kept in the history), the change is recorded (`RecruitmentChange`) and those who already approved are e-mailed what changed - a salary only "higher" / "lower". After the CEO's approval only Master Control changes the offer (`403`), except the "Dates, probation and notice" section - `proposedJoiningDate`, `offerValidUntil`, `contractEndDate`, `trainingMonths`, `noticeMonthsTraining`, `probationMonths`, `noticeMonthsProbation`, `noticeMonthsConfirmed` (the user, 2026-12-22; it was the joining date alone) - filling a missing department and the documents asked for; the approval stays, the change is recorded on the review and nobody is e-mailed. An accepted offer still changes only the joining date and the documents asked for. **An edit may not break the review's LOI (the user, 2026-12-22):** while the review is pending or approved with an LOI template and no formal offer was sent or accepted, an edit after which that LOI can no longer be written ("The letter needs: ...") is refused with `400` "This change cannot be saved - the hiring review's Letter of Intent could not be made with it. ..." and nothing is saved; an LOI that already failed before the edit does not stop it, and a review without an LOI template (sent before 2026-12-13) is not checked. A review sent back or one whose vacancy or legal placement changes during review requires route confirmation and resubmission. The write rechecks the CEO lock inside the audited transaction. A stale edit returns `409`. Master Control may revise an open accepted offer. A material change to issued terms requires fresh candidate acceptance of the revised letter before joining.
+- **A change keeps the hiring review in its place (the user, 2026-12-18 - replaces "a change supersedes the review"):** a change by someone in the chain after the steps above them approved opens those steps again (from the one above them); anyone else's change leaves the review at its step. A new round of the request starts (its steps copied, earlier approvals kept in the history), the change is recorded (`RecruitmentChange`) and those who already approved are e-mailed what changed - a salary only "higher" / "lower". After the CEO's approval only Master Control changes the offer (`403`), except the "Dates, probation and notice" section - `proposedJoiningDate`, `offerValidUntil`, `contractEndDate`, `trainingMonths`, `noticeMonthsTraining`, `probationMonths`, `noticeMonthsProbation`, `noticeMonthsConfirmed` (the user, 2026-12-22; it was the joining date alone) - filling a missing department, `designationId` and `positionId` (the user, 2027-01-02: until the offer is accepted; a letter already sent goes back to be sent again, an accepted LOI is accepted again) and the documents asked for; the approval stays, the change is recorded on the review and nobody is e-mailed. An accepted offer still changes only the joining date and the documents asked for. **An edit may not break the review's LOI (the user, 2026-12-22):** while the review is pending or approved with an LOI template and no formal offer was sent or accepted, an edit after which that LOI can no longer be written ("The letter needs: ...") is refused with `400` "This change cannot be saved - the hiring review's Letter of Intent could not be made with it. ..." and nothing is saved; an LOI that already failed before the edit does not stop it, and a review without an LOI template (sent before 2026-12-13) is not checked. A review sent back or one whose vacancy or legal placement changes during review requires route confirmation and resubmission. The write rechecks the CEO lock inside the audited transaction. A stale edit returns `409`. Master Control may revise an open accepted offer. A material change to issued terms requires fresh candidate acceptance of the revised letter before joining.
 - **Work location and position (2026-12-18):** `workLocationId` and `positionId` take a number, never `null` - once given
   they are only changed; a candidate from before may still have none. A changed vacancy term (these two included) checks
-  that both are given and match the vacancy (`400`).
+  that both are given and match the vacancy (`400`) - after the CEO's approval, on the same vacancy, the position may
+  differ (2027-01-02); the review then lists it in `vacancyMismatch`.
 - **Approved position rules (2026-12-08):** changed vacancy terms are revalidated against the linked approval; only Master Control moves a candidate with an issued letter to another vacancy (the user, 2026-12-29; `409` for anyone else, or when it has no free opening), and the hiring review is then sent again. Contact/date-only edits preserve existing history without re-resolving the replacement employee. Historical unlinked rows remain nullable until explicitly linked for a new review. New position clears replacement identity; replacements require an exact scoped HRMS code.
 - **What it does** (depends on the status):
   - `DRAFT`: anything can change.
@@ -2745,6 +2752,33 @@ Private encrypted progress. Each login can save one new-candidate draft, one new
 - **Returns:** the file "LOI Pending for approval dated DD Mon YYYY.xlsx" - one sheet in HR's own format, 18 columns (SL No. to Remarks), without the review-notes sheet of the other exports.
 - **What it does:** one row per review. Agreed CTC is the pay the offer finally reaches (confirmed), fixed + performance; % Hike is a formula against Existing CTC; Location is the work location, else the plant; Remarks is "Approved by ..." - who gave the HOD-level approval. An HOD who is also the review's HR Head / CEO and has not approved yet reads "<name> (HOD & HR Head) - approval pending". A blank recruiter is the person who entered the candidate; anything else not recorded is "NA".
 - **Errors:** `401` not logged in.
+
+### `candidates.salaryRevisions.list`
+- **HTTP:** `POST /api/rpc/candidates/salaryRevisions/list` · **Code:** `backend/src/modules/candidates/salary-revisions/`
+- **Access:** Onboarding View.
+- **Scope:** the candidate's placement must be inside the viewer's Onboarding View rows, else `404`.
+- **Input:** `{ candidateId }`.
+- **Returns:** `{ blocked (why none can be asked for now, or null), route [{ label, person {employeeCode, name} | null }] | null, letterAgain 'LOI' | 'OFFER' | null, closesJoiningForm, items [as `get`, newest first] }`. `route` is null when blocked, without Onboarding Edit, or while the Hiring / LOI chain is not usable; `person: null` on the last two steps = the sender chooses.
+- **What it does:** feeds the "Salary revision" card on the candidate's Offer tab.
+- **Errors:** `401`; `403`; `404`.
+
+### `candidates.salaryRevisions.raise`
+- **HTTP:** `POST /api/rpc/candidates/salaryRevisions/raise` · **Code:** `backend/src/modules/candidates/salary-revisions/`
+- **Access:** Onboarding Edit.
+- **Scope:** Onboarding Edit over the candidate's placement; `404` outside View, `403` with View only.
+- **Input:** `{ candidateId, expectedUpdatedAt, reason (3-500 chars), annualCtc, performancePayAnnual?, salaryLines, salaryStructureId?, stagePays (as candidates.update; CONFIRMED required), hrHeadId?, ceoId? }` - the last two only when several people hold that role.
+- **Returns:** `{ requestId }`.
+- **What it does (the user, 2027-01-02):** once the CEO approved the offer - Letter of Intent sent or not, until joining - raises a `CANDIDATE_SALARY_REVISION` request (feature HIRING) along the full hiring chain. The offer keeps its pay until the last approval; then the new pay goes onto it, the hiring review stays approved for it, and a letter already sent must be sent and accepted again (an accepted offer reopens and its joining form closes). Approved or rejected, never sent back; one waiting at a time. While it waits the pay, employment type and placement cannot be edited and joining cannot be completed; closing the candidate cancels it. Pay outside the vacancy's range is allowed and every approver is warned. The request's summary never has an amount.
+- **Errors:** `400` the pay the offer already has, a breakup that does not match its CTC, a later stage below the one before; `409` not approved by the CEO yet, one already waiting, joined or closed, the candidate changed meanwhile, nobody can decide a step.
+
+### `candidates.salaryRevisions.get`
+- **HTTP:** `POST /api/rpc/candidates/salaryRevisions/get` · **Code:** `backend/src/modules/candidates/salary-revisions/`
+- **Access:** Logged-in employee.
+- **Scope:** whoever may see the approval request, else `404`. The amounts (`pay`) only with Onboarding View over the candidate, or while it waits for the person deciding it now and whoever may override it; else `pay: null`.
+- **Input:** `{ requestId }`.
+- **Returns:** `{ requestId, candidateId, designation, company, status, held, reason, raisedAt, raisedBy, closedAt, decisionNote, currency, outsideRange, pay { before [{ stage, annualCtc, performancePayAnnual, lines [{ name, monthlyAmount }] }], after [same], range { min, max, currency } | null } | null }`.
+- **What it does:** what the approver reads on Approvals (web and mobile). Decided with `approvals.decide`, withdrawn with `approvals.cancel`.
+- **Errors:** `401`; `404`.
 
 ### `candidates.recruitment.decide`
 - **HTTP:** `POST /api/rpc/candidates/recruitment/decide` · **Code:** `backend/src/modules/candidates/recruitment-approvals/recruitment-approvals.router.ts`
@@ -3900,6 +3934,15 @@ site can be used by several companies.
 - **What it does:** changes or retires / re-activates a cost centre.
 - **Errors:** `400` invalid input or a plant of another company · `404 NOT_FOUND` · `409 CONFLICT` code already used.
 
+### `organization.costCenters.delete`
+- **HTTP:** `POST /api/rpc/organization/costCenters/delete` · **Code:** `backend/src/modules/organization/cost-centers/`
+- **Access:** Organization: Edit.
+- **Scope:** belongs to one company - needs Organization Edit for that **whole company** (`403`); a use by another company's people refuses it too.
+- **Input:** `{ id: number }`
+- **Returns:** `{ id }`
+- **What it does:** deletes a cost centre nothing ever used (the user, 2027-01-02). One in use is refused and stays as it is, with everyone on it - retire it with `update` instead. The change history records the delete.
+- **Errors:** `400` invalid input · `403` (see Scope) · `404 NOT_FOUND` unknown id · `409 CONFLICT` in use - the message names the kinds of records that use it (employees, approved vacancies, job history, job changes, pay runs), never how many or whose.
+
 ### `organization.departments.list`
 - **HTTP:** `POST /api/rpc/organization/departments/list` · **Code:** `backend/src/modules/organization/departments/`
 - **Access:** any logged-in employee; `includeInactive: true` needs Organization: View.
@@ -3930,6 +3973,15 @@ site can be used by several companies.
 - **What it does:** changes code / name, or retires / re-activates a department.
   Name uniqueness includes retired departments and ignores case, spaces and hyphens.
 - **Errors:** `400` invalid input · `404 NOT_FOUND` unknown id · `409 CONFLICT` code or name already used.
+
+### `organization.departments.delete`
+- **HTTP:** `POST /api/rpc/organization/departments/delete` · **Code:** `backend/src/modules/organization/departments/`
+- **Access:** Organization: Edit.
+- **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
+- **Input:** `{ id: number }`
+- **Returns:** `{ id }`
+- **What it does:** deletes a department nothing ever used (the user, 2027-01-02) together with its ticks at plants (a tick alone is not a use; an HOD appointment there is). One in use is refused and stays as it is, with everyone on it - retire it with `update` instead. The change history records the delete.
+- **Errors:** `400` invalid input · `403` (see Scope) · `404 NOT_FOUND` unknown id · `409 CONFLICT` in use - the message names the kinds of records that use it (employees, candidates, approved vacancies, job history, job changes, approvals, probation reviews, HOD appointments, pay runs, data access of roles, announcements, canteen, guest houses), never how many or whose.
 
 ### `organization.designations.list`
 - **HTTP:** `POST /api/rpc/organization/designations/list` · **Code:** `backend/src/modules/organization/designations/`
@@ -4018,6 +4070,15 @@ site can be used by several companies.
 - **What it does:** renames, or retires / re-activates a position. A retired one stays where it is used but is not chosen anew. A new name differing from another position's only in case or spacing is refused (2026-12-18).
 - **Errors:** `400` invalid input · `403` (see Scope) · `404 NOT_FOUND` unknown id · `409 CONFLICT` name already used.
 
+### `organization.positions.delete`
+- **HTTP:** `POST /api/rpc/organization/positions/delete` · **Code:** `backend/src/modules/organization/positions/`
+- **Access:** Organization: Edit.
+- **Scope:** shared by every company - needs Organization Edit for **all companies** (`403`).
+- **Input:** `{ id: number }`
+- **Returns:** `{ id }`
+- **What it does:** deletes a position nothing ever used (the user, 2027-01-02). One in use is refused and stays as it is, with everyone on it - retire it with `update` instead. The change history records the delete.
+- **Errors:** `400` invalid input · `403` (see Scope) · `404 NOT_FOUND` unknown id · `409 CONFLICT` in use - the message names the kinds of records that use it (employees, candidates, approved vacancies, job history, job changes), never how many or whose.
+
 ### `organization.salaryComponents.list`
 - **HTTP:** `POST /api/rpc/organization/salaryComponents/list` · **Code:** `backend/src/modules/organization/salary-components/`
 - **Access:** any logged-in employee; `includeInactive: true` needs Salary · Setup: View (Organization: View until 2026-12-19, when the list moved to the Salaries page).
@@ -4085,9 +4146,10 @@ site can be used by several companies.
 - **Scope:** not limited by data access (one list for every company - no one's records).
 - **Input (optional):** `{ includeInactive?: boolean }`
 - **Returns:** `[{ id, name, joiningType, employmentType, workforceCategory (each null = any), basicComponentId, isActive,
-  lines [{ salaryComponentId, method, value (number | null), minimumBase, onlyIfGrossAtMost, salaryComponent {id, name,
+  lines [{ salaryComponentId, method, value (number | null), minimumBase, limitAmount, limitBase, salaryComponent {id, name,
   kind, isActive} }] }]` by name; lines in breakup order. `method`: `PERCENT_OF_CTC` / `PERCENT_OF_GROSS` /
   `PERCENT_OF_BASIC` (value = %) · `FIXED` (value = monthly amount) · `BALANCE` (what is left; no value).
+  A line with a `limitAmount` counts only while its `limitBase` (`GROSS` / `BASIC`) is at most that (2027-01-02).
 - **What it does:** how an offer's salary breakup is worked out from its CTC, one structure per type of employee (the
   user, 2026-11-24 - HR's "CTC Structure" sheet). Seeded: "Regular - White collar" and "Regular - Blue collar" (Regular
   offers: Permanent / Contract) - Basic 50% of gross, HRA 50% and bonus 8.33% of Basic (minimum base 7,000), education
@@ -4106,7 +4168,7 @@ site can be used by several companies.
   | `name` | string | yes | 1-100, unique |
   | `joiningType` / `employmentType` / `workforceCategory` | enum \| null | no | which offers it is for; empty = any. Two **active** structures never have the same three (`409`) |
   | `basicComponentId` | number \| null | when a line is `PERCENT_OF_BASIC` | one of its lines, not the balance nor itself a "% of Basic" |
-  | `lines` | `[{ salaryComponentId, method, value?, minimumBase?, onlyIfGrossAtMost? }]` | yes (1-50) | each component once, active, not a `DEDUCTION`; exactly one `BALANCE`, an earning, with no value / condition; every other line a value (up to 2 decimals; a % at most 100); `minimumBase` only on a percentage |
+  | `lines` | `[{ salaryComponentId, method, value?, minimumBase?, limitAmount?, limitBase?: 'GROSS' \| 'BASIC' }]` | yes (1-50) | each component once, active, not a `DEDUCTION`; exactly one `BALANCE`, an earning, with no value / condition; every other line a value (up to 2 decimals; a % at most 100); `minimumBase` only on a percentage; `limitBase` is `GROSS` when not given, and `BASIC` needs `basicComponentId` |
 - **Returns:** the structure (as in `list`).
 - **Errors:** `400` the rules above · `403` not for all companies · `409 CONFLICT` name used, or another active structure
   for the same offers.
@@ -5550,7 +5612,7 @@ already raised go on.
 - **Access:** any logged-in employee. Shown the same in both portals (the user, 2026-12-09 - replaces the per-portal split of 2026-11-25): the steps named to the viewer (manager, HOD, escalation, delegated to them - decided in Employee self-service only), and the role / access / fallback steps of any role they hold (decided with that role active only), each role judged on its own (never combined).
 - **Scope:** The same in both portals (2026-12-09): steps named to the viewer (as reporting / functional manager or HOD, or - a late step escalated - as the late approver's reporting manager: the relationship, CLAUDE.md section 8 rule 7) and role / access / fallback steps whose holders' data access covers the employee (and a move's new place) - never one about the viewer or raised by them.
 - **Input:** none.
-- **Returns:** `[{ id, feature, label (its kinds in words - "Salary revision", "Job / position change + Salary revision"), status, summary, employee {employeeCode, name} | null, company {code, name} | null (exactly one: a pay run is about its company - stage 5), requestedBy, raisedAt, closedAt, held, step
+- **Returns:** `[{ id, feature, kinds (2027-01-02: one feature can have several - HIRING is a hiring review or a candidate's salary revision), label (its kinds in words - "Salary revision", "Job / position change + Salary revision"), status, summary, employee {employeeCode, name} | null, company {code, name} | null (exactly one: a pay run is about its company - stage 5), requestedBy, raisedAt, closedAt, held, step
   {stepNo, of, who, approver, byFallback, note, openedAt, dueAt, late}, link, switchToSelfService, switchTo [{ id, name }] }]`, the
   oldest-waiting first. Where to switch to for deciding it (2026-12-09): `switchToSelfService` - a named step listed with a
   role active; `switchTo` - the roles the viewer holds with which they may decide a role step; neither when it is decided

@@ -41,9 +41,10 @@ const CHANGEABLE_WHEN_ACCEPTED = ['proposedJoiningDate', 'extraRequiredDocuments
 // a notice period in months or days (2026-12-22) - a number and Months / Days beside it (2026-12-23), saved as "1M" / "30D"
 // and printed on the letters as "one month" / "30 days"
 const NOTICE_INFO = 'Type the number and choose Months or Days beside it. The letter prints it as "one month" or "30 days".'
-// what HR still changes after the CEO's approval (the user, 2026-12-22: the whole "Dates, probation and notice" section) -
+// what HR still changes after the CEO's approval (the user, 2026-12-22: the whole "Dates, probation and notice" section;
+// 2027-01-02: the designation and position) -
 // the same list as OPEN_AFTER_APPROVAL in recruitment-approvals.service.ts, change both together
-const OPEN_AFTER_APPROVAL = ['proposedJoiningDate', 'offerValidUntil', 'contractEndDate', 'trainingMonths', 'noticeMonthsTraining', 'probationMonths', 'noticeMonthsProbation', 'noticeMonthsConfirmed', 'extraRequiredDocuments', 'joiningFormOnAcceptance', ...BACKGROUND]
+const OPEN_AFTER_APPROVAL = ['designationId', 'positionId', 'proposedJoiningDate', 'offerValidUntil', 'contractEndDate', 'trainingMonths', 'noticeMonthsTraining', 'probationMonths', 'noticeMonthsProbation', 'noticeMonthsConfirmed', 'extraRequiredDocuments', 'joiningFormOnAcceptance', ...BACKGROUND]
 const ID_FIELDS = ['approvedPositionId', 'companyId', 'plantId', 'workLocationId', 'positionId', 'departmentId', 'designationId', 'gradeId']
 // compulsory for a new candidate, its review and its LOI (2026-12-18); a candidate whose LOI went out before keeps none
 const COMPULSORY_AT_ONBOARDING = ['workLocationId', 'positionId']
@@ -319,6 +320,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   // the employment types that fit the chosen joining type
   const joiningType = values.joiningType as Candidate['joiningType'] | ''
   const employmentOptions = joiningType ? EMPLOYMENT_TYPES_FOR[joiningType].map((t) => ({ value: t, label: EMPLOYMENT_TYPE[t] })) : undefined
+  const positionOpen = !!review?.approved && values.approvedPositionId === initial.approvedPositionId
   const waitsForVacancy = !candidate && !values.approvedPositionId
   // the dates: the offer is answered by the joining date at the latest (the backend refuses later), and is not yet
   // past when the letter is sent
@@ -337,6 +339,8 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     ...(COMPULSORY_AT_ONBOARDING.includes(field.name)&&!!candidate?.loiNumber&&!initial[field.name]&&{required:false}),
     ...(field.name === 'recruiterName' && { placeholder: candidate?.createdBy?.name ?? me?.name }),
     ...(field.name === 'positionId' && { create: createPosition }),
+    // the CEO approved it: the position may be corrected away from the vacancy's (2027-01-02)
+    ...(field.name === 'positionId' && positionOpen && selectedPosition?.positionId && values.positionId !== String(selectedPosition.positionId) && { hint: 'Not the position on the approved vacancy' }),
     options: masterOptions[field.name] ?? (field.name === 'employmentType' ? employmentOptions : undefined) ?? field.options,
     ...(field.name === 'contractEndDate' && { required: FIXED_PERIOD.includes(values.employmentType as Candidate['employmentType']) }),
     // the offer's own salary is the first stage's (2026-12-12): training for a trainee, else probation
@@ -344,7 +348,7 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     ...(field.name === 'plantId' && !companyId && !waitsForVacancy && { placeholder: 'Choose the company first' }),
     ...(field.name === 'departmentId' && !plantId && !waitsForVacancy && { placeholder: 'Choose the plant first' }),
     // Accepted offer: the terms are locked (except the joining date and the documents asked for)
-    disabled: (waitsForVacancy && FROM_VACANCY.includes(field.name)) || (approvalLocked && !mayEditAfterApproval(field.name)) || (field.name === 'approvedPositionId' && !!candidate?.loiNumber && !review?.master) || (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='positionId'&&!!selectedPosition.positionId) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
+    disabled: (waitsForVacancy && FROM_VACANCY.includes(field.name)) || (approvalLocked && !mayEditAfterApproval(field.name)) || (field.name === 'approvedPositionId' && !!candidate?.loiNumber && !review?.master) || (accepted && !PERSON.includes(field.name) && !CHANGEABLE_WHEN_ACCEPTED.includes(field.name)) || (!!selectedPosition && (['companyId','plantId','departmentId','ctcCurrency'].includes(field.name) || (field.name==='workLocationId'&&!!selectedPosition.workLocationId) || (field.name==='positionId'&&!!selectedPosition.positionId&&!positionOpen) || (field.name==='gradeId'&&!!selectedPosition.gradeId))),
   })
   const fields = ALL_FIELDS.map(prepare)
   // The joining date moved and the contract end date did not (the user, 2026-12-22: "give option or remind, don't force"):
@@ -410,6 +414,10 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
   const locked = (id: string) => (id === 'stages' ? accepted || approvalLocked : SECTIONS.find((s) => s.id === id)!.fields.every((f) => prepare(f).disabled))
   // a sent letter goes back to Draft when an offer term changes (the backend decides; this only warns)
   const termsChanged = candidate?.status === 'OFFERED' && (breakupChanged || stagesChanged || changedFields.some((name) => !PERSON.includes(name)))
+
+  // an accepted Letter of Intent is accepted again once a term it was approved with changes (the backend decides; this warns)
+  const loiAgain = candidate?.status === 'LOI_ACCEPTED' && !candidate.offerNumber &&
+    (breakupChanged || stagesChanged || changedFields.some((name) => !PERSON.includes(name) && name !== 'extraRequiredDocuments' && name !== 'joiningFormOnAcceptance'))
 
   // The id selects hold strings; the API wants numbers
   const withIds = (payload: Record<string, unknown>) => {
@@ -623,7 +631,8 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
     >
       {candidate && (approvalLocked || review?.stageName || review?.master) && (
         <p className="my-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-muted-foreground">
-          {approvalLocked ? 'Approved terms are locked. The dates, probation and notice and the documents asked for can still be updated.'
+          {approvalLocked && accepted ? 'The offer is accepted. The joining date, personal details and the documents asked for can still be updated.'
+            : approvalLocked ? 'Approved terms are locked. The designation and position, the dates, probation and notice, and the documents asked for can still be updated.'
             : review?.stageName ? `Review is with ${review.stageName}. A vacancy change that changes the route requires a new approval.`
             : 'Master Control editing. Changes to issued terms may require sending a revised letter.'}
         </p>
@@ -693,6 +702,12 @@ function OfferForm({ candidate, initialPosition, onDone, onCreated, review }: { 
         <p role="status" className="flex items-start gap-2 rounded-xl bg-gold-soft px-3 py-2 text-xs font-medium">
           <TriangleAlert className="mt-px size-4 shrink-0" />
           An offer term changed: saving moves this offer back to Draft - send it again as a revised letter.
+        </p>
+      )}
+      {loiAgain && (
+        <p role="status" className="flex items-start gap-2 rounded-xl bg-gold-soft px-3 py-2 text-xs font-medium">
+          <TriangleAlert className="mt-px size-4 shrink-0" />
+          The candidate accepted the Letter of Intent with the old terms: after saving, send it again for them to accept.
         </p>
       )}
       {SECTIONS.map((section) => (

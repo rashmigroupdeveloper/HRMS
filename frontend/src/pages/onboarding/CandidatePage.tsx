@@ -1,6 +1,7 @@
 import './onboarding.css'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { RecruitmentApprovalPanel } from './components/RecruitmentApprovalPanel'
+import { SalaryRevisionCard } from './components/SalaryRevisionCard'
 import { useRecruitmentApproval } from '@/hooks/useRecruitmentApproval'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -301,7 +302,7 @@ function CandidatePanel({ id }: { id: number }) {
                     </>
                   )}
                   <Button variant="secondary" size="sm" disabled={!approval.isSuccess} onClick={() => setEditing(true)}>
-                    <Pencil /> {approval.data?.editor.approved && !approval.data.editor.master ? 'Edit joining details' : 'Edit candidate details'}
+                    <Pencil /> {c.status === 'ACCEPTED' && !approval.data?.editor.master ? 'Edit joining details' : 'Edit candidate details'}
                   </Button>
                   <DropdownMenu>
                     <DropdownMenuTrigger aria-label="More candidate actions" className="grid size-9 place-items-center rounded-full bg-hero-foreground/10 hover:bg-hero-foreground/20">
@@ -378,6 +379,7 @@ function CandidatePanel({ id }: { id: number }) {
         action={!canChange ? undefined : canSendLoi ? { label: c.loiNumber ? 'Send revised Letter of Intent' : 'Send Letter of Intent', run: () => setSending('LETTER_OF_INTENT') }
           : canSendFullOffer ? { label: c.offerNumber ? 'Send revised offer' : 'Send full offer', run: () => setSending('OFFER_LETTER') } : undefined}
         secondaryAction={canChange && canSkipOffer ? { label: 'Skip offer · send joining form', run: () => setSkipping(true) } : undefined} />}
+      {tab === 'offer' && <SalaryRevisionCard candidate={c} />}
       {/* the hiring review's documents (2026-12-18): attached from the draft on, approved by the review's HR Head */}
       {tab === 'offer' && c.status !== 'JOINED' && <ReviewDocumentsCard candidate={c} missing={approval.data?.documentsMissing} />}
       <div>

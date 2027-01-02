@@ -438,6 +438,44 @@ describe('hiring approval: draft to CEO sign-off', () => {
     expect((await approvalView(c.id,hr)).row?.status).toBe('APPROVED')
     expect((await approvalView(c.id,hr)).ready).toBe(true)
   })
+  // the user, 2027-01-02: HR corrects the designation and position after the CEO's approval, until the offer is accepted
+  it('lets HR change the designation and position after the CEO approved, and sends the LOI again', async () => {
+    const c = await candidate(true)
+    await storeReviewFile(c.id)
+    // the vacancy names the position: before the approval the candidate's must be that one
+    await prisma.approvedPosition.update({where:{id:c.approvedPositionId!},data:{positionId:c.position!.id}})
+    const tag = randomUUID().slice(0,8)
+    const other = await designationsService.createDesignation({name:`Corrected role ${tag}`},SYSTEM_ACTOR)
+    const post = await prisma.position.create({data:{name:`Corrected post ${tag}`,...createdBy(0)},select:{id:true}})
+    const editor = userWith(await createEmployee(place),[{access:{ONBOARDING:'WRITE'},rows:[scopeRow(company.id,null,null)]}])
+    await expect(candidatesService.updateCandidate({id:c.id,positionId:post.id},editor)).rejects.toThrow('must match the approved vacancy')
+    const r = await submit(c.id,true)
+    await decideApproval(r.id,1,'APPROVE',undefined,userWith(hod,[]))
+    await hrHeadApproves(r.id,c.id)
+    await decideApproval(r.id,3,'APPROVE',undefined,ceo)
+    const first = await offerLettersService.sendOffer(c.id,loi,hr)
+    await candidatesService.updateCandidate({id:c.id,designationId:other.id,positionId:post.id},editor)
+    const view = await approvalView(c.id,hr)
+    expect(view).toMatchObject({candidateStatus:'DRAFT',ready:true,vacancyMismatch:['position'],row:{status:'APPROVED'}})
+    expect(view.row?.changes.at(-1)?.summary).toContain(`Designation: ${designation.name} → Corrected role ${tag}`)
+    expect(view.row?.changes.at(-1)?.summary).toContain(`Corrected post ${tag}`)
+    // everything else stays Master Control's, and another company's HR cannot reach the candidate
+    await expect(candidatesService.updateCandidate({id:c.id,designationId:designation.id,annualCtc:2_450_000},editor)).rejects.toThrow('only Master Control')
+    const stranger = userWith(await createEmployee(place),[{access:{ONBOARDING:'WRITE'},rows:[scopeRow((await createCompany()).id,null,null)]}])
+    await expect(candidatesService.updateCandidate({id:c.id,designationId:designation.id},stranger)).rejects.toMatchObject({code:'NOT_FOUND'})
+    // the revised LOI needs no new approval; once accepted, a correction asks for the candidate's acceptance again
+    const again = await offerLettersService.sendOffer(c.id,loi,hr)
+    expect(again.candidate.loiNumber).toBe(first.candidate.loiNumber)
+    const letter = await prisma.offerLetter.findFirstOrThrow({where:{candidateId:c.id},orderBy:{revision:'desc'}})
+    const code = '518204'
+    await prisma.offerLetter.update({where:{id:letter.id},data:{otpHash:createHash('sha256').update(`${letter.id}:${code}`).digest('hex'),otpValidUntil:new Date(Date.now()+60000)}})
+    await offerLettersService.acceptOnline({token:new URL(again.link).pathname.split('/').at(-1)!,code,name:`QA candidate ${company.code}`,signature:signaturePng()},{ip:null,userAgent:null})
+    await candidatesService.updateCandidate({id:c.id,designationId:designation.id},editor)
+    expect(await prisma.candidate.findUniqueOrThrow({where:{id:c.id},select:{status:true,loiAcceptedAt:true}})).toEqual({status:'DRAFT',loiAcceptedAt:null})
+    // an accepted offer stays locked for HR
+    await prisma.candidate.update({where:{id:c.id},data:{status:'ACCEPTED'},select:{id:true}})
+    await expect(candidatesService.updateCandidate({id:c.id,designationId:other.id},editor)).rejects.toMatchObject({code:'CONFLICT'})
+  })
   // the user, 2026-12-18: a change keeps the review in its place; a change by someone in the chain after the steps above
   // them approved opens those steps again, from the one above them
   it('keeps the review in place when the offer changes, reopening only the steps above an approver who changed it', async () => {

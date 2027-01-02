@@ -14,7 +14,7 @@ import { type client, orpc } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
 import { RequestTypeFilter } from './RequestTypeFilter'
 import { OverrideDialog } from './OverrideDialog'
-import { type ApprovalFeature, REQUEST_KINDS, subjectOf } from './request-kinds'
+import { type ApprovalFeature, isHiringReview, REQUEST_KINDS, subjectOf } from './request-kinds'
 import { type Decided, RequestList } from './RequestList'
 
 export type OverrideFilter = 'ALL' | 'LATE' | 'HELD'
@@ -169,7 +169,7 @@ export function OverrideQueue({
       ) : (
         <>
           {/* a hiring review opens on its own screen with every detail (2026-12-19) */}
-          <RequestList rows={query.data.items} mode="override" onOpen={(id) => query.data.items.find((r) => r.id === id)?.feature === 'HIRING' ? navigate(to(`/approvals/hiring/${id}`)) : onOpen(id)} onOverride={setTarget} />
+          <RequestList rows={query.data.items} mode="override" onOpen={(id) => query.data.items.some((r) => r.id === id && isHiringReview(r)) ? navigate(to(`/approvals/hiring/${id}`)) : onOpen(id)} onOverride={setTarget} />
           <Pager page={query.data.page} pages={pages} onPage={onPage} />
         </>
       )}
@@ -185,7 +185,7 @@ export function OverrideQueue({
             summary: target.summary,
             step: target.step ? { stepNo: target.step.stepNo, totalSteps: target.step.of, who: target.step.who } : null,
             heldReason: target.held?.reason ?? null,
-            feature: target.feature,
+            hiringReview: isHiringReview(target),
           }}
           onClose={() => setTarget(null)}
           onOverridden={({ approve }) => {

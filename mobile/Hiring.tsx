@@ -161,6 +161,7 @@ export function Hiring(props: Props) {
         access={access}
         live={props.live}
         draft={data.c}
+        approved={data.view.editor.approved}
         tint={tint}
         guard={guard}
         top={top}
@@ -497,6 +498,13 @@ function Work({
   const [editSetup, showSetup] = useState(false)
   const [editDate, showDate] = useState(false)
   const [joiningDate, setJoiningDate] = useState(c.proposedJoiningDate.toISOString().slice(0, 10))
+  // after the CEO's approval HR still corrects the designation and position, until the offer is accepted (2027-01-02)
+  const [editRole, showRole] = useState(false)
+  const [role, setRole] = useState<{ job?: PickItem; post?: PickItem }>({})
+  const roleLists = useRead(editRole ? 'role' + id : null, () =>
+    Promise.all([access.client.organization.designations.list(), access.client.organization.positions.list()]))
+  const job = role.job ?? c.designation, post = role.post ?? c.position ?? undefined
+  const roleChanged = job.id !== c.designation.id || post?.id !== c.position?.id
   const [attachmentType, chooseAttachment] = useState<'PREVIOUS_PAYSLIP' | 'EDUCATION_CERTIFICATE' | 'OTHER_DOCUMENT'>('PREVIOUS_PAYSLIP')
   const [attachmentLabel, nameAttachment] = useState('')
   const [reviewFileList, listReviewFiles] = useState(false)
@@ -527,7 +535,7 @@ function Work({
     return person && id ? { id, name: person.name } : undefined
   }
   const hrHead = chosenHrHead ?? existingReviewer(0) ?? onlyOne(0), ceo = chosenCeo ?? existingReviewer(1) ?? onlyOne(1)
-  const dirty = !!(note || fit || choice || chosenHod || chosenHrHead || chosenCeo)
+  const dirty = !!(note || fit || role.job || role.post || choice || chosenHod || chosenHrHead || chosenCeo)
   const [afterDiscard, after] = useState<'refresh' | 'leave'>('leave')
   const cancelReview = (
     <Action
@@ -726,6 +734,25 @@ function Work({
             )}
             {edit && (view.editor.master || !view.editor.approved) && ['DRAFT','OFFERED','LOI_ACCEPTED','ACCEPTED'].includes(c.status) &&
               (c.status !== 'ACCEPTED' || view.editor.master) && <Action label="Edit candidate details" color={soft} run={revise} />}
+            {edit && view.editor.approved && !view.editor.master && ['DRAFT','OFFERED','LOI_ACCEPTED'].includes(c.status) && (
+              <>
+                <Action label={editRole ? 'Cancel role change' : 'Change designation or position'} color={paper} run={() => { setRole({}); showRole(!editRole) }} />
+                {editRole && (roleLists.error ? <Text accessibilityRole="alert" style={ui.body}>{roleLists.error}</Text> : <>
+                  <Picker label="Designation" tint={tint} id={job.id} selectedItem={job} items={roleLists.data?.[0]} choose={item => setRole(old => ({ ...old, job: item }))} />
+                  <Picker label="Position" tint={tint} id={post?.id} selectedItem={post} items={roleLists.data?.[1]} choose={item => setRole(old => ({ ...old, post: item }))} />
+                  {roleChanged && action('Save designation and position',
+                    job.name + (post ? ' · ' + post.name : '') + '\nThe approval stays.' + (c.status === 'DRAFT' ? '' : ' The letter must be sent again for the candidate to accept.'),
+                    async client => {
+                      await client.update({
+                        id, expectedUpdatedAt: c.updatedAt,
+                        ...(job.id !== c.designation.id && { designationId: job.id }),
+                        ...(post && post.id !== c.position?.id && { positionId: post.id }),
+                      })
+                      return 'Designation and position saved.'
+                    })}
+                </>)}
+              </>
+            )}
             {edit && (view.editor.approved || c.status === 'ACCEPTED') && c.status !== 'JOINED' && !ended && (
               <>
                 <Action label={editDate ? 'Cancel date change' : 'Change joining date'} color={paper} run={() => showDate(!editDate)} />

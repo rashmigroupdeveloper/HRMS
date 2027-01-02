@@ -1,4 +1,4 @@
-import { EmploymentType, JoiningType, SalaryCalcMethod, WorkforceCategory } from '#core/db/prisma'
+import { EmploymentType, JoiningType, SalaryCalcMethod, SalaryLimitBase, WorkforceCategory } from '#core/db/prisma'
 import { idSchema, nameSchema } from '#shared/schemas/common.schema'
 import { hasPaiseOnly } from '#shared/utils/money'
 import { z } from 'zod'
@@ -14,8 +14,9 @@ const lineInput = z.object({
   value: amountSchema.refine(hasPaiseOnly, { message: 'A value has at most 2 decimals' }).nullable().optional(),
   // the percentage applies to at least this amount (e.g. bonus: 8.33% of Basic, of no less than 7,000)
   minimumBase: amountSchema.int().nullable().optional(),
-  // only when the Monthly Gross is at most this (e.g. ESIC: 21,000)
-  onlyIfGrossAtMost: amountSchema.int().nullable().optional(),
+  // only while the Gross or the Basic (`limitBase`) is at most this (e.g. ESIC: 21,000); no base = the Gross
+  limitAmount: amountSchema.int().nullable().optional(),
+  limitBase: z.enum(SalaryLimitBase).optional(),
 })
 
 // which offers it is for: each empty = any

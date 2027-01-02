@@ -21,6 +21,8 @@ export const KIND_INFO: Record<ApprovalKind, { label: string; confidential: stri
   TRAVEL_BUDGET_SEA: { label: 'Travel budget · South East Asia', confidential: null },
   TRAVEL_BUDGET_AFRICA: { label: 'Travel budget · Africa', confidential: null },
   HIRING: { label: 'Hiring / LOI', confidential: 'salary figures, only with Salary access' },
+  // new pay for a candidate the CEO approved (the user, 2027-01-02): follows the HIRING chain, never one of its own
+  CANDIDATE_SALARY_REVISION: { label: 'Candidate salary revision', confidential: 'the salary figures' },
   TERMINATION: { label: 'HR-initiated termination', confidential: null },
   EXIT_CLEARANCE: { label: 'Exit clearance', confidential: null },
   PROBATION_REVIEW: { label: 'Probation review', confidential: 'the proposed salary figures' },
@@ -141,7 +143,7 @@ export async function listChains() {
   const person = await employeesService.lookupPeople(chains.flatMap((c) => [c.updatedById, ...c.steps.map((s) => s.approverId)]))
   const holders = await accountsService.listChainApproverChoices()
   return {
-    kinds: (Object.keys(KIND_INFO) as ApprovalKind[]).map((kind) => ({
+    kinds: (Object.keys(KIND_INFO) as ApprovalKind[]).filter((kind) => kind !== 'CANDIDATE_SALARY_REVISION').map((kind) => ({
       kind,
       ...KIND_INFO[kind],
       chains: chains
@@ -189,6 +191,7 @@ export function validTravelBudgetSteps(kind: ApprovalKind, companyName: string |
 
 export async function saveChain(viewer: CurrentUser, { kind, companyId, isActive = true, steps }: z.input<typeof saveChainInput>) {
   assertMayChange(viewer, companyId)
+  if (kind === 'CANDIDATE_SALARY_REVISION') throw new ORPCError('BAD_REQUEST', { message: 'A candidate salary revision follows the Hiring / LOI chain - change that one.' })
   if (kind === 'HIRING') assertHiringChain(steps)
   const company = companyId !== null ? await companiesService.getCompany(companyId) : null
   if (isTravelBudgetKind(kind) && !validTravelBudgetSteps(kind, company?.name, steps, isActive)) {

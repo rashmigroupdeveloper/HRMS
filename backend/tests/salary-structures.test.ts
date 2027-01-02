@@ -112,6 +112,32 @@ describe('salary structures: the breakup from the CTC', () => {
     expect(ok.lines.map((l) => l.monthlyAmount)).toEqual([5_000, 500, 4_500])
   })
 
+  it('tests a line\'s limit against the Gross or the Basic, as HR chose (the user, 2027-01-02)', async () => {
+    const [basic, special, esi] = (await Promise.all(['Basic', 'Special Allowance', 'Employer Contribution to ESI'].map(componentId))) as [number, number, number]
+    const esiAt = async (monthlyCtc: number, limitBase?: 'GROSS' | 'BASIC', basicComponentId: number | null = basic) => {
+      const r = await salaryStructuresService.calculateBreakup({
+        annualCtc: monthlyCtc * 12,
+        draft: {
+          basicComponentId,
+          lines: [
+            { salaryComponentId: basic, method: 'PERCENT_OF_GROSS', value: 50 },
+            { salaryComponentId: esi, method: basicComponentId ? 'PERCENT_OF_BASIC' : 'PERCENT_OF_GROSS', value: 3.25, limitAmount: 21_000, limitBase },
+            { salaryComponentId: special, method: 'BALANCE' },
+          ],
+        },
+      })
+      return r.lines.find((l) => l.salaryComponentId === esi)?.monthlyAmount
+    }
+    // gross 39,360.39, Basic 19,680.20: over the limit on the gross (also when no base is given), within it on the Basic
+    expect(await esiAt(40_000, 'GROSS')).toBeUndefined()
+    expect(await esiAt(40_000)).toBeUndefined()
+    expect(await esiAt(40_000, 'BASIC')).toBe(639.61)
+    // a Basic of exactly 21,000 is within the limit; above it is not
+    expect(await esiAt(42_682.5, 'BASIC')).toBe(682.5)
+    expect(await esiAt(43_000, 'BASIC')).toBeUndefined()
+    await expect(esiAt(20_000, 'BASIC', null)).rejects.toThrow('which line is the Basic')
+  })
+
   it('saves a structure, never two active ones for the same offers, and changes its lines', async () => {
     const stipend = await componentId('Stipend')
     const match = { joiningType: 'OVERSEAS', employmentType: 'APPRENTICE', workforceCategory: 'BLUE_COLLAR' } as const

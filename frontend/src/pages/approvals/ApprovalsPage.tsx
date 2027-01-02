@@ -21,7 +21,7 @@ import { usePortal } from '@/hooks/usePortal'
 import { client, orpc } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
 import { ApprovalDrawer } from './components/ApprovalDrawer'
-import { type ApprovalRow, type ListMode, REQUEST_KINDS, subjectOf } from './components/request-kinds'
+import { type ApprovalRow, isHiringReview, type ListMode, REQUEST_KINDS, subjectOf } from './components/request-kinds'
 import { type Decided, RequestList } from './components/RequestList'
 
 // Approvals (/approvals - the user, 2026-11-20; redesigned 2026-11-22): everything waiting for the logged-in employee's
@@ -53,7 +53,7 @@ export function ApprovalsPage() {
     refetchInterval: 30_000,
   })
   // Hiring decisions have a dedicated inbox. Keep requests that require a workspace switch here.
-  const waiting = toDecide.data?.filter(r => r.feature !== 'HIRING' || r.switchToSelfService || r.switchTo.length)
+  const waiting = toDecide.data?.filter(r => !isHiringReview(r) || r.switchToSelfService || r.switchTo.length)
   const tabs: [string, string, number | undefined][] = [
     ['waiting', 'Waiting for me', waiting?.length],
     ['hiring', 'Hiring approvals', hiring.data?.length],

@@ -17,3 +17,5 @@ export const updateDepartmentInput = z.object({
   name: nameSchema.optional(),
   isActive: z.boolean().optional(),
 })
+
+export const deleteDepartmentInput = z.object({ id: idSchema })

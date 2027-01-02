@@ -9,6 +9,9 @@
 enum ApprovalKind {
   // Mandatory internal review before issuing a candidate LOI (2026-12-04).
   HIRING
+  // new pay for a candidate whose offer the CEO approved (the user, 2027-01-02) - feature HIRING: it follows the Hiring /
+  // LOI chain of the company and has no chain of its own
+  CANDIDATE_SALARY_REVISION
   TERMINATION
   EXIT_CLEARANCE
   OVERTIME
@@ -236,6 +239,7 @@ model ApprovalRequest {
   candidateId Int? @map("candidate_id")
   candidate Candidate? @relation(fields: [candidateId], references: [id], onDelete: Restrict)
   recruitmentReview RecruitmentApproval?
+  candidateSalaryRevision CandidateSalaryRevision?
   exitClearance ExitClearance? @relation("ExitClearanceApproval")
   overtimeEntry OvertimeEntry?
   leaveEncashment LeaveEncashment?

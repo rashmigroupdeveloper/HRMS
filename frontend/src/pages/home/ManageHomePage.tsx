@@ -1,3 +1,4 @@
+import { isHiringReview } from '@/pages/approvals/components/request-kinds'
 import { Link } from 'react-router'
 import { ArrowUpRight } from 'lucide-react'
 import { hiringState } from '@/pages/onboarding/components/labels'
@@ -172,7 +173,7 @@ function OperationsHome() {
     title: 'Decisions', value: count, label: 'Awaiting your decision', action: 'Review approvals', to: approvals,
     note: 'Approval inbox', rows: [
       ['Past due', toDecide.data && lateCount, approvals],
-      ['Hiring decisions', toDecide.data?.filter(r=>r.feature==='HIRING').length, approvals+'?tab=hiring'],
+      ['Hiring decisions', toDecide.data?.filter(isHiringReview).length, approvals+'?tab=hiring'],
       ['My requests', raised.data?.length, approvals+'?tab=mine'],
     ],
   }

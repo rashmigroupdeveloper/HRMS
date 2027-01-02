@@ -6,6 +6,7 @@ import { FormError } from '@/components/FormError'
 import { useAccess } from '@/hooks/useAccess'
 import { orpc, type client } from '@/lib/orpc'
 import { formatDate, initialsOf, todayDay } from '@/lib/utils'
+import { isHiringReview } from '@/pages/approvals/components/request-kinds'
 import { ApprovalDrawer } from '@/pages/approvals/components/ApprovalDrawer'
 import { RoleLandscape } from './RoleLandscape'
 import { greeting } from './greeting'
@@ -41,7 +42,7 @@ export function Decisions() {
     {query.isSuccess && !rows.length && <div className="ed-clear"><Check/> {filter==='All'?'You’re all caught up':filter==='Hiring'?'No hiring decisions waiting':'Nothing past due'}</div>}
     <ul key={filter}>{rows.map(r=>{
       const name=r.candidate?.name ?? r.employee?.name ?? r.company?.name ?? r.label
-      return <li key={r.id} data-late={!!r.step?.late}><button onClick={()=>r.feature==='HIRING' && r.candidate && r.status==='PENDING' ? void navigate('/manage/approvals?tab=hiring&candidate='+r.candidate.id) : setOpen(r.id)}>
+      return <li key={r.id} data-late={!!r.step?.late}><button onClick={()=>isHiringReview(r) && r.candidate && r.status==='PENDING' ? void navigate('/manage/approvals?tab=hiring&candidate='+r.candidate.id) : setOpen(r.id)}>
         <span className="ed-avatar">{initialsOf(name)}</span>
         <span className="min-w-0"><strong className="block truncate">{name}</strong><small className="block line-clamp-2" title={r.summary}>{r.label} · {r.summary}</small></span>
         <small>{r.step?.late ? <span className="text-gold">Past due<br/><small>Raised {r.raisedAt.toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'Asia/Kolkata'})}</small></span> : r.raisedAt.toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'Asia/Kolkata'})}</small><ChevronRight/>

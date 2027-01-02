@@ -8,3 +8,5 @@ export const updatePositionInput = z.object({
   name: nameSchema.optional(),
   isActive: z.boolean().optional(),
 })
+
+export const deletePositionInput = z.object({ id: idSchema })

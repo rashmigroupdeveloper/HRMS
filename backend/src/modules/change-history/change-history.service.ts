@@ -88,6 +88,8 @@ function neededAccess(model: string | null, field: string): AccessArea | null {
   if (model && IDS_MODELS.has(model)) return 'EMPLOYEE_IDS_BANK'
   if (model === 'EmployeeDocument') return 'EMPLOYEE_DOCUMENTS'
   if (model === 'EmployeeMedicalInfo' || (/^medical/.test(field) && (model === 'Candidate' || model === 'EmployeeOnboarding'))) return 'MEDICAL'
+  // (the later stages' pay, and a salary revision asked for - 2027-01-02)
+  if (model === 'CandidateStagePay' || model === 'CandidateStagePayLine' || model === 'CandidateSalaryRevisionPay' || model === 'CandidateSalaryRevisionLine') return 'ONBOARDING'
   if (model === 'CandidateSalaryLine' || (model === 'Candidate' && /ctc|performancePay/i.test(field))) return 'ONBOARDING'
   // what an employee chose and declared against income tax (payroll stage 7, the tax year - the user, 2026-12-04: seen with
   // Payroll over the whole company, as the declarations themselves)
@@ -249,6 +251,9 @@ const MODEL_LABEL: Record<string, string> = {
   EmployeeStatutory: 'PF / ESIC details',
   EmployeeMedicalInfo: 'Medical information',
   CandidateSalaryLine: 'Offer salary line',
+  CandidateSalaryRevision: 'Salary revision',
+  CandidateSalaryRevisionPay: 'Salary revision pay',
+  CandidateSalaryRevisionLine: 'Salary revision line',
   EmployeeSalaryLine: 'Salary line',
   OfferNumberSequence: 'Offer number series',
   PlantDepartment: 'Department at a plant',

@@ -66,6 +66,7 @@ model SalaryComponent {
   candidateLines CandidateSalaryLine[]
   employeeLines  EmployeeSalaryLine[]
   candidateStagePayLines CandidateStagePayLine[]
+  candidateSalaryRevisionLines CandidateSalaryRevisionLine[]
   employeeStagePayLines  EmployeeStagePayLine[]
   // lines of salaries proposed by job changes
   jobChangeLines JobChangeSalaryLine[]
@@ -176,6 +177,7 @@ model SalaryStructure {
   jobChangeSalaries JobChangeSalary[]
   probationReviews  ProbationReview[]
   employeeSalaries  EmployeeSalary[]
+  candidateSalaryRevisionPays CandidateSalaryRevisionPay[]
 
   @@index([basicComponentId])
   @@map("salary_structures")
@@ -192,8 +194,11 @@ model SalaryStructureLine {
   value             Decimal?          @db.Decimal(10, 2)
   // the percentage applies to at least this amount (the sheet's bonus: 8.33% of Basic, but of no less than 7,000)
   minimumBase       Int?              @map("minimum_base")
-  // only when the Monthly Gross is at most this (ESIC: gross <= 21,000 - the law, the user 2026-11-24)
-  onlyIfGrossAtMost Int?              @map("only_if_gross_at_most")
+  // the line counts only while `limitBase` is at most this (ESIC: 21,000). The column keeps its first name: the server's
+  // database is built with `db push`, which takes a rename for a dropped column and refuses the deploy
+  limitAmount       Int?              @map("only_if_gross_at_most")
+  // what the limit is tested against - HR's choice per line (the user, 2027-01-02; the gross alone until then)
+  limitBase         SalaryLimitBase   @default(GROSS) @map("limit_base")
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   createdById       Int               @map("created_by_id")
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -205,6 +210,16 @@ model SalaryStructureLine {
   @@unique([structureId, salaryComponentId])
   @@index([salaryComponentId])
   @@map("salary_structure_lines")
+}
+
+// What a structure line's limit is tested against
+enum SalaryLimitBase {
+  // the Monthly Gross (the earnings)
+  GROSS
+  // the structure's Basic line
+  BASIC
+
+  @@map("salary_limit_base")
 }
 
 // How a structure line is worked out from the monthly CTC

@@ -21,6 +21,8 @@ import { useWide } from './layout'
 type Request = Awaited<ReturnType<typeof rpc.approvals.get>>
 type Choice = 'Approve' | 'Reject' | 'Send back'
 type Context = { live?: LiveData; tint: Tint }
+const isRevision = (r: Request) => r.kinds.some((k) => k.kind === 'CANDIDATE_SALARY_REVISION')
+const STAGE_PAY = { TRAINEE: 'Pay during training', PROBATION: 'Pay during probation', CONFIRMED: 'Pay after confirmation' }
 async function verify(client: typeof rpc, live: LiveData, role?: number) {
   const me = await client.accounts.me()
   if (
@@ -53,6 +55,35 @@ async function details(c: typeof rpc, r: Request, page: number): Promise<unknown
         costBreakdown: reviewDraft?.totals ?? row.totals, advanceRequested: budget.costs.advanceRequired,
         savedReview: reviewDraft ? 'Saved edits will apply when you approve or return this budget.' : undefined,
         attachment: row.attachment?.name,
+      }
+    }
+    // a candidate's salary revision (2027-01-02) - a hiring review never comes here, it has its own screen
+    case 'HIRING': {
+      if (!isRevision(r)) return undefined
+      const row = await c.candidates.salaryRevisions.get({ requestId: r.id })
+      const money = (n: number | null | undefined) => (n == null ? 'Not set' : row.currency + ' ' + n.toLocaleString('en-IN'))
+      const change = (now: number | null | undefined, next: number | null | undefined) =>
+        (now ?? 0) === (next ?? 0) ? money(next) : money(now) + ' → ' + money(next)
+      const range = row.pay?.range
+      return {
+        why: row.reason,
+        designation: row.designation,
+        company: row.company,
+        ...(row.outsideRange && {
+          warning: 'The new pay is outside the pay range approved for this vacancy' +
+            (range ? ' (' + range.currency + ' ' + range.min.toLocaleString('en-IN') + ' – ' + range.max.toLocaleString('en-IN') + ' a year)' : ''),
+        }),
+        ...(!row.pay && { amounts: 'Shown to HR and to whoever is deciding this request now' }),
+        ...Object.fromEntries((row.pay?.after ?? []).map((next) => {
+          const now = row.pay!.before.find((b) => b.stage === next.stage)
+          const lines = [...new Set([...next.lines, ...(now?.lines ?? [])].map((l) => l.name))]
+          const monthly = (from: typeof next | undefined, name: string) => from?.lines.find((l) => l.name === name)?.monthlyAmount
+          return [STAGE_PAY[next.stage], {
+            'Fixed CTC a year': change(now?.annualCtc, next.annualCtc),
+            ...((now?.performancePayAnnual || next.performancePayAnnual) && { 'Performance pay a year': change(now?.performancePayAnnual, next.performancePayAnnual) }),
+            ...Object.fromEntries(lines.map((name) => [name + ' a month', change(monthly(now, name), monthly(next, name))])),
+          }]
+        })),
       }
     }
     case 'LOANS':
@@ -102,10 +133,10 @@ async function review(live: LiveData, id: number, page: number, role?: number) {
   if (request.id !== id) throw new Error('Please reload this request.')
   const ready = !request.decideWith.length && !request.decideInSelfService
   const hiring =
-    ready && request.feature === 'HIRING' && request.canDecide
+    ready && request.feature === 'HIRING' && request.canDecide && !isRevision(request)
       ? (await client.candidates.recruitment.inbox()).find((x) => x.requestId === id)
       : undefined
-  if (ready && request.feature === 'HIRING' && request.canDecide && !hiring)
+  if (ready && request.feature === 'HIRING' && request.canDecide && !isRevision(request) && !hiring)
     throw new Error('This hiring review has changed. Refresh your inbox.')
   const facts = ready ? (hiring ?? (await details(client, request, page))) : undefined
   const pages =
@@ -137,7 +168,9 @@ export function Facts({ value }: { value: unknown }) {
             return null
           const label = Array.isArray(value)
             ? '#' + (Number(key) + 1)
-            : words(key.replace(/([a-z])([A-Z])/g, '$1 $2'))
+            : key.includes(' ')
+              ? key // already a label (a salary component's name keeps its capitals)
+              : words(key.replace(/([a-z])([A-Z])/g, '$1 $2'))
           if (v instanceof Date)
             return (
               <Field key={key} label={label} text={key.endsWith('At') ? v.toLocaleString('en-GB') : dateText(v)} />
@@ -782,7 +815,7 @@ export function Review({
   const away = Array.isArray(facts?.teamOff) ? (facts.teamOff as Away[]) : []
   const who = live ? (r?.employee?.name ?? r?.candidate?.name ?? r?.company?.name) : id === 1 ? demo.employee.name : 'You'
   // Hiring evidence and a company's figures are read before they are decided; anything else can be decided at once.
-  const readFirst = !!view?.hiring || !!r?.company
+  const readFirst = !!view?.hiring || !!r?.company || (!!r && isRevision(r))
   const decision = allowed && !failure && (
     <View style={ui.card}>
       {!choice ? (

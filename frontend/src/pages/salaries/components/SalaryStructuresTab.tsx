@@ -20,6 +20,7 @@ import { cn, errorMessage, formatMoney, sumMoney } from '@/lib/utils'
 
 type Structure = Awaited<ReturnType<typeof client.organization.salaryStructures.list>>[number]
 type Method = Structure['lines'][number]['method']
+type LimitBase = Structure['lines'][number]['limitBase']
 type Component = Awaited<ReturnType<typeof client.organization.salaryComponents.list>>[number]
 
 const METHOD_LABEL: Record<Method, string> = {
@@ -29,14 +30,15 @@ const METHOD_LABEL: Record<Method, string> = {
   FIXED: 'Fixed amount',
   BALANCE: 'Balance',
 }
+const LIMIT_BASE_LABEL: Record<LimitBase, string> = { GROSS: 'gross', BASIC: 'Basic' }
 const PERCENT: Method[] = ['PERCENT_OF_CTC', 'PERCENT_OF_GROSS', 'PERCENT_OF_BASIC']
 const inr = (n: number) => formatMoney(n, 'INR')
 
-// "50% of gross", "₹1,250 a month", "8.33% of Basic (of at least ₹7,000)", "3.25% of gross - only if the gross is at most ₹21,000"
-function ruleText(line: Pick<Structure['lines'][number], 'method' | 'value' | 'minimumBase' | 'onlyIfGrossAtMost'>) {
+// "50% of gross", "₹1,250 a month", "8.33% of Basic (of at least ₹7,000)", "3.25% of Basic - only if the Basic is at most ₹21,000"
+function ruleText(line: Pick<Structure['lines'][number], 'method' | 'value' | 'minimumBase' | 'limitAmount' | 'limitBase'>) {
   const main =
     line.method === 'BALANCE' ? 'Balance - what is left of the CTC' : line.method === 'FIXED' ? `${inr(line.value ?? 0)} a month` : `${line.value}${METHOD_LABEL[line.method]}`
-  return [main, line.minimumBase != null && `of at least ${inr(line.minimumBase)}`, line.onlyIfGrossAtMost != null && `only if the gross is at most ${inr(line.onlyIfGrossAtMost)}`]
+  return [main, line.minimumBase != null && `of at least ${inr(line.minimumBase)}`, line.limitAmount != null && `only if the ${LIMIT_BASE_LABEL[line.limitBase]} is at most ${inr(line.limitAmount)}`]
     .filter(Boolean)
     .join(' · ')
 }
@@ -123,7 +125,7 @@ export function SalaryStructuresTab({ canChange }: { canChange: boolean }) {
 
 // --- The editor ---
 
-type DraftLine = { key: number; salaryComponentId: string; method: Method; value: string; minimumBase: string; onlyIfGrossAtMost: string }
+type DraftLine = { key: number; salaryComponentId: string; method: Method; value: string; minimumBase: string; limitAmount: string; limitBase: LimitBase }
 type Draft = {
   name: string
   joiningType: string
@@ -149,7 +151,8 @@ const draftOf = (s?: Structure): Draft => ({
     method: l.method,
     value: text(l.value),
     minimumBase: text(l.minimumBase),
-    onlyIfGrossAtMost: text(l.onlyIfGrossAtMost),
+    limitAmount: text(l.limitAmount),
+    limitBase: l.limitBase,
   })),
 })
 const numberOrNull = (v: string) => (v.trim() === '' ? null : Number(v))
@@ -161,7 +164,8 @@ const linesInput = (lines: DraftLine[]) =>
       method: l.method,
       value: l.method === 'BALANCE' ? null : numberOrNull(l.value),
       minimumBase: PERCENT.includes(l.method) ? numberOrNull(l.minimumBase) : null,
-      onlyIfGrossAtMost: l.method === 'BALANCE' ? null : numberOrNull(l.onlyIfGrossAtMost),
+      limitAmount: l.method === 'BALANCE' ? null : numberOrNull(l.limitAmount),
+      limitBase: l.limitBase,
     }))
 const decimal = (v: string) => v.replace(/[^\d.]/g, '').replace(/^(\d*\.?\d{0,2}).*$/, '$1')
 const whole = (v: string) => v.replace(/\D/g, '').slice(0, 9)
@@ -265,16 +269,16 @@ function StructureDrawer({ structure, onDone }: { structure?: Structure; onDone:
         <p className="text-xs text-muted-foreground">
           One balance line (an earning, e.g. Special Allowance) takes what is left, so the lines always add up to the CTC. "% of Basic" needs the Basic chosen below.
         </p>
-        <div className="hidden grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)_5rem_5.5rem_6rem_2rem] gap-2 text-xs text-muted-foreground sm:grid">
+        <div className="hidden grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)_4.5rem_5rem_11rem_2rem] gap-2 text-xs text-muted-foreground sm:grid">
           <span>Component</span>
           <span>How</span>
           <span>Value</span>
           <span title="The percentage applies to at least this amount">Min. base</span>
-          <span title="Only while the Monthly Gross is at most this">If gross ≤</span>
+          <span title="The line counts only while the gross or the Basic is at most this">Only if at most</span>
           <span />
         </div>
         {draft.lines.map((l) => (
-          <div key={l.key} className="grid grid-cols-2 gap-2 rounded-xl border border-border/70 p-2 sm:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)_5rem_5.5rem_6rem_2rem] sm:border-0 sm:p-0">
+          <div key={l.key} className="grid grid-cols-2 gap-2 rounded-xl border border-border/70 p-2 sm:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)_4.5rem_5rem_11rem_2rem] sm:border-0 sm:p-0">
             <NativeSelect aria-label="Component" className="col-span-2 w-full sm:col-span-1 [&_select]:h-9" value={l.salaryComponentId} onChange={(e) => setLine(l.key, { salaryComponentId: e.target.value })}>
               <NativeSelectOption value="">Choose…</NativeSelectOption>
               {usable.map((c) => (
@@ -314,23 +318,35 @@ function StructureDrawer({ structure, onDone }: { structure?: Structure; onDone:
               onChange={(e) => setLine(l.key, { minimumBase: whole(e.target.value) })}
             />
             </label>
-            <label className="space-y-0.5">
-            <span className="text-xs text-muted-foreground sm:hidden">If gross ≤</span>
-            <Input
-              aria-label="Only if the gross is at most"
-              inputMode="numeric"
-              className="h-9 rounded-xl text-right tabular-nums"
-              placeholder="—"
-              disabled={l.method === 'BALANCE'}
-              value={l.method === 'BALANCE' ? '' : l.onlyIfGrossAtMost}
-              onChange={(e) => setLine(l.key, { onlyIfGrossAtMost: whole(e.target.value) })}
-            />
-            </label>
+            <div className="col-span-2 space-y-0.5 sm:col-span-1">
+              <span className="text-xs text-muted-foreground sm:hidden">Only if at most</span>
+              <div className="grid grid-cols-2 gap-1">
+                <NativeSelect
+                  aria-label="What the limit is tested against"
+                  className="w-full [&_select]:h-9"
+                  disabled={l.method === 'BALANCE'}
+                  value={l.limitBase}
+                  onChange={(e) => setLine(l.key, { limitBase: e.target.value as LimitBase })}
+                >
+                  <NativeSelectOption value="GROSS">Gross</NativeSelectOption>
+                  <NativeSelectOption value="BASIC">Basic</NativeSelectOption>
+                </NativeSelect>
+                <Input
+                  aria-label={`Only if the ${LIMIT_BASE_LABEL[l.limitBase]} is at most`}
+                  inputMode="numeric"
+                  className="h-9 rounded-xl text-right tabular-nums"
+                  placeholder="No limit"
+                  disabled={l.method === 'BALANCE'}
+                  value={l.method === 'BALANCE' ? '' : l.limitAmount}
+                  onChange={(e) => setLine(l.key, { limitAmount: whole(e.target.value) })}
+                />
+              </div>
+            </div>
             <Button
               type="button"
               size="icon-sm"
               variant="ghost"
-              className="self-end justify-self-end"
+              className="col-span-2 self-end justify-self-end sm:col-span-1"
               aria-label="Remove the line"
               onClick={() => setDraft((d) => ({ ...d, lines: d.lines.filter((x) => x.key !== l.key) }))}
             >
@@ -343,7 +359,7 @@ function StructureDrawer({ structure, onDone }: { structure?: Structure; onDone:
             type="button"
             size="sm"
             variant="secondary"
-            onClick={() => setDraft((d) => ({ ...d, lines: [...d.lines, { key: nextKey++, salaryComponentId: '', method: 'FIXED', value: '', minimumBase: '', onlyIfGrossAtMost: '' }] }))}
+            onClick={() => setDraft((d) => ({ ...d, lines: [...d.lines, { key: nextKey++, salaryComponentId: '', method: 'FIXED', value: '', minimumBase: '', limitAmount: '', limitBase: 'GROSS' }] }))}
           >
             <Plus className="size-4" />
             Add line

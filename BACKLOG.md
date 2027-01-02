@@ -588,7 +588,7 @@ the HRMS_NEW way when picked up, not copied)
   database the rule starts on deploy for every policy** (the user, 2026-12-10: grace out compulsory, existing versions
   given 0): before deploying, check each live policy's grace in and "every Nth late" (N set = every late inside the
   grace costs a half), and whether open past months should be worked out again. (5) A "Plant" policy on the live
-  database (deleted in the development database at the user's word, 2026-12-10 - the app has no delete, only Retire) is
+  database (deleted in the development database at the user's word, 2026-12-10 - the app has no delete for policies, only Retire) is
   to be looked at later.
 - **App check-in** (web / mobile, with location) for staff away from the machines - decided "later" (2026-11-16).
 - **With payroll:** working-day overtime (pay or comp-off), late-mark penalties (e.g. "3 lates = half day" - ask HR),
@@ -2643,3 +2643,12 @@ Built: a switch per kind of e-mail (the approval notices per request type), the 
 - [ ] **Fold posture checks (2026-12-30).** Angle-driven scenery, book-side sheets and tabletop controls use
   `expo-hinge`. Verify real hinges, tent mode, rotation, keyboard and the Duo system strip. The module does not
   expose hinge bounds or orientation, so check the window-based direction on devices with unusual aspect ratios.
+
+### Requests of 2027-01-02 - decided with the user, still to build (one at a time)
+- **ESI on statutory wages, in the CTC structure and in payroll:** wages = included pay + what the excluded allowances
+  exceed 50% of total pay by; that figure decides the ceiling and carries the rates, each share rounded up to the rupee.
+  Built 2027-01-02: each structure line says whether its limit is tested against the Gross or the Basic (`limitBase`), as HR
+  asked (Basic up to 21,000); the structures there keep the gross until HR changes them on Salaries › Salary structures.
+  Payroll takes the components ticked "ESI wage". HR's "Basic alone" and the rule above give different ESI whenever there
+  is other included pay (Special Allowance): which one is right waits for HR and the CA; the add-back is not built.
+  Rates and ceilings stay dated rows on Statutory settings; the CA to confirm the rule and the low-wage exemption.

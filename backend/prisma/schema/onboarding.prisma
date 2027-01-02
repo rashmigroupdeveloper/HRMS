@@ -209,6 +209,7 @@ model Candidate {
   salaryLines      CandidateSalaryLine[]
   // the planned pay of the stages after the first (the offer's own salary is the first stage's)
   stagePays        CandidateStagePay[]
+  salaryRevisions  CandidateSalaryRevision[]
   offerLetters     OfferLetter[]
   sessions         CandidateSession[]
 
@@ -755,6 +756,73 @@ model CandidateStagePayLine {
   @@unique([candidateStagePayId, salaryComponentId])
   @@index([salaryComponentId])
   @@map("candidate_stage_pay_lines")
+}
+
+// A salary revision asked for a candidate whose offer the CEO has approved (approved by the user 2027-01-02), until they
+// join: the offer keeps its pay until the same four approvers (Reporting Manager, HOD, HR Head, CEO) approve the new one.
+// Status, approvers, decisions and dates are the approval request's (kind CANDIDATE_SALARY_REVISION, feature HIRING); the
+// pay before is in its encrypted snapshot. At most one waits per candidate (checked under the audited-decision lock).
+model CandidateSalaryRevision {
+  id                Int      @id @default(autoincrement())
+  candidateId       Int      @map("candidate_id")
+  approvalRequestId Int      @unique @map("approval_request_id")
+  // why HR asks for it - every approver reads it
+  reason            String
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById       Int      @map("created_by_id")
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById       Int      @map("updated_by_id")
+
+  candidate Candidate                    @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  request   ApprovalRequest              @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
+  pays      CandidateSalaryRevisionPay[]
+
+  @@index([candidateId])
+  @@map("candidate_salary_revisions")
+}
+
+// The whole pay asked for, one row per employment stage the offer will have: the first (TRAINEE, or PROBATION) is the
+// offer's own pay, the later ones its stage pay. In the offer's currency.
+model CandidateSalaryRevisionPay {
+  id                        Int             @id @default(autoincrement())
+  candidateSalaryRevisionId Int             @map("candidate_salary_revision_id")
+  stage                     EmploymentStage
+  // Annual FIXED cost to company in whole units; a breakup (lines) adds up to it / 12
+  annualCtc                 Int             @map("annual_ctc")
+  performancePayAnnual      Int?            @map("performance_pay_annual")
+  // The structure the breakup was worked out by - a record only, as on the offer
+  salaryStructureId         Int?            @map("salary_structure_id")
+  createdAt                 DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById               Int             @map("created_by_id")
+  updatedAt                 DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById               Int             @map("updated_by_id")
+
+  revision        CandidateSalaryRevision       @relation(fields: [candidateSalaryRevisionId], references: [id], onDelete: Cascade)
+  salaryStructure SalaryStructure?              @relation(fields: [salaryStructureId], references: [id], onDelete: Restrict)
+  lines           CandidateSalaryRevisionLine[]
+
+  @@unique([candidateSalaryRevisionId, stage])
+  @@index([salaryStructureId])
+  @@map("candidate_salary_revision_pays")
+}
+
+model CandidateSalaryRevisionLine {
+  id                           Int      @id @default(autoincrement())
+  candidateSalaryRevisionPayId Int      @map("candidate_salary_revision_pay_id")
+  salaryComponentId            Int      @map("salary_component_id")
+  // per month in the currency, to the paisa / cent
+  monthlyAmount                Decimal  @map("monthly_amount") @db.Decimal(12, 2)
+  createdAt                    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById                  Int      @map("created_by_id")
+  updatedAt                    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById                  Int      @map("updated_by_id")
+
+  pay             CandidateSalaryRevisionPay @relation(fields: [candidateSalaryRevisionPayId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent            @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+
+  @@unique([candidateSalaryRevisionPayId, salaryComponentId])
+  @@index([salaryComponentId])
+  @@map("candidate_salary_revision_lines")
 }
 
 // Private HR progress for new candidates, new vacancies and Complete joining (kind JOINING:<candidate id>).

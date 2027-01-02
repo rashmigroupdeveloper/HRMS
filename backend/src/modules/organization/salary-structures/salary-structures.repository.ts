@@ -14,7 +14,8 @@ const structureSelect = {
       method: true,
       value: true,
       minimumBase: true,
-      onlyIfGrossAtMost: true,
+      limitAmount: true,
+      limitBase: true,
       salaryComponent: { select: { id: true, name: true, kind: true, isActive: true } },
     },
     // as the breakup prints them

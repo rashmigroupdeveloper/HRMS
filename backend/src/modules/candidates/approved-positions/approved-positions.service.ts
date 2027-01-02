@@ -140,7 +140,9 @@ export async function peopleOptions(viewer: CurrentUser, input: z.infer<typeof s
   const named = (p: { id: number; employeeCode: string; firstName: string; middleName: string | null; lastName: string | null }) => ({ id: p.id, employeeCode: p.employeeCode, name: personName(p) })
   return { workingPosts, people: people.map(named), hods: hods.map(named), hod: hod ? named(hod) : null }
 }
-export async function validateCandidate(viewer: CurrentUser, input: { approvedPositionId?: number | null; companyId: number; plantId: number; departmentId?: number | null; designationId: number; gradeId?: number | null; workLocationId?: number | null; positionId?: number | null; annualCtc: number; ctcCurrency?: string; hiringReason?: string | null; replacementEmployeeCode?: string | null }, db: DbClient = prisma) {
+// `positionMayDiffer` (the user, 2027-01-02): after the CEO's approval HR may correct the position the vacancy names; the
+// difference is shown on the review (vacancyMismatch), never blocking
+export async function validateCandidate(viewer: CurrentUser, input: { approvedPositionId?: number | null; companyId: number; plantId: number; departmentId?: number | null; designationId: number; gradeId?: number | null; workLocationId?: number | null; positionId?: number | null; annualCtc: number; ctcCurrency?: string; hiringReason?: string | null; replacementEmployeeCode?: string | null; positionMayDiffer?: boolean; payMayDiffer?: boolean }, db: DbClient = prisma) {
   if (!input.approvedPositionId) bad('Select an approved vacancy before creating or reviewing a candidate')
   const p = await getPositionFor(viewer, input.approvedPositionId, 'WRITE', db)
   if (p.closedAt) conflict('This approved vacancy is closed')
@@ -149,9 +151,9 @@ export async function validateCandidate(viewer: CurrentUser, input: { approvedPo
   if (!input.workLocationId) bad('Choose the candidate’s work location')
   if (!input.positionId) bad('Choose the candidate’s position')
   if (p.workLocationId && p.workLocationId !== input.workLocationId) bad('Candidate work location must match the approved vacancy')
-  if (p.positionId && p.positionId !== input.positionId) bad('Candidate position must match the approved vacancy')
+  if (!input.positionMayDiffer && p.positionId && p.positionId !== input.positionId) bad('Candidate position must match the approved vacancy')
   if (p.gradeId && p.gradeId !== input.gradeId) bad('Candidate grade must match the approved vacancy')
-  if (input.annualCtc < p.annualCtcMin || input.annualCtc > p.annualCtcMax || (input.ctcCurrency ?? 'INR') !== p.currency) bad('Candidate annual fixed CTC must be within the approved pay range and currency')
+  if (!input.payMayDiffer && (input.annualCtc < p.annualCtcMin || input.annualCtc > p.annualCtcMax || (input.ctcCurrency ?? 'INR') !== p.currency)) bad('Candidate annual fixed CTC must be within the approved pay range and currency')
   if (!['NEW_POSITION', 'REPLACEMENT'].includes(input.hiringReason ?? '')) bad('Choose new position or replacement')
   if (input.hiringReason === 'REPLACEMENT' && !input.replacementEmployeeCode) bad('Enter the replaced employee ID')
   if (input.hiringReason !== 'REPLACEMENT' && input.replacementEmployeeCode) bad('A new position cannot name a replacement employee')

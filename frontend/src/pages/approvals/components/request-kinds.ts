@@ -24,6 +24,11 @@ export type ListMode = 'decide' | 'decided' | 'mine' | 'held' | 'override'
 export const subjectOf = (r: { candidate?: { name: string } | null; employee: { employeeCode: string; name: string } | null; company: { code: string; name: string } | null }) =>
   r.candidate ? { employeeCode: 'Candidate', name: r.candidate.name } : r.employee ?? { employeeCode: r.company?.code ?? '', name: r.company?.name ?? '' }
 
+// A candidate's hiring review - decided in its own inbox, with its documents and LOI. A candidate's salary revision
+// (2027-01-02) is a Hiring request too, but is opened and decided in the drawer like any other.
+export const isHiringReview = (r: { feature: ApprovalFeature; kinds: (ApprovalRow['kinds'][number] | { kind: ApprovalRow['kinds'][number] })[] }) =>
+  r.feature === 'HIRING' && r.kinds.every((k) => (typeof k === 'string' ? k : k.kind) === 'HIRING')
+
 // the grid of a request row (RequestList) - its skeleton draws the same
 export const ROW_GRID = 'lg:grid-cols-[minmax(0,16.5rem)_minmax(0,1fr)_minmax(0,13rem)_7.5rem_auto]'
 

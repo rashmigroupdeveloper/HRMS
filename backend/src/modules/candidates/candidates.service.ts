@@ -19,6 +19,7 @@ import { toPaise } from '#shared/utils/money'
 import { ORPCError } from '@orpc/server'
 import type { z } from 'zod'
 import * as candidatesRepository from './candidates.repository.js'
+import * as salaryRevisionsService from './salary-revisions/salary-revisions.service.js'
 import * as approvedPositionsService from './approved-positions/approved-positions.service.js'
 import * as recruitmentRepository from './recruitment-approvals/recruitment-approvals.repository.js'
 import type {
@@ -173,6 +174,11 @@ async function checkStages(t: { employmentType: EmploymentType; trainingMonths: 
     previous = { label: `the ${STAGE_PAY_NAME[stage]} pay`, annualCtc: row.annualCtc }
   }
   if (t.requireConfirmed && !hasConfirmedPay(t.stagePays)) badRequest('Enter the pay after confirmation')
+}
+// The pay of an offer as a salary revision asks for it (2027-01-02), under the offer form's own rules
+export async function assertOfferPay(c: CandidateRow, pay: { annualCtc: number; salaryLines: SalaryLineInput[]; stagePays: StagePayInput[] }) {
+  await checkSalaryLines(pay.salaryLines, pay.annualCtc)
+  await checkStages({ employmentType: c.employmentType, trainingMonths: c.trainingMonths, annualCtc: pay.annualCtc, stagePays: pay.stagePays, requireConfirmed: true })
 }
 // The pay the offer finally reaches - the confirmed pay, else the last stage given, else the offer's own (2026-12-12): the
 // approved vacancy's CTC range and a replacement's salary comparison are about it
@@ -708,7 +714,8 @@ export async function updateCandidate({ id, expectedUpdatedAt, salaryLines, stag
     if (fresh.updatedAt.getTime() !== (expectedUpdatedAt ?? current.updatedAt).getTime() || fresh.updatedAt.getTime() !== current.updatedAt.getTime()) {
       conflict('This candidate changed. Refresh to compare your edits with the latest details.')
     }
-    await assertMayChange(fresh, changed, master, tx)
+    const ceoApproved = await assertMayChange(fresh, changed, master, tx)
+    await salaryRevisionsService.assertNotWaiting(id, changed, tx)
     // an issued letter reserves a seat: only Master Control moves it, to a vacancy with one free (the user, 2026-12-29);
     // the hiring review is then sent again for the new vacancy (keepReviewInPlace)
     if (changes.approvedPositionId && changes.approvedPositionId !== fresh.approvedPositionId && fresh.loiNumber) {
@@ -716,6 +723,7 @@ export async function updateCandidate({ id, expectedUpdatedAt, salaryLines, stag
       await approvedPositionsService.assertCapacity(changes.approvedPositionId, id, tx)
     }
     const vacancyTermsChanged = ['approvedPositionId', 'companyId', 'plantId', 'departmentId', 'designationId', 'gradeId', 'workLocationId', 'positionId', 'annualCtc', 'ctcCurrency', 'hiringReason'].some(k => k in changes) || replacementEmployeeCode !== undefined || stagesChanged
+    const sameVacancy = (changes.approvedPositionId ?? fresh.approvedPositionId) === fresh.approvedPositionId
     const approved = vacancyTermsChanged && (changes.approvedPositionId || fresh.approvedPositionId) ? await approvedPositionsService.validateCandidate(viewer, {
       approvedPositionId: changes.approvedPositionId ?? fresh.approvedPositionId,
       companyId: changes.companyId ?? fresh.company.id, plantId: changes.plantId ?? fresh.plant.id,
@@ -723,6 +731,10 @@ export async function updateCandidate({ id, expectedUpdatedAt, salaryLines, stag
       designationId: changes.designationId ?? fresh.designation.id, gradeId: changes.gradeId === undefined ? fresh.grade?.id : changes.gradeId,
       workLocationId: changes.workLocationId === undefined ? fresh.workLocation?.id : changes.workLocationId,
       positionId: changes.positionId === undefined ? fresh.position?.id : changes.positionId,
+      // approved by the CEO and still on the same vacancy: its position may be corrected (the user, 2027-01-02)
+      positionMayDiffer: ceoApproved && sameVacancy,
+      // pay the CEO approved stays allowed while it does not change - a revision may be outside the range (2027-01-02)
+      payMayDiffer: ceoApproved && sameVacancy && changes.annualCtc === undefined && changes.ctcCurrency === undefined && !stagesChanged,
       annualCtc: finalAnnualOf(changes.annualCtc ?? fresh.annualCtc, stagesAfter), ctcCurrency: changes.ctcCurrency ?? fresh.ctcCurrency,
       hiringReason: changes.hiringReason ?? fresh.hiringReason,
       replacementEmployeeCode: changes.hiringReason === 'NEW_POSITION' ? null : replacementEmployeeCode === undefined ? fresh.replacementEmployee?.employeeCode : replacementEmployeeCode,

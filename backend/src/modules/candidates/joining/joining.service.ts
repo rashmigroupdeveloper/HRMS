@@ -1,3 +1,4 @@
+import * as salaryRevisionsService from '../salary-revisions/salary-revisions.service.js'
 import { serializeAuditedDecision } from '#core/audit/capture'
 import { hasRecruitmentApproval, hasOnlineLoi, hasOnlineOffer, reviewHodOf } from '../recruitment-approvals/recruitment-approvals.service.js'
 import type { CurrentUser } from '#core/rpc/procedures'
@@ -86,6 +87,9 @@ export async function getChecklist(candidateId: number) {
       candidate.status === 'JOINED' ? `Already joined as ${candidate.employee?.employeeCode}` : candidate.status === 'ACCEPTED' ? null : `The candidate is ${candidate.status}`,
     ),
   )
+
+  // new pay asked for and not decided yet (2027-01-02): the employee would start on the old pay
+  if (await salaryRevisionsService.isWaiting(candidateId)) items.push(item('salary-revision', 'Salary revision decided', false, 'Waiting for approval - or withdraw it on the Offer tab', 'HR'))
 
   // every employee has a department (2026-11-19) - the offer may still be without one until the joining day
   items.push(
@@ -302,6 +306,7 @@ export async function completeJoining(input: z.infer<typeof completeJoiningInput
       if (fresh.updatedAt.getTime() !== candidate.updatedAt.getTime())
         throw new ORPCError('CONFLICT', { message: 'The candidate or joining form changed. Reload the checklist before continuing.' })
       await consume(viewer, { kind: 'JOINING', candidateId: input.candidateId }, input.draftRevision ?? null, tx)
+      if (await salaryRevisionsService.isWaiting(fresh.id, tx)) throw new ORPCError('CONFLICT', { message: 'A salary revision is waiting for approval - it must be decided or withdrawn before joining.' })
       if (fresh.approvedPositionId) await assertCapacity(fresh.approvedPositionId, fresh.id, tx)
       const reviewed = await hasRecruitmentApproval(fresh.id, tx)
       if (reviewed && (!fresh.joiningFormSubmittedAt || fresh.joiningFormSubmittedById !== SYSTEM_ACTOR ||

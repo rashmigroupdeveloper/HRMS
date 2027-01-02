@@ -28,3 +28,5 @@ export const updateCostCenterInput = z.object({
   plantId: idSchema.nullable().optional(),
   isActive: z.boolean().optional(),
 })
+
+export const deleteCostCenterInput = z.object({ id: idSchema })

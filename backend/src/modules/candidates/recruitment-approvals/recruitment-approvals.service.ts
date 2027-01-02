@@ -20,19 +20,22 @@ import { assertCanSend, finalPayOf, getCandidate, getCandidateFor, hasConfirmedP
 import * as recruitmentRepository from './recruitment-approvals.repository.js'
 import * as documentsService from '../documents/documents.service.js'
 import * as offerLettersService from '../offer-letters/offer-letters.service.js'
+import * as salaryRevisionsService from '../salary-revisions/salary-revisions.service.js'
 
 type Candidate = Awaited<ReturnType<typeof getCandidate>>
 type Review = NonNullable<Awaited<ReturnType<typeof recruitmentRepository.findById>>>
 const names = ['Reporting Manager', 'HOD', 'HR Head', 'CEO'] as const
-const place = (c: Candidate) => ({ companyId:c.company.id,plantId:c.plant.id,departmentId:c.department?.id??null })
+export const place = (c: Candidate) => ({ companyId:c.company.id,plantId:c.plant.id,departmentId:c.department?.id??null })
 const draft = (c: Candidate) => c.status === 'DRAFT' || c.status === 'LOI_ACCEPTED'
 function conflict(message:string):never { throw new ORPCError('CONFLICT',{message}) }
 const active = {status:'ACTIVE',dateOfLeaving:null,account:{is:{disabledAt:null}}} satisfies Prisma.EmployeeWhereInput
-const fullName = (p:Pick<Candidate,'firstName'|'middleName'|'lastName'>) => [p.firstName,p.middleName,p.lastName].filter(Boolean).join(' ')
+export const fullName = (p:Pick<Candidate,'firstName'|'middleName'|'lastName'>) => [p.firstName,p.middleName,p.lastName].filter(Boolean).join(' ')
 type Step = Review['request']['steps'][number]
 // a role step signed ahead by the Reporting Manager's / HOD's own approval (2026-12-13) - on reviews sent before 2026-12-18
-const signedAhead = (r:Review,s:Step) => s.stepNo>2&&s.status==='APPROVED'&&!s.isOverride&&s.decidedById!==null&&r.request.steps.some(x=>x.stepNo<=2&&x.decidedById===s.decidedById)
-const stageOf = (r:Review) => {
+const signedAhead = (r:Routed,s:Step) => s.stepNo>2&&s.status==='APPROVED'&&!s.isOverride&&s.decidedById!==null&&r.request.steps.some(x=>x.stepNo<=2&&x.decidedById===s.decidedById)
+// what deciding a step needs of a review - a salary revision (2027-01-02) is decided the same way
+type Routed = Pick<Review,'managerId'|'hodId'|'hrHeadId'|'ceoId'>&{request:Pick<Review['request'],'status'|'steps'>}
+const stageOf = (r:Routed) => {
   const next=r.request.steps.find(s=>s.status==='OPEN'||s.status==='WAITING')
   if(next)return next.stepNo-1
   return r.request.status==='APPROVED'?4:Math.max(0,r.request.steps.findLast(s=>s.decidedById!==null&&!signedAhead(r,s))?.stepNo??1)-1
@@ -124,7 +127,11 @@ export async function approverOptions(id:number,kind:'manager'|'hod'|'hrHead'|'c
   return { suggested, people: matches ? [suggested] : [] }
 }
 async function allowed(db:DbClient,c:Candidate,r:Review,viewer:CurrentUser) {
-  if(r.request.status!=='PENDING'||r.termsHash!==approvalTermsHash(c)||!draft(c))return false
+  return r.termsHash===approvalTermsHash(c)&&draft(c)&&mayDecideStep(db,c,r,viewer)
+}
+// Whether the open step is the viewer's - a hiring review's, or a salary revision's (2027-01-02: of any offer not joined yet)
+export async function mayDecideStep(db:DbClient,c:Candidate,r:Routed,viewer:CurrentUser) {
+  if(r.request.status!=='PENDING')return false
   const stage=stageOf(r)
   // the sender may decide any step that is theirs - a Reporting Manager / HOD step named to them (2026-12-11), the HR Head /
   // CEO step with that role active (the user, 2026-12-13: "allow the person to send the review even though they are in
@@ -456,17 +463,20 @@ export async function requireApprovedOffer(c:Candidate,tx:DbClient) {
 // above them approved opens those steps again, from the one above them; anyone else's change leaves the review at its step.
 // The approvers who already approved are e-mailed what changed (salary only "higher" / "lower"). After the CEO's approval
 // only Master Control changes the offer - the approval stays, no e-mail - except the joining date, filling a missing
-// department and the documents asked for, which HR still changes.
+// department, the designation and position, and the documents asked for, which HR still changes.
 // what HR still changes after the CEO's approval: the joining date, the documents asked for and (the user, 2026-12-22) the
-// whole "Dates, probation and notice" section - recorded on the review, nobody e-mailed
-const OPEN_AFTER_APPROVAL = new Set(['proposedJoiningDate','offerValidUntil','contractEndDate','trainingMonths','noticeMonthsTraining','probationMonths','noticeMonthsProbation','noticeMonthsConfirmed','extraRequiredDocuments','joiningFormOnAcceptance',
+// whole "Dates, probation and notice" section - recorded on the review, nobody e-mailed. Since 2027-01-02 (the user) the
+// designation and position too: a letter already sent goes out again, as for any changed term
+const OPEN_AFTER_APPROVAL = new Set(['designationId','positionId','proposedJoiningDate','offerValidUntil','contractEndDate','trainingMonths','noticeMonthsTraining','probationMonths','noticeMonthsProbation','noticeMonthsConfirmed','extraRequiredDocuments','joiningFormOnAcceptance',
   // the background at the interview (2026-12-28) - a record, not something the CEO approved
   'dateOfBirth','totalExperienceYears','lastCompany','existingAnnualCtc','finalInterviewer','recruiterName'])
+// Returns whether the offer is approved by the CEO
 export async function assertMayChange(current:Candidate, changed:string[], master:boolean, tx:DbClient) {
   const row=await recruitmentRepository.findCurrent(current.id,tx)
-  if(!row||row.request.status!=='APPROVED')return
+  if(!row||row.request.status!=='APPROVED')return false
   const locked=changed.filter(f=>!OPEN_AFTER_APPROVAL.has(f)&&!(f==='departmentId'&&!current.department))
-  if(locked.length&&!master)throw new ORPCError('FORBIDDEN',{message:`The CEO has approved this offer - only Master Control can change it now (${locked.join(', ')}). HR can still change the dates, probation and notice and the documents asked for.`})
+  if(locked.length&&!master)throw new ORPCError('FORBIDDEN',{message:`The CEO has approved this offer - only Master Control can change it now (${locked.join(', ')}). HR can still change the designation and position, the dates, probation and notice and the documents asked for.`})
+  return true
 }
 const day=(d:Date|null)=>d?d.toISOString().slice(0,10):'none'
 const way=(a:number,b:number)=>b>a?'higher':'lower'
@@ -601,11 +611,12 @@ const noop=async()=>{}
 approvalsService.registerFeature('HIRING',{
   label:'Hiring / LOI',
   canView:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'READ'),canCancel:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'WRITE'),link:()=>'',
-  candidate:{canView:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'READ'),canCancel:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'WRITE'),link:id=>`/approvals?tab=hiring&candidate=${id}`,namedApprover:async(_id,type,employeeId,db=prisma)=>{
+  candidate:{canView:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'READ'),canCancel:(viewer,p)=>hasLevelAt(viewer,'ONBOARDING',p,'WRITE'),link:(id,request)=>request.kinds.includes('CANDIDATE_SALARY_REVISION')?`/approvals?request=${request.id}`:`/approvals?tab=hiring&candidate=${id}`,namedApprover:async(_id,type,employeeId,db=prisma)=>{
     if(!employeeId || !await eligibleReviewer(employeeId, type === 'HOD', db))return {vacant:'The selected reviewer is no longer eligible. HR must review and resubmit the hiring route.'}
     return {id:employeeId}
   }},
-  canDecide:async(viewer,requestId,db=prisma)=>{const row=await recruitmentRepository.findByRequest(requestId,db);return !!row&&allowed(db,await getCandidate(row.candidateId,db),row,viewer)},
+  // a salary revision (2027-01-02) has no review row of its own: the same approvers, decided in its own service
+  canDecide:async(viewer,requestId,db=prisma)=>{if(await salaryRevisionsService.isRevision(requestId,db))return salaryRevisionsService.mayDecide(viewer,requestId,db);const row=await recruitmentRepository.findByRequest(requestId,db);return !!row&&allowed(db,await getCandidate(row.candidateId,db),row,viewer)},
   // the HR Head approves the review's documents before the HR Head / CEO step is approved (2026-12-18) - or a Super Admin /
   // Master Control who overrode the HR Head step did it in their place (2026-12-19)
   beforeApprove:async(requestId,stepNo,tx)=>{const row=await recruitmentRepository.findByRequest(requestId,tx);if(row?.hrHeadId&&stepNo>=3)await documentsService.assertReviewDocumentsApproved(row.candidateId,[row.hrHeadId,...await recruitmentRepository.listHrHeadOverriders(row.candidateId,tx)],tx)},
@@ -613,6 +624,7 @@ approvalsService.registerFeature('HIRING',{
   // included, under the overrider's name (the user, 2026-12-19); reviews sent before 2026-12-18 name no HR Head and check none
   onOverrideApproved:async(requestId,stepNos,actor,tx)=>{const row=await recruitmentRepository.findByRequest(requestId,tx);if(row?.hrHeadId&&stepNos.includes(3))await documentsService.approveReviewDocumentsForOverride(row.candidateId,actor,tx)},
   onApproved:async(requestId,actor,tx)=>{
+    if(await salaryRevisionsService.isRevision(requestId,tx))return salaryRevisionsService.applyRevision(requestId,actor,tx)
     const row=await recruitmentRepository.findByRequest(requestId,tx)
     if(!row||row.termsHash!==approvalTermsHash(await getCandidate(row.candidateId,tx)))conflict('The hiring terms changed. HR must submit a new review.')
     const snapshot = await approvalsService.featureSnapshot(requestId,tx)
@@ -622,7 +634,8 @@ approvalsService.registerFeature('HIRING',{
     }
   },
   onRejected:noop,onCancelled:noop,
-  revision:{snapshot:async(id,tx)=>approvalsService.featureSnapshot(id,tx),correct:async()=>conflict('Review and resubmit from the candidate page.')},
+  // (a salary revision is approved or rejected - HR asks again with other figures)
+  revision:{kinds:['HIRING'],snapshot:async(id,tx)=>approvalsService.featureSnapshot(id,tx),correct:async()=>conflict('Review and resubmit from the candidate page.')},
 })
 
 // --- The review's documents (the user, 2026-12-18) ---
@@ -683,8 +696,70 @@ export async function decideReviewDocument(viewer:CurrentUser,input:{requestId:n
   return result.document
 }
 
+// --- A salary revision of an approved offer (the user, 2027-01-02) ---
+// The offer as it stands is the one the CEO approved
+export async function isApproved(c: Candidate, db: DbClient = prisma) {
+  const row = await recruitmentRepository.findCurrent(c.id, db)
+  return !!row && row.request.status === 'APPROVED' && row.termsHash === approvalTermsHash(c)
+}
+// Who decides it: the people of the approved review who still can, else the vacancy's manager / HOD and the role's one
+// holder; null where nobody is found or HR has to choose
+async function revisionPeople(c: Candidate, db: DbClient) {
+  const row = await recruitmentRepository.findCurrent(c.id, db)
+  const steps = await approvalsService.hiringChain(c.company.id)
+  const firstEligible = async (ids: (number | undefined)[], hod: boolean) => {
+    for (const id of ids) if (id && (await eligibleReviewer(id, hod, db))) return id
+    return null
+  }
+  const ofRole = async (step: RoleStep, named: number | null | undefined) => {
+    const people = await stepPeople(db, c, step, [])
+    return { people, id: people.find((p) => p.id === named)?.id ?? (people.length === 1 ? people[0]!.id : null) }
+  }
+  return {
+    steps,
+    managerId: await firstEligible([row?.managerId, c.approvedPosition?.managerId], false),
+    hodId: await firstEligible([row?.hodId, c.approvedPosition?.hodId], true),
+    hrHead: await ofRole(steps[2]!, row?.hrHeadId),
+    ceo: await ofRole(steps[3]!, row?.ceoId),
+  }
+}
+// For the form: names and codes; a chain that is not set up shows as nobody named (sending says why)
+export async function revisionRoute(c: Candidate) {
+  if (!(await approvalsService.hiringRoute(c.company.id)).usable) return null
+  const p = await revisionPeople(c, prisma)
+  const [manager, hod, hrHead, ceo] = await namedApprovers([p.managerId, p.hodId, p.hrHead.id, p.ceo.id])
+  const labels = labelsOf(p.steps)
+  return [manager, hod, hrHead, ceo].map((person, i) => ({ label: labels[i]!, person: person ?? null }))
+}
+// One approval a person at their highest step, and two different people at the last two - as for the hiring review
+export async function nameRevisionApprovers(c: Candidate, chosen: { hrHeadId?: number | undefined; ceoId?: number | undefined }, tx: DbClient) {
+  const p = await revisionPeople(c, tx)
+  const labels = labelsOf(p.steps)
+  if (!p.managerId) return conflict('The reporting manager of this offer has no active login - correct the approved vacancy first.')
+  if (!p.hodId) return conflict('The HOD of this offer is no longer an appointed HOD with an active login - correct the approved vacancy first.')
+  const pick = async (role: typeof p.hrHead, id: number | undefined, step: 2 | 3) => {
+    if (!role.people.length) return conflict(await whyNobody(tx, p.steps[step]!, step + 1))
+    if (id !== undefined) return role.people.some((x) => x.id === id) ? id : conflict(`The chosen ${labels[step]} cannot decide this candidate's revision - choose again`)
+    return role.id ?? conflict(`Choose the ${labels[step]} - ${role.people.length} people can decide that step`)
+  }
+  const hrHeadId = await pick(p.hrHead, chosen.hrHeadId, 2)
+  const ceoId = await pick(p.ceo, chosen.ceoId, 3)
+  if (hrHeadId === ceoId) return conflict(`Steps 3 (${labels[2]}) and 4 (${labels[3]}) need two different people`)
+  const persons = [p.managerId, p.hodId, hrHeadId, ceoId]
+  const who = await employeesService.lookupPeople(persons)
+  return { managerId: p.managerId, hodId: p.hodId, hrHeadId, ceoId, skipped: skippedSteps(persons, labels, (id) => who(id)?.name ?? 'The same person') }
+}
+// The review stays approved, now for the new pay - written on its change log without an amount
+export async function recordRevision(previous: Candidate, next: Candidate, actorId: number, tx: DbClient) {
+  const row = await recruitmentRepository.findCurrent(next.id, tx)
+  if (!row || row.request.status !== 'APPROVED' || row.termsHash !== approvalTermsHash(previous)) conflict('The hiring terms changed since this revision was asked for. Reject it, so HR can ask again.')
+  await recruitmentRepository.updateTermsHash(row.id, approvalTermsHash(next), actorId, tx)
+  await recruitmentRepository.createChange({ recruitmentApprovalId: row.id, roundNo: row.request.currentRound, atStepNo: null, reopenedFromStepNo: null, summary: `Salary revision approved: ${describeChanges(previous, next).join('; ')}` }, actorId, tx)
+}
+
 // Closing a candidate ends unfinished review atomically; already-recorded sign-offs stay in history.
 export async function cancelOpenRecruitment(candidateId: number, actorId: number, tx: DbClient) {
+  await salaryRevisionsService.cancelWaiting(candidateId, actorId, tx)
   const review = await recruitmentRepository.findCurrent(candidateId, tx)
   if (review) await approvalsService.cancelRequest(review.requestId, 'The candidate process was closed.', actorId, tx)
 }

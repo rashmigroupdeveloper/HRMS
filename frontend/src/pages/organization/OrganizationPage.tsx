@@ -19,7 +19,7 @@ import { COUNTRY_OPTIONS, INDIAN_STATE_NAME_OPTIONS, INDIAN_STATE_OPTIONS, TIME_
 
 // Organization masters (Organization: View; changing needs Organization: Edit): companies, work locations (where employees / candidates are placed), plants and cost centres (SAP), departments,
 // designations and grades (the salary components and structures moved to the Salaries page - 2026-12-19).
-// Retired entries stay listed. The "Department heads" tab: HOD appointments: View (BACKLOG 3e) - someone with only that
+// Retired entries stay listed; a department, cost centre or position nothing uses can be deleted (2027-01-02). The "Department heads" tab: HOD appointments: View (BACKLOG 3e) - someone with only that
 // sees only that tab.
 const ALL = { includeInactive: true }
 const opt = (value: string) => (value.trim() === '' ? undefined : value.trim())
@@ -653,6 +653,7 @@ export function OrganizationPage() {
                 isActive,
               })
             }
+            remove={(id) => client.organization.costCenters.delete({ id })}
           />
         </TabsContent>
 
@@ -678,6 +679,7 @@ export function OrganizationPage() {
             update={(id, c, isActive) =>
               client.organization.departments.update({ id, code: opt(c.code ?? ''), name: opt(c.name ?? ''), isActive })
             }
+            remove={(id) => client.organization.departments.delete({ id })}
           />
         </TabsContent>
         <TabsContent value="designations" className="mt-5">
@@ -691,7 +693,7 @@ export function OrganizationPage() {
           />
         </TabsContent>
         <TabsContent value="positions" className="mt-5">
-          <MasterSection title="Positions" exportSection="positions" canChange={canChange} shared rows={positions.data ?? []} loading={positions.isPending} {...nameOnly('position', client.organization.positions)} />
+          <MasterSection title="Positions" exportSection="positions" canChange={canChange} shared rows={positions.data ?? []} loading={positions.isPending} {...nameOnly('position', client.organization.positions)} remove={(id) => client.organization.positions.delete({ id })} />
         </TabsContent>
         <TabsContent value="grades" className="mt-5">
           <MasterSection

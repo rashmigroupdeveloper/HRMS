@@ -19,9 +19,9 @@ import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 
 type View = Awaited<ReturnType<typeof client.candidates.recruitment.view>>
-type Pick = { id: number; name: string; code: string }
+export type Pick = { id: number; name: string; code: string }
 
-function ApproverPicker({ candidateId, kind, picked, onPick, label: title }: {
+export function ApproverPicker({ candidateId, kind, picked, onPick, label: title }: {
   candidateId: number
   // the HR Head / CEO (2026-12-18): named when the review is sent - the role's one holder is filled in, several are chosen from
   kind: 'manager' | 'hod' | 'hrHead' | 'ceo'
