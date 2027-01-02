@@ -631,7 +631,7 @@ still require exact own identity or their normal scoped permissions. The worker 
 | 570 | `payroll.readiness.get` | Payroll: View (+ Employees / Salary / IDs & bank / Personal per field) | Pre-payroll configuration readiness checklist and scoped missing employee records follow-up |
 | 571 | `payroll.readiness.export` | Same as `payroll.readiness.get` | Excel workbook of setup gaps and employee missing-record follow-up (no amounts or secrets) |
 | 572 | `payroll.people.hold` | Payroll: Edit covering whole company | Hold one person's payment or whole salary in a draft run, with the reason - the rest of the run goes on (never self) |
-| 573 | `payroll.people.releaseHold` | Payroll: Edit covering whole company | Release that hold in a draft run - and in the later drafts it went on into |
+| 573 | `payroll.people.releaseHold` | Payroll: Edit covering whole company | Release the hold of one or several people of a draft run, all or none - and in the later drafts it went on into |
 | 574 | `employees.layoffs.register` | Employees: View | Scoped HR lay-off & return-to-work register with status summary counts and filter options |
 | 575 | `guestHouses.list` | Guest house: View | Scoped guest-house booking deductions and payroll status |
 | 576 | `guestHouses.save` | Guest house: Edit | Record or edit a reviewed-amount draft |
@@ -6588,13 +6588,15 @@ history. Component labels, PF-wage flags and registrations are outside these sna
 ### `payroll.people.releaseHold`
 - **HTTP:** `POST /api/rpc/payroll/people/releaseHold` · **Code:** `backend/src/modules/payroll/people/`
 - **Access:** Payroll WRITE on the active role, plus `assertWholeSlice` for the run's company. Never releases a hold on the viewer's own pay (`FORBIDDEN`).
-- **Scope:** run found with `wholeCompanyScopeOf(viewer, PAYROLL)` first (outside range / partial rows = NOT_FOUND); person must belong to that run.
-- **Input:** `{ runId: positive int, personId: positive int }`; strict.
-- **Returns:** `{ released: true }`.
-- **Does:** while `DRAFT`, ends the hold there is: a whole salary (the person is worked out again by "Work out pay" - which then
-  also pays the approved months they were held out of, as arrears) or a payment. The same hold in the company's later drafts
-  ends with it (2026-12-31).
-- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not a draft, not held; BAD_REQUEST.
+- **Scope:** run found with `wholeCompanyScopeOf(viewer, PAYROLL)` first (outside range / partial rows = NOT_FOUND); every person must belong to that run.
+- **Input:** `{ runId: positive int, personIds: 1-5000 of the run's people, each once }`; strict. (Several at once since
+  2027-01-02 - before: `personId`.)
+- **Returns:** `{ released: number of people }`.
+- **Does:** while `DRAFT`, ends the hold there is of each: a whole salary (the person is worked out again by "Work out pay" -
+  which then also pays the approved months they were held out of, as arrears) or a payment. The same hold in the company's later
+  drafts ends with it (2026-12-31). All of them or none: one who may not be released - one's own, not held any more (named in the
+  message), not in the run - refuses them all.
+- **Errors:** UNAUTHORIZED, FORBIDDEN, NOT_FOUND; CONFLICT not a draft, someone not held; BAD_REQUEST.
 
 ### `payroll.inputs.list`
 - **HTTP:** `POST /api/rpc/payroll/inputs/list` · **Code:** `backend/src/modules/payroll/inputs/`

@@ -753,7 +753,9 @@ frontend/src/
   run only) - nothing of them is worked out or approved, they are in no figure, and what the run had reserved for them goes back.
   Only pay that cannot be worked out still stops sending: HR fixes it, or holds that person's whole salary. Everyone held = the
   run cannot be sent. **Whoever is held stays held until HR releases them:** a hold goes on into the company's later drafts and
-  into the next month's draft when it is made, and a release takes it from those too. A whole salary held back is **paid once**,
+  into the next month's draft when it is made, and a release takes it from those too. Several people are released at once, all or
+  none (the user, 2027-01-02: ticked in the run's "Held by HR" list, or along with the one being paid with a later month). A whole
+  salary held back is **paid once**,
   HR's choice: **now** - a run of the same month with only the people picked (same calculation, checks, approval, own payslip and
   deposits; removed or a person taken out while a draft = held again), or **with a later month** - released in its draft, that run
   pays the held months as arrears, however old, with their PF, ESIC, professional tax and LWF. A leaver's settlement pays them.

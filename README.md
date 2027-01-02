@@ -948,9 +948,10 @@ runs (default: finalised only), the big-change % (20) and the EPS warning months
 
 **Holding someone's salary (2026-12-31):** open the person in a draft run and choose **Hold salary**, with the reason - everyone
 else goes on. *Only the payment*: worked out and approved with everyone, the money waits until it is released on Salary payments.
-*The whole salary*: left out of the run and paid later. They stay held in the months after until released. A whole salary held
+*The whole salary*: left out of the run and paid later. They stay held in the months after until released: in a draft run
+with **Release**, or several at once - tick them under People › **Held by HR** and release them together. A whole salary held
 back is listed on the Payroll page (**Held salaries**) and on its run: **Pay** makes a small run of the same month with the people
-picked, or releases the person in the next month's draft, which then pays both months. A leaver's settlement pays it as well.
+picked, or releases them in the next month's draft, which then pays both months. A leaver's settlement pays it as well.
 
 **Stage 6, salary register and payslips (2026-11-27):** **Salary register** on a run downloads Excel with every person's
 days and amounts and the totals per component (before the run is final it is marked DRAFT). Set up a payslip layout first

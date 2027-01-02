@@ -15,28 +15,32 @@ import { SearchPill } from './RunPanel'
 import { isNamed } from './usePaged'
 
 // Pays a salary that was held back whole (the user, 2026-12-31): now, in a run of its own of the same month - with whoever
-// else of that month is picked - or with the next month, by releasing them in its draft. `items`: everyone waiting (those
-// of the same month are offered along - found by name, or all of them at once: there may be a hundred).
+// else of that month is picked - or with the next month, by releasing them in its draft, several at once too (2027-01-02).
+// `items`: everyone waiting (those of the same month are offered along - found by name, or all of them at once: there may be
+// a hundred; with the next month only those still held in the same draft).
 export function PayHeldDialog({ item, items, close }: { item: HeldItem; items: HeldItem[]; close: () => void }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const next = item.nextDraft
   const released = isReleased(item)
   const [how, setHow] = useState<'NOW' | 'NEXT'>('NOW')
-  const others = items.filter((i) => i.runId === item.runId && i.personId !== item.personId && mayPay(i))
+  const others = items.filter((i) => i.runId === item.runId && i.personId !== item.personId && mayPay(i) && (how === 'NOW' || (!!next && i.nextDraft?.runId === next.runId && i.nextDraft.held)))
   const [along, setAlong] = useState<number[]>([])
   const [search, setSearch] = useState('')
   const found = others.filter((o) => isNamed(o, search))
+  const picked = others.filter((o) => along.includes(o.personId))
   const allFound = found.length > 0 && found.every((o) => along.includes(o.personId))
   const reload = () => void queryClient.invalidateQueries({ queryKey: orpc.payroll.key() })
-  const create = useMutation({ ...orpc.payroll.held.create.mutationOptions(), onSuccess: ({ id }) => { reload(); navigate(`/manage/payroll/${id}`) } })
-  const release = useMutation({ ...orpc.payroll.people.releaseHold.mutationOptions(), onSuccess: (_, input) => { reload(); navigate(`/manage/payroll/${input.runId}`) } })
+  const create = useMutation({ ...orpc.payroll.held.create.mutationOptions(), onSuccess: ({ id }) => navigate(`/manage/payroll/${id}`), onSettled: reload })
+  const release = useMutation({ ...orpc.payroll.people.releaseHold.mutationOptions(), onSuccess: (_, input) => navigate(`/manage/payroll/${input.runId}`), onSettled: reload })
+  const saved = create.isSuccess || release.isSuccess
   const pending = create.isPending || release.isPending
   const month = monthLabel(item.payMonth)
   const nextMonth = monthLabel(next?.payMonth ?? addMonths(item.payMonth, 1))
-  const people = 1 + along.length
+  const people = 1 + picked.length
+  const who = `${people} ${people === 1 ? 'person' : 'people'}`
   return (
-    <FormDialog onOpenChange={close} dirty={along.length > 0 && !create.isSuccess} busy={pending} className="rounded-3xl sm:max-w-md">
+    <FormDialog onOpenChange={close} dirty={picked.length > 0 && !saved} busy={pending} className="rounded-3xl sm:max-w-md">
       <DialogHeader>
         <DialogTitle className="pr-6 leading-snug">Pay {item.name || item.employeeCode} for {month}</DialogTitle>
         <DialogDescription>
@@ -58,9 +62,9 @@ export function PayHeldDialog({ item, items, close }: { item: HeldItem; items: H
           },
         ]}
       />
-      {how === 'NOW' && others.length > 0 && (
+      {others.length > 0 && (
         <fieldset className="min-w-0 space-y-1">
-          <legend className="mb-1 text-xs font-medium text-muted-foreground">Also held in {month} - pay them in the same run?</legend>
+          <legend className="mb-1 text-xs font-medium text-muted-foreground">Also held in {month} - {how === 'NOW' ? 'pay them in the same run?' : 'release them too?'}</legend>
           {others.length > 6 && (
             <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
               <SearchPill className="sm:w-52" value={search} onChange={setSearch} />
@@ -89,8 +93,8 @@ export function PayHeldDialog({ item, items, close }: { item: HeldItem; items: H
       <FormError error={create.error ?? release.error} />
       <DialogFooter>
         <DialogCancel />
-        <Button variant="gold" disabled={pending} onClick={() => (how === 'NOW' ? create.mutate({ runId: item.runId, personIds: [item.personId, ...along] }) : next && release.mutate({ runId: next.runId, personId: next.personId }))}>
-          {pending ? 'Saving…' : how === 'NOW' ? `Create the run (${people} ${people === 1 ? 'person' : 'people'})` : `Release in ${nextMonth}`}
+        <Button variant="gold" disabled={pending} onClick={() => (how === 'NOW' ? create.mutate({ runId: item.runId, personIds: [item.personId, ...picked.map((o) => o.personId)] }) : next && release.mutate({ runId: next.runId, personIds: [next.personId, ...picked.map((o) => o.nextDraft!.personId)] }))}>
+          {pending ? 'Saving…' : how === 'NOW' ? `Create the run (${who})` : `Release in ${nextMonth}${picked.length ? ` (${who})` : ''}`}
         </Button>
       </DialogFooter>
     </FormDialog>

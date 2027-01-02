@@ -256,7 +256,7 @@ export function PersonDetails({ runId, personId, canChange, close }: { runId: nu
           )}
           {canChange && p && !p.own && (
             p.hold ? (
-              <Button variant="secondary" className="gap-1.5" disabled={releaseHold.isPending} onClick={() => releaseHold.mutate({ runId, personId: p.id })}>
+              <Button variant="secondary" className="gap-1.5" disabled={releaseHold.isPending} onClick={() => releaseHold.mutate({ runId, personIds: [p.id] })}>
                 <PlayCircle className="size-4" aria-hidden />{releaseHold.isPending ? 'Releasing…' : 'Release'}
               </Button>
             ) : (

@@ -9,5 +9,5 @@ export const peopleRouter = {
   get: accessProcedure('PAYROLL', 'READ').input(personInput).handler(({ context, input }) => peopleService.getPerson(context.user, input)),
   refresh: accessProcedure('PAYROLL', 'WRITE').input(refreshInput).handler(({ context, input }) => peopleService.refresh(context.user, input)),
   hold: accessProcedure('PAYROLL', 'WRITE').input(holdPersonInput).handler(({ context, input }) => peopleService.holdPerson(context.user, input)),
-  releaseHold: accessProcedure('PAYROLL', 'WRITE').input(releaseHoldInput).handler(({ context, input }) => peopleService.releaseHoldPerson(context.user, input)),
+  releaseHold: accessProcedure('PAYROLL', 'WRITE').input(releaseHoldInput).handler(({ context, input }) => peopleService.releaseHolds(context.user, input)),
 }

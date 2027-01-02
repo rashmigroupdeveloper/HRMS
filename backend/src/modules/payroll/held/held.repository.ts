@@ -111,11 +111,11 @@ export function listInDrafts(employeeIds: number[], db: DbClient = prisma) {
   })
 }
 
-// One person in the company's regular drafts after this month, by run
-// data access: one person of a run the payroll service found with whole-company access
-export function listInLaterDrafts(companyId: number, afterMonth: Date, employeeId: number, db: DbClient) {
+// These people in the company's regular drafts after this month, by run
+// data access: people of a run the payroll service found with whole-company access
+export function listInLaterDrafts(companyId: number, afterMonth: Date, employeeIds: number[], db: DbClient) {
   return db.payrollRunEmployee.findMany({
-    where: { employeeId, run: { kind: 'REGULAR', status: 'DRAFT', companyId, payMonth: { gt: afterMonth } } },
+    where: { employeeId: { in: employeeIds }, run: { kind: 'REGULAR', status: 'DRAFT', companyId, payMonth: { gt: afterMonth } } },
     orderBy: { payrollRunId: 'asc' },
     select: holdOf,
   })
